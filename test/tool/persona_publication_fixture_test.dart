@@ -20,6 +20,62 @@ void main() {
   late _MockOdbcService service;
   setUp(() => service = _MockOdbcService());
 
+  group('read-only installment heap', () {
+    final heap = {
+      ..._supplier('dbo.parcelaprodutovendido'),
+      'columns': [
+        for (final name in ['codempresa', 'codprodutovendido', 'gerafinanceiro'])
+          {
+            'name': name,
+            'type': name == 'gerafinanceiro' ? 'string' : 'integer',
+            'nullable': name == 'gerafinanceiro',
+            'generated': false,
+          },
+      ],
+      'readOnlyHeap': true,
+      'primaryKey': <String>[],
+    };
+
+    test('accepts an explicit keyless declaration in a private MSSQL database', () {
+      final fixture = PublicationFixture(service, '', 'se7e_persona_123456abcdef_test', 'mssql', [heap]);
+      expect(fixture.tables.single, heap);
+      verifyZeroInteractions(service);
+    });
+
+    test('rejects implicit heaps, alternate engines, constraints and audit writes', () {
+      for (final invalid in [
+        {...heap}..remove('readOnlyHeap'),
+        {...heap, 'table': 'publication_other'},
+        {
+          ...heap,
+          'primaryKey': ['codempresa'],
+        },
+        {
+          ...heap,
+          'uniqueKeys': [
+            ['codempresa'],
+          ],
+        },
+        {
+          ...heap,
+          'insertAudit': {'targetTable': 'publication_log'},
+        },
+      ]) {
+        expect(
+          () => PublicationFixture(service, '', 'se7e_persona_123456abcdef_test', 'mssql', [invalid]),
+          throwsStateError,
+        );
+      }
+      for (final engine in ['postgres', 'sybase']) {
+        expect(
+          () => PublicationFixture(service, '', 'se7e_persona_123456abcdef_test', engine, [heap]),
+          throwsStateError,
+        );
+      }
+      verifyZeroInteractions(service);
+    });
+  });
+
   test('accepts supplier declaration only in an isolated SQL Server fixture without database IO', () {
     final declaration = _supplier('dbo.fornecedor');
     final fixture = PublicationFixture(service, '', 'se7e_persona_123456abcdef_test', 'mssql', [declaration]);
@@ -66,6 +122,10 @@ void main() {
     verifyZeroInteractions(service);
   });
   for (final table in [
+    'dbo.empresa',
+    'dbo.devolucaovenda',
+    'dbo.itemdevolucaovenda',
+    'dbo.tipooperacaodevolucao',
     'dbo.produtovendido',
     'dbo.itemprodutovendido',
     'dbo.custoproduto',

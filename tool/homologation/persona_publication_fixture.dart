@@ -1,5 +1,8 @@
 import 'package:odbc_fast/odbc_fast.dart' as odbc;
 
+const installmentHeapTable = 'dbo.parcelaprodutovendido';
+const _installmentTypes = {'codempresa': 'integer', 'codprodutovendido': 'integer', 'gerafinanceiro': 'string'};
+
 /// Operator-only declarations from the private session manifest, never RPC SQL.
 class PublicationFixture {
   PublicationFixture(this.service, this.connectionString, this.database, this.engine, List<dynamic> declarations)
@@ -12,6 +15,8 @@ class PublicationFixture {
     final names = <String>{};
     for (final table in tables) {
       final name = table['table'] as String;
+      final heap = engine == 'mssql' && name == installmentHeapTable && table['readOnlyHeap'] == true;
+      if (!heap && table.containsKey('readOnlyHeap')) throw StateError('Invalid read-only heap declaration.');
       // Dedicated namespace prevents collision with identity and chain fixtures.
       final campoTable =
           engine == 'mssql' &&
@@ -21,6 +26,10 @@ class PublicationFixture {
             'dbo.contareceber',
             'dbo.contapagar',
             'dbo.fornecedor',
+            'dbo.empresa',
+            'dbo.devolucaovenda',
+            'dbo.itemdevolucaovenda',
+            'dbo.tipooperacaodevolucao',
             'dbo.produtovendido',
             'dbo.itemprodutovendido',
             'dbo.custoproduto',
@@ -32,14 +41,36 @@ class PublicationFixture {
             'dbo.localarmazenagem',
             'dbo.localarmazenagemfilial',
             'dbo.saldoestoque',
+            'dbo.saldodiarioestoque',
+            'dbo.movimentacaoestoque',
             'dbo.vendedor',
             'dbo.municipio',
             'dbo.cliente',
           }.contains(name);
-      if ((!campoTable && !RegExp(r'^publication_[a-z0-9_]{1,48}$').hasMatch(name)) || !names.add(name)) {
+      final stockMovementSybase =
+          engine == 'sybase' &&
+          tables.any((table) => table['table'] == 'dbo.movimentacaoestoque') &&
+          const {
+            'dbo.movimentacaoestoque',
+            'dbo.localarmazenagem',
+            'dbo.produto',
+            'dbo.grupoproduto',
+            'dbo.marca',
+          }.contains(name);
+      if ((!heap && !campoTable && !stockMovementSybase && !RegExp(r'^publication_[a-z0-9_]{1,48}$').hasMatch(name)) ||
+          !names.add(name)) {
         throw StateError('Invalid or duplicate fixture table.');
       }
       final columns = _columns(table);
+      if (heap &&
+          ((table['primaryKey'] as List<dynamic>).isNotEmpty ||
+              ['uniqueKeys', 'foreignKeys', 'checks'].any((k) => ((table[k] as List<dynamic>?) ?? []).isNotEmpty) ||
+              ['insertAudit', 'updateAudit', 'deleteAudit'].any((k) => table[k] != null) ||
+              columns.length != _installmentTypes.length ||
+              columns.any((c) => _installmentTypes[c['name']] != c['type']) ||
+              columns.any((c) => c['generated'] == true))) {
+        throw StateError('Invalid read-only heap constraints.');
+      }
       final columnNames = <String>{};
       if (columns.isEmpty || columns.length > 100) throw StateError('Invalid fixture columns.');
       for (final column in columns) {
@@ -71,7 +102,10 @@ class PublicationFixture {
           throw StateError('Invalid private fixture CHECK.');
         }
       }
-      for (final key in [table['primaryKey'], ...table['uniqueKeys'] as List<dynamic>]) {
+      for (final key in [
+        if (!heap) table['primaryKey'],
+        if (!heap) ...table['uniqueKeys'] as List<dynamic>,
+      ]) {
         final parts = (key as List<dynamic>).cast<String>();
         if (parts.isEmpty || parts.toSet().length != parts.length || !columnNames.containsAll(parts)) {
           throw StateError('Invalid fixture key.');
@@ -83,6 +117,7 @@ class PublicationFixture {
           throw StateError('Invalid private fixture cascade.');
         }
         final target = tables.takeWhile((t) => t != table).where((t) => t['table'] == fk['targetTable']).single;
+        if (target['readOnlyHeap'] == true) throw StateError('Invalid private fixture FK.');
         final local = (fk['columns'] as List<dynamic>).cast<String>();
         final remote = (fk['targetColumns'] as List<dynamic>).cast<String>();
         final keys = [target['primaryKey'], ...target['uniqueKeys'] as List<dynamic>];
@@ -108,6 +143,7 @@ class PublicationFixture {
           final remote = _columns(target);
           if (!targets.add(audit['targetTable'] as String) ||
               target == table ||
+              target['readOnlyHeap'] == true ||
               target['insertAudit'] != null ||
               target['updateAudit'] != null ||
               target['deleteAudit'] != null ||
@@ -185,11 +221,12 @@ class PublicationFixture {
   }
 
   Future<void> _create(String id, Map<String, dynamic> table) async {
+    final heap = table['readOnlyHeap'] == true;
     final definitions = [
       for (final c in _columns(table))
-        '${_quote(c['name'] as String)} ${_type(c)}${c['nullable'] == true ? '' : ' NOT NULL'}',
-      'PRIMARY KEY (${(table['primaryKey'] as List<dynamic>).cast<String>().map(_quote).join(',')})',
-      for (final key in table['uniqueKeys'] as List<dynamic>)
+        '${_quote(c['name'] as String)} ${heap ? (c['type'] == 'string' ? 'VARCHAR(3)' : 'INT') : _type(c)}${c['nullable'] == true ? '' : ' NOT NULL'}',
+      if (!heap) 'PRIMARY KEY (${(table['primaryKey'] as List<dynamic>).cast<String>().map(_quote).join(',')})',
+      for (final key in (table['uniqueKeys'] as List<dynamic>?) ?? [])
         'UNIQUE (${(key as List<dynamic>).cast<String>().map(_quote).join(',')})',
       for (final fk in ((table['foreignKeys'] as List<dynamic>?) ?? []).cast<Map<String, dynamic>>())
         'FOREIGN KEY (${(fk['columns'] as List<dynamic>).cast<String>().map(_quote).join(',')}) REFERENCES ${_quoteTable(fk['targetTable'] as String)} (${(fk['targetColumns'] as List<dynamic>).cast<String>().map(_quote).join(',')})${fk['onUpdate'] == 'cascade' ? ' ON UPDATE CASCADE' : ''}${fk['onDelete'] == 'cascade' ? ' ON DELETE CASCADE' : ''}',

@@ -23,6 +23,8 @@ import 'package:plug_agente/infrastructure/stores/flutter_secure_token_secret_st
 import 'package:plug_agente/infrastructure/stores/hub_session_store.dart';
 import 'package:plug_agente/infrastructure/stores/odbc_credential_store.dart';
 
+import 'persona_publication_fixture.dart';
+
 /// Real Windows DPAPI backend; only the support-directory lookup is redirected.
 /// No production directory, legacy migration or platform-channel vault is used.
 void registerChainVault(Directory session) {
@@ -125,8 +127,12 @@ class ChainAgentStorage {
                   resource: DatabaseResource(resourceType: DatabaseResourceType.table, name: name),
                   permissions: ClientPermissionSet(
                     canRead: true,
-                    canUpdate: table == 'operation_fixture' || publicationTables.contains(table),
-                    canDelete: table == 'operation_fixture' || publicationTables.contains(table),
+                    canUpdate:
+                        table == 'operation_fixture' ||
+                        (table != installmentHeapTable && publicationTables.contains(table)),
+                    canDelete:
+                        table == 'operation_fixture' ||
+                        (table != installmentHeapTable && publicationTables.contains(table)),
                   ),
                   effect: ClientTokenRuleEffect.allow,
                 ),
