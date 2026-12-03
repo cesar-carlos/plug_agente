@@ -5,6 +5,12 @@
   <link>https://github.com/cesar-carlos/plug_agente/releases</link>
   <description>Atualizações do Plug Agente</description>
   <item>
+   <title>Version 1.9.5+1</title>
+   <pubDate>Thu, 03 Dec 2026 18:02:15 +0000</pubDate>
+   <description>**Full Changelog**: https://github.com/cesar-carlos/plug_agente/compare/v1.9.4...v1.9.5</description>
+   <enclosure url="https://github.com/cesar-carlos/plug_agente/releases/download/v1.9.5/PlugAgente-Setup-1.9.5.exe" sparkle:version="1.9.5+1" sparkle:os="windows" plug:sha256="2b7865e3d9aab922afc847456e0ba414c588cc77a89ba7607e5670c57ee1f853" plug:channel="stable" plug:rolloutPercentage="5" length="22335572" type="application/octet-stream" plug:manifestUrl="https://github.com/cesar-carlos/plug_agente/releases/download/v1.9.5/PlugAgente-Manifest-1.9.5.json" plug:manifestSha256="c372b52c439c9f435d72eea0b2a36c8838ad7140e31f889a2d87f4719779f2aa" plug:edSignature="XGGRmuxmCqpr8OAB0Ma+1Rotr1GLYr0MUDSMroDXncGDVRO/0sqkvGkCfbIzE+gNwn7p6ALhGsVpWDxpSJMOAQ==" plug:manifestSignature="k01hBE+mhe01WRYNHU+L27reJXGFJemeg+6Idgxt8yC4V0K8RH+nPaUtTD1pIwXWuegK/EYvsmQhXmG6khURCg==" />
+  </item>
+  <item>
    <title>Version 1.9.4+2</title>
    <pubDate>Fri, 20 Nov 2026 21:04:31 +0000</pubDate>
    <description>**Full Changelog**: https://github.com/cesar-carlos/plug_agente/compare/v1.9.3...v1.9.4</description>
@@ -72,12 +78,6 @@
    <pubDate>Tue, 02 Jun 2026 15:45:58 +0000</pubDate>
    <description>**Full Changelog**: https://github.com/cesar-carlos/plug_agente/compare/v1.8.2...v1.8.3</description>
    <enclosure url="https://github.com/cesar-carlos/plug_agente/releases/download/v1.8.3/PlugAgente-Setup-1.8.3.exe" sparkle:version="1.8.3+1" sparkle:os="windows" plug:sha256="bf163b1cb8265ba2ec2829e89239258a816772e6581e6b813c50e22bd78fd8f6" plug:channel="stable" plug:rolloutPercentage="100" length="21325545" type="application/octet-stream" />
-  </item>
-  <item>
-   <title>Version 1.8.2+1</title>
-   <pubDate>Mon, 01 Jun 2026 20:59:57 +0000</pubDate>
-   <description>**Full Changelog**: https://github.com/cesar-carlos/plug_agente/compare/v1.8.1...v1.8.2</description>
-   <enclosure url="https://github.com/cesar-carlos/plug_agente/releases/download/v1.8.2/PlugAgente-Setup-1.8.2.exe" sparkle:version="1.8.2+1" sparkle:os="windows" plug:sha256="98d22fc0eadc75d23bb52e439327d2fb9946f1f61b93f6d74bd06b77770095ad" plug:channel="stable" plug:rolloutPercentage="100" length="21308641" type="application/octet-stream" />
   </item>
  </channel>
 </rss>
