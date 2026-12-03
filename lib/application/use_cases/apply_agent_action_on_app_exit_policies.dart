@@ -5,9 +5,11 @@ import 'package:result_dart/result_dart.dart';
 
 /// Applies per-action [AgentActionLifecyclePolicy.onAppExit] during controlled shutdown.
 ///
-/// Queued executions are always cancelled before the app exits. Running executions
-/// follow the action policy: kill immediately, wait briefly then kill, or leave
-/// the main process running.
+/// Queued executions are always cancelled before the app exits. Running process
+/// actions follow the saved policy: kill immediately, wait briefly then kill, or
+/// leave the main process running. A missing definition cannot honor
+/// [AgentActionOnAppExitBehavior.leaveRunning], so the process is cancelled
+/// instead of being left unowned. Email and COM rows stay untouched.
 class ApplyAgentActionOnAppExitPolicies {
   ApplyAgentActionOnAppExitPolicies(
     this._repository,
@@ -77,31 +79,28 @@ class ApplyAgentActionOnAppExitPolicies {
     var handled = 0;
     Exception? firstFailure;
     for (final execution in runningResult.getOrThrow()) {
+      if (!execution.actionType.supportsProcessTermination) continue;
+
       final definitionResult = await _repository.getDefinition(execution.actionId);
-      if (definitionResult.isError()) {
-        firstFailure ??= definitionResult.exceptionOrNull()!;
-        continue;
-      }
-
-      final definition = definitionResult.getOrThrow();
-      if (!definition.type.supportsProcessTermination) continue;
-      final lifecycle = definition.policies.lifecycle;
-      if (lifecycle.onAppExit == AgentActionOnAppExitBehavior.leaveRunning) {
-        continue;
-      }
-
-      if (lifecycle.onAppExit == AgentActionOnAppExitBehavior.waitThenKillMainProcess) {
-        // Cap the wait so a pathological policy value does not block exit
-        // indefinitely. waitBeforeKillOnAppExit is typically a few seconds.
-        const maxWait = Duration(seconds: 30);
-        final wait = lifecycle.waitBeforeKillOnAppExit < maxWait ? lifecycle.waitBeforeKillOnAppExit : maxWait;
-        await Future<void>.delayed(wait);
-        final refreshed = await _repository.getExecution(execution.id, hydrateCapturedOutput: false);
-        if (refreshed.isError()) {
-          firstFailure ??= refreshed.exceptionOrNull()!;
+      if (definitionResult.isSuccess()) {
+        final lifecycle = definitionResult.getOrThrow().policies.lifecycle;
+        if (lifecycle.onAppExit == AgentActionOnAppExitBehavior.leaveRunning) {
           continue;
         }
-        if (refreshed.getOrThrow().isTerminal) continue;
+
+        if (lifecycle.onAppExit == AgentActionOnAppExitBehavior.waitThenKillMainProcess) {
+          // Cap the wait so a pathological policy value does not block exit
+          // indefinitely. waitBeforeKillOnAppExit is typically a few seconds.
+          const maxWait = Duration(seconds: 30);
+          final wait = lifecycle.waitBeforeKillOnAppExit < maxWait ? lifecycle.waitBeforeKillOnAppExit : maxWait;
+          await Future<void>.delayed(wait);
+          final refreshed = await _repository.getExecution(execution.id, hydrateCapturedOutput: false);
+          if (refreshed.isError()) {
+            firstFailure ??= refreshed.exceptionOrNull()!;
+            continue;
+          }
+          if (refreshed.getOrThrow().isTerminal) continue;
+        }
       }
 
       final cancelResult = await _cancelExecution(execution.id);

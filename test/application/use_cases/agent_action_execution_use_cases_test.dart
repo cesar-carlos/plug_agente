@@ -1,3 +1,5 @@
+import 'package:plug_agente/application/actions/elevated_action_execution_abort_registry.dart';
+
 import '../../helpers/agent_action_use_case_test_support.dart';
 
 const _structuredTestConfig = ExecutableActionConfig(
@@ -1611,6 +1613,90 @@ void main() {
       expect(result.getOrThrow().failureCode, AgentActionFailureCode.executionKilled);
       expect(elevatedCanceller.lastExecutionId, 'execution-elevated');
       expect(runner.cancelInvocationCount, 0);
+    });
+
+    test('should cancel a live elevated execution when the definition is missing', () async {
+      repository.executions['execution-elevated'] = AgentActionExecution(
+        id: 'execution-elevated',
+        actionId: 'missing-action',
+        actionType: AgentActionType.commandLine,
+        status: AgentActionExecutionStatus.running,
+        requestedAt: DateTime(2026, 5, 15, 9),
+        source: AgentActionRequestSource.localUi,
+        processStartedAt: DateTime(2026, 5, 15, 9),
+        pid: 44,
+      );
+      final registry = ElevatedActionExecutionAbortRegistry()..register('execution-elevated');
+      final elevatedCanceller = FakeElevatedActionExecutionCanceller(
+        cancelResult: const Success(
+          AgentActionCancellationResult(
+            executionId: 'execution-elevated',
+            status: AgentActionExecutionStatus.killed,
+            killed: true,
+            pid: 44,
+            message: 'Elevated process cancelled.',
+          ),
+        ),
+      );
+      final runner = FakeAgentActionLocalRunner(
+        result: Failure(ActionRuntimeFailure('Should not run')),
+      );
+      final useCase = CancelAgentActionExecution(
+        repository,
+        AgentActionLocalRunnerRegistry([runner]),
+        elevatedCanceller: elevatedCanceller,
+        elevatedAbortRegistry: registry,
+        now: () => DateTime(2026, 5, 15, 9, 1),
+      );
+
+      final result = await useCase('execution-elevated');
+
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrThrow().status, AgentActionExecutionStatus.killed);
+      expect(elevatedCanceller.lastExecutionId, 'execution-elevated');
+      expect(runner.cancelInvocationCount, 0);
+    });
+
+    test('should not treat a missing definition with a process pid as elevated', () async {
+      repository.executions['execution-local'] = AgentActionExecution(
+        id: 'execution-local',
+        actionId: 'missing-action',
+        actionType: AgentActionType.commandLine,
+        status: AgentActionExecutionStatus.running,
+        requestedAt: DateTime(2026, 5, 15, 9),
+        source: AgentActionRequestSource.localUi,
+        processStartedAt: DateTime(2026, 5, 15, 9),
+        processExecutable: 'cmd.exe',
+        pid: 1234,
+      );
+      final elevatedCanceller = FakeElevatedActionExecutionCanceller(
+        cancelResult: Failure(ActionRuntimeFailure('Should not cancel elevated')),
+      );
+      final runner = FakeAgentActionLocalRunner(
+        result: Failure(ActionRuntimeFailure('Should not run')),
+        cancelResult: const Success(
+          AgentActionCancellationResult(
+            executionId: 'execution-local',
+            status: AgentActionExecutionStatus.killed,
+            killed: true,
+            pid: 1234,
+            message: 'Processo principal finalizado.',
+          ),
+        ),
+      );
+      final useCase = CancelAgentActionExecution(
+        repository,
+        AgentActionLocalRunnerRegistry([runner]),
+        elevatedCanceller: elevatedCanceller,
+        now: () => DateTime(2026, 5, 15, 9, 1),
+      );
+
+      final result = await useCase('execution-local');
+
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrThrow().status, AgentActionExecutionStatus.killed);
+      expect(runner.cancelInvocationCount, 1);
+      expect(elevatedCanceller.lastExecutionId, isNull);
     });
 
     test('should persist running cancel through SaveAgentActionExecution', () async {

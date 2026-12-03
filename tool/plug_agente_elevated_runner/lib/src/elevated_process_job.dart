@@ -58,6 +58,14 @@ class ElevatedProcessJob {
     return result.value ~/ 10;
   }
 
+  /// Remaining job members, or `null` when accounting cannot be read.
+  int? activeProcessCount() {
+    if (_closed) return null;
+    final result = _api.activeProcesses(_handle);
+    if (result.error != const WIN32_ERROR(0)) return null;
+    return result.value;
+  }
+
   void terminate() =>
       _check(_api.terminate(_handle, 1), 'terminate action tree');
 

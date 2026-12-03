@@ -5,6 +5,11 @@ class ElevatedActionExecutionAbortRegistry {
   final Map<String, Completer<void>> _abortCompletersByExecutionId = <String, Completer<void>>{};
   bool get hasPendingExecutions => _abortCompletersByExecutionId.isNotEmpty;
 
+  bool isPending(String executionId) {
+    final completer = _abortCompletersByExecutionId[executionId.trim()];
+    return completer != null && !completer.isCompleted;
+  }
+
   void register(String executionId) {
     final trimmedId = executionId.trim();
     if (trimmedId.isEmpty) {

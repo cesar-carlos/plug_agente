@@ -34,11 +34,12 @@ void main() {
   AgentActionExecution execution({
     required String id,
     required AgentActionExecutionStatus status,
+    AgentActionType actionType = AgentActionType.commandLine,
   }) {
     return AgentActionExecution(
       id: id,
       actionId: 'action-1',
-      actionType: AgentActionType.commandLine,
+      actionType: actionType,
       status: status,
       requestedAt: DateTime.utc(2026, 5, 18, 12),
       source: AgentActionRequestSource.localUi,
@@ -191,6 +192,77 @@ void main() {
       expect(result.getOrThrow().runningHandled, 1);
       expect(stopwatch.elapsed, greaterThanOrEqualTo(const Duration(milliseconds: 30)));
       verify(() => cancel('r1')).called(1);
+    });
+
+    test('should cancel a running process action when the definition is missing', () async {
+      when(
+        () => repository.listExecutions(
+          statuses: const {AgentActionExecutionStatus.queued},
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer((_) async => const Success([]));
+      when(
+        () => repository.listExecutions(
+          statuses: const {AgentActionExecutionStatus.running},
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer(
+        (_) async => Success([execution(id: 'r1', status: AgentActionExecutionStatus.running)]),
+      );
+      when(() => repository.getDefinition('action-1')).thenAnswer(
+        (_) async => Failure(
+          ActionNotFoundFailure.withContext(
+            message: 'Definition was not found.',
+            context: const {'action_id': 'action-1'},
+          ),
+        ),
+      );
+      when(() => cancel('r1')).thenAnswer(
+        (_) async => Success(execution(id: 'r1', status: AgentActionExecutionStatus.cancelled)),
+      );
+
+      final result = await ApplyAgentActionOnAppExitPolicies(repository, cancel)();
+
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrThrow().runningHandled, 1);
+      verify(() => cancel('r1')).called(1);
+    });
+
+    test('should not cancel a non-process action when the definition is missing', () async {
+      when(
+        () => repository.listExecutions(
+          statuses: const {AgentActionExecutionStatus.queued},
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer((_) async => const Success([]));
+      when(
+        () => repository.listExecutions(
+          statuses: const {AgentActionExecutionStatus.running},
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer(
+        (_) async => Success([
+          execution(
+            id: 'r1',
+            status: AgentActionExecutionStatus.running,
+            actionType: AgentActionType.comObject,
+          ),
+        ]),
+      );
+      when(() => repository.getDefinition('action-1')).thenAnswer(
+        (_) async => Failure(
+          ActionNotFoundFailure.withContext(
+            message: 'Definition was not found.',
+            context: const {'action_id': 'action-1'},
+          ),
+        ),
+      );
+
+      final result = await ApplyAgentActionOnAppExitPolicies(repository, cancel)();
+
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrThrow().runningHandled, 0);
+      verifyNever(() => cancel(any()));
     });
   });
 }

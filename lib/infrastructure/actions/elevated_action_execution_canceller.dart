@@ -1,28 +1,29 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:plug_agente/core/constants/agent_action_elevated_constants.dart';
+import 'package:plug_agente/core/constants/agent_action_process_constants.dart';
 import 'package:plug_agente/core/storage/global_storage_path_resolver.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/repositories/i_elevated_action_execution_canceller.dart';
-import 'package:plug_agente/infrastructure/actions/elevated_action_status_file_writer.dart';
 import 'package:result_dart/result_dart.dart';
 
 /// Signals cancellation to the elevated helper and removes pending request files.
 class ElevatedActionExecutionCanceller implements IElevatedActionExecutionCanceller {
   ElevatedActionExecutionCanceller({
     required GlobalStorageContext storageContext,
-    ElevatedActionStatusFileWriter? statusFileWriter,
     DateTime Function()? now,
+    Duration? helperStartGrace,
   }) : _storageContext = storageContext,
-       _statusFileWriter = statusFileWriter ?? ElevatedActionStatusFileWriter(storageContext: storageContext),
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _helperStartGrace = helperStartGrace ?? AgentActionElevatedConstants.helperStartGrace;
 
   final GlobalStorageContext _storageContext;
-  final ElevatedActionStatusFileWriter _statusFileWriter;
   final DateTime Function() _now;
+  final Duration _helperStartGrace;
 
   @override
   Future<Result<AgentActionCancellationResult>> cancel({
@@ -53,24 +54,29 @@ class ElevatedActionExecutionCanceller implements IElevatedActionExecutionCancel
       File(AgentActionElevatedConstants.materializedFilePath(_storageContext.appDirectoryPath, trimmedId)),
     );
 
-    final statusWriteResult = await _statusFileWriter.writeTerminalStatusIfAbsent(
-      executionId: trimmedId,
-      status: AgentActionExecutionStatus.killed,
-      failureCode: AgentActionFailureCode.executionKilled,
-      failureMessage: 'Elevated execution cancel requested.',
-    );
-    if (statusWriteResult.isError()) {
-      return Failure(statusWriteResult.exceptionOrNull()!);
+    final graceDeadline = _now().add(_helperStartGrace);
+    var seenLiveHelper = false;
+    while (true) {
+      final status = await _tryReadStatus(trimmedId);
+      if (status != null && status.isTerminal) {
+        return Success(_cancellationFromStatus(trimmedId, status));
+      }
+      if (status != null) {
+        seenLiveHelper = true;
+      } else if (seenLiveHelper) {
+        return Failure(_helperAlreadyFinishedFailure(trimmedId));
+      } else if (!_now().isBefore(graceDeadline)) {
+        return Success(
+          AgentActionCancellationResult(
+            executionId: trimmedId,
+            status: AgentActionExecutionStatus.cancelled,
+            killed: false,
+            message: 'Elevated execution cancel requested.',
+          ),
+        );
+      }
+      await Future<void>.delayed(AgentActionElevatedConstants.statusPollInterval);
     }
-
-    return Success(
-      AgentActionCancellationResult(
-        executionId: trimmedId,
-        status: AgentActionExecutionStatus.killed,
-        killed: true,
-        message: 'Elevated execution cancel requested.',
-      ),
-    );
   }
 
   @override
@@ -90,7 +96,72 @@ class ElevatedActionExecutionCanceller implements IElevatedActionExecutionCancel
       if (executionId.isEmpty) {
         continue;
       }
-      await cancel(executionId: executionId);
+      await _writeCancelMarker(executionId);
+      await _deleteIfExists(
+        File(AgentActionElevatedConstants.requestFilePath(_storageContext.appDirectoryPath, executionId)),
+      );
+      await _deleteIfExists(
+        File(AgentActionElevatedConstants.materializedFilePath(_storageContext.appDirectoryPath, executionId)),
+      );
+    }
+  }
+
+  ActionFailure _helperAlreadyFinishedFailure(String executionId) {
+    return ActionNotFoundFailure.withContext(
+      message: 'Elevated execution process is no longer running.',
+      code: AgentActionFailureCode.processNotActive,
+      context: {
+        'execution_id': executionId,
+        'reason': AgentActionProcessConstants.processNotActiveReason,
+        'user_message': 'O helper elevado ja havia terminado esta execucao.',
+      },
+    );
+  }
+
+  AgentActionCancellationResult _cancellationFromStatus(String executionId, _ElevatedStatusSnapshot status) {
+    return AgentActionCancellationResult(
+      executionId: executionId,
+      status: status.status,
+      killed: status.status == AgentActionExecutionStatus.killed,
+      pid: status.pid,
+      message: status.failureMessage ?? 'Elevated execution cancel requested.',
+    );
+  }
+
+  Future<_ElevatedStatusSnapshot?> _tryReadStatus(String executionId) async {
+    try {
+      final file = File(
+        AgentActionElevatedConstants.statusFilePath(_storageContext.appDirectoryPath, executionId),
+      );
+      if (!file.existsSync()) {
+        return null;
+      }
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) {
+        return null;
+      }
+      final statusName = decoded['status'];
+      if (statusName is! String) {
+        return null;
+      }
+      AgentActionExecutionStatus? status;
+      for (final value in AgentActionExecutionStatus.values) {
+        if (value.name == statusName) {
+          status = value;
+          break;
+        }
+      }
+      if (status == null) {
+        return null;
+      }
+      final pid = decoded['pid'];
+      return _ElevatedStatusSnapshot(
+        status: status,
+        pid: pid is int && pid > 0 ? pid : 0,
+        failureMessage: decoded['failureMessage'] as String?,
+      );
+    } on Object {
+      return null;
     }
   }
 
@@ -101,12 +172,14 @@ class ElevatedActionExecutionCanceller implements IElevatedActionExecutionCancel
     );
     // Echo the materialized nonce so the helper can reject forged cancel
     // markers written by other processes with directory write access.
-    final materializedNonce = await _readMaterializedNonce(executionId);
+    // A later cancel (shutdown apply-on-exit after cancelAll) must not
+    // overwrite a nonce-bearing marker after materialized was deleted.
+    final nonce = await _readMaterializedNonce(executionId) ?? await _readCancelNonce(executionId);
     final payload = <String, Object?>{
       'version': AgentActionElevatedConstants.cancelSchemaVersion,
       'executionId': executionId,
       'requestedAt': _now().toUtc().toIso8601String(),
-      'nonce': ?materializedNonce,
+      'nonce': ?nonce,
     };
 
     try {
@@ -146,6 +219,38 @@ class ElevatedActionExecutionCanceller implements IElevatedActionExecutionCancel
     }
   }
 
+  Future<String?> _readCancelNonce(String executionId) async {
+    try {
+      final file = File(
+        AgentActionElevatedConstants.cancelFilePath(_storageContext.appDirectoryPath, executionId),
+      );
+      if (!file.existsSync()) {
+        return null;
+      }
+      return _nonceFromDecodedJson(jsonDecode(await file.readAsString()));
+    } on Object catch (error, stackTrace) {
+      developer.log(
+        'Unable to read existing elevated cancel nonce',
+        name: 'elevated_action_execution_canceller',
+        error: error,
+        stackTrace: stackTrace,
+        level: 800,
+      );
+      return null;
+    }
+  }
+
+  String? _nonceFromDecodedJson(Object? decoded) {
+    if (decoded is! Map) {
+      return null;
+    }
+    final nonce = decoded['nonce'];
+    if (nonce is String && nonce.isNotEmpty) {
+      return nonce;
+    }
+    return null;
+  }
+
   /// Reads the nonce previously written into the materialized launch plan.
   /// Returns `null` when the file is absent, unreadable, or does not carry
   /// the field; helper falls back to legacy "execution-id only" behavior in
@@ -158,15 +263,7 @@ class ElevatedActionExecutionCanceller implements IElevatedActionExecutionCancel
       if (!file.existsSync()) {
         return null;
       }
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! Map) {
-        return null;
-      }
-      final nonce = decoded['nonce'];
-      if (nonce is String && nonce.isNotEmpty) {
-        return nonce;
-      }
-      return null;
+      return _nonceFromDecodedJson(jsonDecode(await file.readAsString()));
     } on Object catch (error, stackTrace) {
       developer.log(
         'Unable to read elevated materialized nonce for cancel',
@@ -178,4 +275,18 @@ class ElevatedActionExecutionCanceller implements IElevatedActionExecutionCancel
       return null;
     }
   }
+}
+
+final class _ElevatedStatusSnapshot {
+  const _ElevatedStatusSnapshot({
+    required this.status,
+    required this.pid,
+    this.failureMessage,
+  });
+
+  final AgentActionExecutionStatus status;
+  final int pid;
+  final String? failureMessage;
+
+  bool get isTerminal => status.isTerminal;
 }

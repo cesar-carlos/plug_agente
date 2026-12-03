@@ -76,6 +76,9 @@ Veja [I/O fiel](action_io.md) para estados, limites, segurança e recuperação,
   no tipo developer), nao um neto. Depois de crash, o boot so tenta esse PID,
   com checagem de identidade, e nao reatacha pipes. `onAppExit: leaveRunning`
   continua opt-in; o proximo boot interrompe a linha e tenta o PID raiz.
+  Definicao ausente no encerramento nao assume leaveRunning: o tipo da
+  execucao decide se ha processo, e o cancelamento segue o runner local ou
+  elevado. Email e COM continuam sem arvore.
 - Acoes novas usam 30 minutos (`limits.defaultMaxRuntimeSeconds` = 1800). O
   teto de gravacao e execucao e 24 horas (`limits.maxMaxRuntimeSeconds` =
   86400), chave aditiva que um Hub antigo pode ignorar.
@@ -91,9 +94,22 @@ Veja [I/O fiel](action_io.md) para estados, limites, segurança e recuperação,
   politica optar por nao encerrar o processo no timeout, a execucao permanece
   sob controle para cancelamento e nao recebe retry ate que o processo
   realmente termine. O runner elevado segue o mesmo contrato: terminate,
-  espera a saida, e so entao fecha o Job e publica `timedOut`.
-  `killMainProcessOnTimeout: false` espera a saida real em vez de marcar
-  timeout.
+  espera a saida do raiz e `ActiveProcessCount` chegar a zero, e so entao
+  fecha o Job e publica `timedOut` ou `killed`. O agente nao trata heartbeat
+  velho como morte enquanto o helper ja publicou `running`; cancelamento
+  grava o marcador e espera o status terminal do helper, sem inventar
+  `killed` no arquivo. O marcador de cancel ecoa o nonce materializado; um
+  segundo cancel (shutdown `cancelAll` e depois `onAppExit`) nao apaga esse
+  nonce depois que o arquivo materializado ja foi removido. Sem nonce o
+  helper ignora o marcador. Se o helper ainda nao publicou status, o cancel
+  espera uma janela curta antes de tratar a execucao como nao iniciada.
+  Definicao ausente nao usa PID zero como sinal de execucao elevada: a fila
+  abortiva ao vivo decide. Se o helper morrer sem status e o heartbeat
+  estiver velho, o aborto libera a vaga. `killMainProcessOnTimeout: false`
+  espera a saida real em vez de marcar timeout. O timeout de criacao do
+  processo local nao solta a vaga se o `Process` atrasado ainda estiver
+  vivo: o controle permanece ate a saida ou o cancel. Se o future de start
+  nunca completar dentro da janela curta, o kill continua fire-and-forget.
 - A verificacao de padroes perigosos roda novamente apos resolver placeholders
   de segredo. Fluxos remotos, agendados e de ciclo de vida sempre bloqueiam
   correspondencias; o modo de aviso e restrito a execucao local confirmada.

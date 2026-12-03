@@ -96,6 +96,8 @@ ciclo. Valide em maquina Windows com UAC.
 
 Artefatos bridge sob o diretorio de dados do app:
 `agent_actions/elevated/{requests,status,cancel,materialized}`.
+O helper so publica status terminal depois que `ActiveProcessCount` chega a
+zero. Cancelamento do agente espera esse arquivo; nao grava `killed` local.
 
 ## Cross-references
 

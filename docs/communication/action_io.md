@@ -164,9 +164,10 @@ Native workers retain handle ownership until actual completion; a Dart timeout
 does not cancel native I/O. Local script, executable, developer, jar and
 command-line runs, and the elevated helper, now follow that same completion
 rule: a runtime deadline terminates the tree and reports `timedOut` only after
-the root exit and an empty job. The shared save ceiling is 24 hours
-(`limits.maxMaxRuntimeSeconds`); new actions still default to 30 minutes.
-Faithful I/O already waited for exit; that wait is unchanged. Capture must apply bounded backpressure and persist
+the root exit and an empty job. Faithful I/O `close()` also waits for
+`ActiveProcessCount` to reach zero before treating cleanup as confirmed. The
+shared save ceiling is 24 hours (`limits.maxMaxRuntimeSeconds`); new actions
+still default to 30 minutes. Capture must apply bounded backpressure and persist
 before exposing bytes. Cleanup errors cannot replace the primary failure.
 Restart reconciles state and projections without recovering pipes or replaying.
 

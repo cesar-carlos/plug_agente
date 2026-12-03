@@ -135,9 +135,9 @@ class ElevatedActionStatusFileSyncer {
     while (true) {
       if (!followLiveHelper && !_now().isBefore(deadline)) break;
       final status = await tryReadStatus(executionId);
-      if (status != null && !status.isTerminal && status.pid != null && _liveProcesses != null) {
+      if (status != null && !status.isTerminal && status.pid != null) {
         latest = status;
-        if (!published) {
+        if (!published && _liveProcesses != null) {
           final saved = await _liveProcesses.started(
             AgentActionLiveProcess(
               executionId: executionId,
@@ -173,27 +173,14 @@ class ElevatedActionStatusFileSyncer {
           latest != null &&
           !latest.isTerminal &&
           _now().difference(latest.finishedAt).abs() < const Duration(seconds: 15);
-      if (pastDeadline && !(followLiveHelper && heartbeatFresh)) break;
-
-      if (abort == null) {
-        await Future<void>.delayed(AgentActionElevatedConstants.statusPollInterval);
-        continue;
+      final keepFollowingLiveHelper =
+          followLiveHelper && latest != null && (heartbeatFresh || !aborted);
+      if (aborted && !keepFollowingLiveHelper) {
+        return _cancelledFailure(executionId, abortError);
       }
+      if (pastDeadline && !keepFollowingLiveHelper) break;
 
       await Future<void>.delayed(AgentActionElevatedConstants.statusPollInterval);
-      if (aborted) {
-        return Failure(
-          ActionRuntimeFailure.withContext(
-            message: 'Elevated execution was cancelled before completion.',
-            code: AgentActionFailureCode.executionCancelled,
-            cause: abortError,
-            context: {
-              'execution_id': executionId.trim(),
-              'user_message': 'A execucao elevada foi cancelada.',
-            },
-          ),
-        );
-      }
     }
 
     _metrics?.recordElevatedStatusFileWaitTimeout();
@@ -204,6 +191,20 @@ class ElevatedActionStatusFileSyncer {
         context: {
           'execution_id': executionId.trim(),
           'user_message': 'A execucao elevada excedeu o tempo maximo aguardando o helper.',
+        },
+      ),
+    );
+  }
+
+  Result<AgentActionProcessResult> _cancelledFailure(String executionId, Object? abortError) {
+    return Failure(
+      ActionRuntimeFailure.withContext(
+        message: 'Elevated execution was cancelled before completion.',
+        code: AgentActionFailureCode.executionCancelled,
+        cause: abortError,
+        context: {
+          'execution_id': executionId.trim(),
+          'user_message': 'A execucao elevada foi cancelada.',
         },
       ),
     );

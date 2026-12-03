@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:plug_agente/domain/actions/action_failure.dart';
 import 'package:plug_agente/domain/repositories/i_action_io_input_pipe.dart';
 import 'package:plug_agente/domain/repositories/i_action_io_process.dart';
@@ -139,12 +141,11 @@ final class WindowsActionIoProcess implements IActionIoProcess {
   Future<Result<Unit>> close() => _closing ??= _close();
 
   Future<Result<Unit>> _close() async {
-    // Job release terminates descendants and supplies KILL_ON_JOB_CLOSE fallback.
     Exception? failure;
     final secondary = <String>[];
     try {
-      final released = await _controller.release(_lease);
-      failure = released.exceptionOrNull();
+      final terminated = await terminate();
+      failure = terminated.exceptionOrNull();
     } on Object {
       failure = _failure('ACTION_IO_PROCESS_TERMINATION_FAILED');
     }
@@ -155,6 +156,23 @@ final class WindowsActionIoProcess implements IActionIoProcess {
       } else {
         secondary.add('exit_observation');
       }
+    }
+    if (!await _awaitJobDrained()) {
+      failure ??= _failure('ACTION_IO_CLEANUP_FAILED');
+      secondary.add('job_drain');
+    }
+    try {
+      final released = await _controller.release(_lease);
+      if (released.isError()) {
+        if (failure == null) {
+          failure = released.exceptionOrNull();
+        } else {
+          secondary.add('job_release');
+        }
+      }
+    } on Object {
+      failure ??= _failure('ACTION_IO_PROCESS_TERMINATION_FAILED');
+      secondary.add('job_release');
     }
     try {
       await _process.closeCapturedOutput();
@@ -175,6 +193,16 @@ final class WindowsActionIoProcess implements IActionIoProcess {
       );
     }
     return const Success(unit);
+  }
+
+  Future<bool> _awaitJobDrained() async {
+    while (true) {
+      final count = _controller.activeProcessCount(_lease);
+      if (count.isError()) return false;
+      if (count.getOrThrow() <= 0) return true;
+      await terminate();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
   }
 
   static ActionRuntimeFailure _failure(String code) => ActionRuntimeFailure.withContext(

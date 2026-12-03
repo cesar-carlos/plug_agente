@@ -152,6 +152,77 @@ void main() {
     expect(runResult.getOrThrow().killed, isFalse);
   });
 
+  test('start deadline retains ownership when a late process is still alive', () async {
+    final queue = ActionExecutionQueue();
+    final process = _HoldProcess();
+    final start = Completer<Process>();
+    final tree = _Tree();
+    final lifecycle = AgentActionProcessLifecycle(
+      stdinSetup: kTestActionProcessStdinSetup,
+      processTreeController: tree,
+      processStarter: _pendingStarter(start),
+      onUnconfirmedCleanup: queue.retainUnconfirmedExecution,
+      onConfirmedCleanup: queue.releaseConfirmedExecution,
+    );
+    final pending = queue.enqueue(
+      AgentActionQueueRequest<AgentActionProcessResult>(
+        actionId: 'action',
+        executionId: 'execution-1',
+        policies: const AgentActionDefinitionPolicies(),
+        task: () => _execute(
+          process,
+          tree,
+          lifecycle: lifecycle,
+          maxRuntime: const Duration(milliseconds: 50),
+        ),
+      ),
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    start.complete(process);
+    final result = await pending;
+
+    expect(result.isError(), isTrue);
+    expect((result.exceptionOrNull()! as ActionFailure).code, AgentActionFailureCode.killFailed);
+    expect(queue.isActionRunning('action'), isTrue);
+    expect(process.killCalls, greaterThan(0));
+
+    process.finish(-1);
+    final cancelResult = await lifecycle.cancel(executionId: 'execution-1');
+    expect(cancelResult.isSuccess(), isTrue);
+    expect(queue.isActionRunning('action'), isFalse);
+  });
+
+  test('attach failure retains ownership when the process exit is not observed', () async {
+    final queue = ActionExecutionQueue();
+    final process = _HoldProcess();
+    final tree = _Tree()..failAttach = true;
+    final lifecycle = AgentActionProcessLifecycle(
+      stdinSetup: kTestActionProcessStdinSetup,
+      processTreeController: tree,
+      processStarter: _starter(process),
+      onUnconfirmedCleanup: queue.retainUnconfirmedExecution,
+      onConfirmedCleanup: queue.releaseConfirmedExecution,
+    );
+    final result = await queue.enqueue(
+      AgentActionQueueRequest<AgentActionProcessResult>(
+        actionId: 'action',
+        executionId: 'execution-1',
+        policies: const AgentActionDefinitionPolicies(),
+        task: () => _execute(process, tree, lifecycle: lifecycle),
+      ),
+    );
+
+    expect(result.isError(), isTrue);
+    expect((result.exceptionOrNull()! as ActionFailure).code, AgentActionFailureCode.killFailed);
+    expect(queue.isActionRunning('action'), isTrue);
+
+    process.finish(-1);
+    final cancelResult = await lifecycle.cancel(executionId: 'execution-1');
+    expect(cancelResult.isSuccess(), isTrue);
+    expect(queue.isActionRunning('action'), isFalse);
+  });
+
   test('cancel after a clean root exit still stops remaining job members', () async {
     final process = _HoldProcess();
     final tree = _Tree()..active = 1;
@@ -239,8 +310,21 @@ AgentActionProcessStarter _starter(_HoldProcess process) {
   }) async => process;
 }
 
+AgentActionProcessStarter _pendingStarter(Completer<Process> start) {
+  return (
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool includeParentEnvironment = true,
+    bool runInShell = false,
+    ProcessStartMode mode = ProcessStartMode.normal,
+  }) => start.future;
+}
+
 class _HoldProcess implements Process {
   final Completer<int> _exit = Completer<int>();
+  int killCalls = 0;
 
   void finish(int code) {
     if (!_exit.isCompleted) _exit.complete(code);
@@ -257,7 +341,10 @@ class _HoldProcess implements Process {
   @override
   IOSink get stdin => _Sink();
   @override
-  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) => true;
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    killCalls++;
+    return true;
+  }
 }
 
 class _Sink implements IOSink {
@@ -271,12 +358,23 @@ class _Tree implements AgentActionProcessTreeController {
   int active = 0;
   int terminateCalls = 0;
   bool failCount = false;
+  bool failAttach = false;
 
   @override
   bool get requiresAttachment => false;
 
   @override
-  Future<Result<AgentActionProcessTreeLease>> attach(Process process) async => const Success(_Lease());
+  Future<Result<AgentActionProcessTreeLease>> attach(Process process) async {
+    if (failAttach) {
+      return Failure(
+        ActionRuntimeFailure.withContext(
+          message: 'Unable to attach the action process to a job.',
+          code: AgentActionFailureCode.processTreeAttachFailed,
+        ),
+      );
+    }
+    return const Success(_Lease());
+  }
 
   @override
   Result<int> activeProcessCount(AgentActionProcessTreeLease lease) {

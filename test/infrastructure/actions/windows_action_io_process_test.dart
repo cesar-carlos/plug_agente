@@ -201,6 +201,11 @@ void main() {
           expect(WaitForSingleObject(childHandle, 0).value, WAIT_TIMEOUT);
           expect(outputClosed.isCompleted, isFalse, reason: 'The live descendant still owns stdout.');
           (await process.close().timeout(const Duration(seconds: 10))).getOrThrow();
+          expect(
+            WaitForSingleObject(childHandle, 2000).value,
+            WAIT_OBJECT_0,
+            reason: 'close waits until remaining job members exit',
+          );
         } else {
           (await process.terminate()).getOrThrow();
         }

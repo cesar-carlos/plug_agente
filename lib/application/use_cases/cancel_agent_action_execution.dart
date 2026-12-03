@@ -189,9 +189,7 @@ class CancelAgentActionExecution {
     if (definitionResult.isSuccess()) {
       return definitionResult.getOrThrow().policies.elevated.runElevated;
     }
-
-    final pid = execution.pid;
-    return pid == null || pid == 0;
+    return _elevatedAbortRegistry?.isPending(execution.id) ?? false;
   }
 
   Future<Result<AgentActionExecution>> _cancelQueued(

@@ -125,6 +125,22 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 8)));
   }, skip: !Platform.isWindows);
 
+  test('start /b child stays in the job until success', () async {
+    final watch = Stopwatch()..start();
+    final result = await ElevatedProcessRunner(appDirectoryPath: directory.path)
+        .run(
+          context: context(runtime: 15000),
+          launch: command('echo prefix&start /b ping -n 3 127.0.0.1&exit /b 0'),
+          materializedNonce: 'nonce',
+        );
+    expect(result.status, 'succeeded', reason: result.failureMessage);
+    expect(
+      watch.elapsed,
+      greaterThan(const Duration(milliseconds: 800)),
+      reason: 'success must wait for the start /b child instead of the cmd exit',
+    );
+  }, skip: !Platform.isWindows);
+
   test('timeout does not report timedOut before the process exits', () async {
     final process = _HoldProcess();
     final runner = ElevatedProcessRunner(

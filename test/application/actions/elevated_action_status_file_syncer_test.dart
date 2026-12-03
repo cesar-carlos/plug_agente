@@ -126,6 +126,52 @@ void main() {
       expect(snapshot['agent_action_elevated_status_file_wait_timeout'], 1);
     });
 
+    test('should keep following a live helper after the deadline when heartbeats go stale', () async {
+      final statusPath = AgentActionElevatedConstants.statusFilePath(tempDir.path, 'exec-live');
+      await File(statusPath).parent.create(recursive: true);
+      await File(statusPath).writeAsString(
+        jsonEncode(<String, Object?>{
+          'version': AgentActionElevatedConstants.statusSchemaVersion,
+          'executionId': 'exec-live',
+          'status': 'running',
+          'finishedAt': DateTime.utc(2026, 5, 18, 11, 59, 40).toIso8601String(),
+          'processStartedAt': DateTime.utc(2026, 5, 18, 11, 59, 40).toIso8601String(),
+          'pid': 9,
+          'actionId': 'action',
+          'processExecutable': 'cmd.exe',
+          'redactionApplied': true,
+        }),
+      );
+
+      var completed = false;
+      final pending = syncer
+          .waitForTerminalResult(
+            executionId: 'exec-live',
+            processStartedAt: DateTime.utc(2026, 5, 18, 12),
+            timeout: Duration.zero,
+            followLiveHelper: true,
+          )
+          .whenComplete(() => completed = true);
+
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(completed, isFalse);
+
+      await File(statusPath).writeAsString(
+        jsonEncode(<String, Object?>{
+          'version': AgentActionElevatedConstants.statusSchemaVersion,
+          'executionId': 'exec-live',
+          'status': 'timedOut',
+          'finishedAt': DateTime.utc(2026, 5, 18, 12, 0, 20).toIso8601String(),
+          'exitCode': -1,
+          'redactionApplied': true,
+        }),
+      );
+
+      final result = await pending;
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrThrow().status, AgentActionExecutionStatus.timedOut);
+    });
+
     test('should stop polling when abort completes', () async {
       final abort = Completer<void>()..complete();
       final startedAt = DateTime.now();

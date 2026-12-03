@@ -352,15 +352,9 @@ void _registerActionsInfrastructure(GetIt getIt) {
         metrics: getIt<MetricsCollector>(),
       ),
     )
-    ..registerLazySingleton(
-      () => ElevatedActionStatusFileWriter(
-        storageContext: getIt<GlobalStorageContext>(),
-      ),
-    )
     ..registerLazySingleton<IElevatedActionExecutionCanceller>(
       () => ElevatedActionExecutionCanceller(
         storageContext: getIt<GlobalStorageContext>(),
-        statusFileWriter: getIt<ElevatedActionStatusFileWriter>(),
       ),
     )
     ..registerLazySingleton(

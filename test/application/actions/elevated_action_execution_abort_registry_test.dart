@@ -16,5 +16,16 @@ void main() {
       final registry = ElevatedActionExecutionAbortRegistry();
       expect(registry.requestAbort('missing'), isFalse);
     });
+
+    test('should report a registered execution as pending until unregister', () {
+      final registry = ElevatedActionExecutionAbortRegistry();
+      expect(registry.isPending('exec-1'), isFalse);
+      registry.register('exec-1');
+      expect(registry.isPending('exec-1'), isTrue);
+      expect(registry.hasPendingExecutions, isTrue);
+      registry.unregister('exec-1');
+      expect(registry.isPending('exec-1'), isFalse);
+      expect(registry.hasPendingExecutions, isFalse);
+    });
   });
 }

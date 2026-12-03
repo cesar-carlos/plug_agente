@@ -31,6 +31,10 @@ abstract final class AgentActionProcessConstants {
   /// Allowed skew between persisted [AgentActionExecution.processStartedAt] and OS creation time.
   static const Duration processIdentityStartedAtTolerance = Duration(seconds: 30);
 
+  /// Bound used to claim a process that appears after the start deadline.
+  /// If the start future never completes, ownership cannot be retained.
+  static const Duration lateProcessStartConfirmation = Duration(seconds: 2);
+
   static const String stdinCloseFailedReason = 'stdin_close_failed';
 
   static const String stdinWriteFailedReason = 'stdin_write_failed';

@@ -203,7 +203,26 @@ class ElevatedProcessRunner {
         throw StateError('Unable to wait for action process: $exitError');
       }
 
-      // Release the job only after the root exit is observed.
+      while (true) {
+        final currentJob = job;
+        if (currentJob == null) break;
+        final remaining = currentJob.activeProcessCount();
+        if (remaining == 0) break;
+        if (timedOut || cancelled) {
+          try {
+            currentJob.terminate();
+          } on Object {
+            // Keep publishing running until the tree is empty or the
+            // helper is stopped. Do not write a terminal status while
+            // members may still be alive.
+          }
+        }
+        await publishRunning();
+        await Future<void>.delayed(ElevatedContract.pollInterval);
+      }
+
+      // Release the job only after the root exit is observed and the job
+      // reports no remaining members.
       job?.close();
       job = null;
       final stdout = await outputReader.finish();

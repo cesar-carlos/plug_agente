@@ -28,6 +28,11 @@ abstract final class AgentActionElevatedConstants {
   static const Duration requestTtl = Duration(minutes: 5);
   static const Duration statusPollInterval = Duration(milliseconds: 500);
 
+  /// How long cancel waits for the helper to publish a status file before
+  /// treating the execution as never started. A live `running` status keeps
+  /// waiting until the helper writes a terminal result.
+  static const Duration helperStartGrace = Duration(seconds: 15);
+
   /// Wall-clock interval for purging stale elevated bridge artifact files.
   static const Duration bridgeArtifactPurgeInterval = Duration(minutes: 15);
 

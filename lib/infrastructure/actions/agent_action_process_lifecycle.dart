@@ -147,6 +147,12 @@ class AgentActionProcessLifecycle {
               failureMessages: failureMessages,
             ),
           );
+        } on _LateProcessStartException catch (error) {
+          _activeProcessesByExecutionId[executionId] = _ActiveProcess(
+            error.process,
+            const _UnattachedProcessLease(),
+          );
+          return stillRunning(error.process.pid, unconfirmedExit);
         } on Exception catch (error) {
           _metrics?.recordProcessSpawnFailure();
           return Failure(
@@ -175,7 +181,13 @@ class AgentActionProcessLifecycle {
         if (treeResult.isError()) {
           _metrics?.recordProcessTreeAttachFailure();
           process.kill();
-          await _awaitRootExit(process);
+          _activeProcessesByExecutionId[executionId] = _ActiveProcess(
+            process,
+            const _UnattachedProcessLease(),
+          );
+          if (await _peekCompletedExit(process) == null) {
+            return stillRunning(process.pid, unconfirmedExit);
+          }
           return Failure(treeResult.exceptionOrNull()!);
         }
         processTreeLease = treeResult.getOrThrow();
@@ -654,46 +666,61 @@ class AgentActionProcessLifecycle {
             runInShell: runInShell,
             mode: mode,
           );
-    return start.timeout(
-      remaining,
-      onTimeout: () {
-        // If the OS creates the process after the Dart future timed out, stop
-        // it immediately instead of leaving an untracked child behind.
-        unawaited(
-          start
-              .then<void>((process) async {
-                process.kill();
-                try {
-                  await process.exitCode;
-                } on Object catch (error) {
-                  AppLogger.operational(
-                    'Agent action late process was not confirmed dead',
-                    context: {'error': error.runtimeType.toString()},
-                  );
-                }
-              })
-              .catchError((Object error) {
-                AppLogger.operational(
-                  'Agent action late process could not be stopped',
-                  context: {'error': error.runtimeType.toString()},
-                );
-              }),
-        );
-        throw TimeoutException('Process start deadline elapsed.');
-      },
-    );
+    try {
+      return await start.timeout(remaining);
+    } on TimeoutException {
+      final lateProcess = await _claimTimedOutStart(start);
+      if (lateProcess != null) {
+        throw _LateProcessStartException(lateProcess);
+      }
+      throw TimeoutException('Process start deadline elapsed.');
+    }
   }
 
-  Future<void> _awaitRootExit(Process process) async {
+  /// Claims a process that appears after the start deadline so the queue can
+  /// keep the stop control. A start future that never completes stays
+  /// fire-and-forget; that window cannot be owned.
+  Future<Process?> _claimTimedOutStart(Future<Process> start) async {
     try {
+      final process = await start.timeout(AgentActionProcessConstants.lateProcessStartConfirmation);
       process.kill();
-      await process.exitCode;
+      if (await _peekCompletedExit(process) != null) {
+        return null;
+      }
+      return process;
+    } on TimeoutException {
+      _stopStartWhenAvailable(start);
+      return null;
     } on Object catch (error) {
       AppLogger.operational(
-        'Agent action process exit was not observed after attach failure',
-        context: {'pid': process.pid, 'error': error.runtimeType.toString()},
+        'Agent action late process could not be claimed',
+        context: {'error': error.runtimeType.toString()},
       );
+      return null;
     }
+  }
+
+  void _stopStartWhenAvailable(Future<Process> start) {
+    unawaited(
+      start
+          .then<void>((process) async {
+            process.kill();
+            try {
+              await process.exitCode;
+            } on Object catch (error) {
+              AppLogger.operational(
+                'Agent action late process was not confirmed dead',
+                context: {'error': error.runtimeType.toString()},
+              );
+            }
+          })
+          .catchError((Object error) {
+            AppLogger.operational(
+              'Agent action late process could not be stopped',
+              context: {'error': error.runtimeType.toString()},
+            );
+          }),
+    );
   }
 
   /// Waits until the job reports no members. A count failure keeps ownership
@@ -921,4 +948,17 @@ final class _ActiveProcess {
   ActionProcessOutputCaptureSession? stdoutCapture;
   ActionProcessOutputCaptureSession? stderrCapture;
   bool retained = false;
+}
+
+final class _UnattachedProcessLease implements AgentActionProcessTreeLease {
+  const _UnattachedProcessLease();
+
+  @override
+  bool get supportsTreeTermination => false;
+}
+
+final class _LateProcessStartException implements Exception {
+  const _LateProcessStartException(this.process);
+
+  final Process process;
 }
