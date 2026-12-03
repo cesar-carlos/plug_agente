@@ -22,6 +22,7 @@ ACCEPTED_RISK = {
     ("v1.9.2", "1.9.2+1", "stable"),
     ("v1.9.3", "1.9.3+1", "stable"),
     ("v1.9.4", "1.9.4+2", "stable"),
+    ("v1.9.5", "1.9.5+1", "stable"),
 }
 
 def accepted_risk(tag, build, channel, pubspec):

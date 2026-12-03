@@ -29,6 +29,15 @@ Em 17 de novembro de 2026, o responsável respondeu explicitamente "Aceitar para
 
 O instalador anterior de homologação tem SHA-256 `26fdd6cca09e3b8e326ae054bf79e216e7d6c725215db45a0982145468d5fb0f`. Use o hash correspondente à distribuição que foi baixada. [Pré-release de homologação](https://github.com/cesar-carlos/plug_agente/releases/tag/homologation/1.9.0)
 
+### Autorização da v1.9.5+1
+
+Em 3 de dezembro de 2026, o responsável pediu gerar a versão com todas as
+alterações e publicar. A exceção vale apenas para `v1.9.5` / `1.9.5+1` no
+canal estável. Permanecem obrigatórios os testes, a assinatura Ed25519, o
+appcast e o rollout inicial de 5%. Os 13 gates coordenados continuam abertos.
+Esta autorização não cobre outra versão. Não certifica ciclo de vida SCM
+instalado nem operações SQL de produção.
+
 ### Autorização da v1.9.4+2
 
 Em 20 de novembro de 2026, o responsável confirmou a publicação em produção após
@@ -291,9 +300,10 @@ python tool/release/release_preflight.py --compile-iss
   Authenticode on project executables and the installer; `manifest` requires
   Ed25519 feed/manifest signatures without claiming an Authenticode publisher.
 - Production releases and appcast updates require coordinated acceptance, with
-  owner-authorized exceptions for stable `v1.9.0` / `1.9.0+1` on 2026-10-31 and
-  stable `v1.9.1` / `1.9.1+1` on 2026-11-04, and stable
-  `v1.9.2` / `1.9.2+1` and `v1.9.3` / `1.9.3+1` on 2026-11-17. Each exception covers only that
+  owner-authorized exceptions for stable `v1.9.0` / `1.9.0+1` on 2026-10-31,
+  stable `v1.9.1` / `1.9.1+1` on 2026-11-04, stable `v1.9.2` / `1.9.2+1` and
+  `v1.9.3` / `1.9.3+1` on 2026-11-17, stable `v1.9.4` / `1.9.4+2` on 2026-11-20,
+  and stable `v1.9.5` / `1.9.5+1` on 2026-12-03. Each exception covers only that
   build and its stable appcast. The owner accepted the outstanding risks of an
   unevaluated real consumer/dataset, untested installed upgrade and rollback,
   and incomplete coordinated image and per-gate evidence. All 13 persona-v2

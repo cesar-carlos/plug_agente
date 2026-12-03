@@ -33,7 +33,12 @@ class PersonaReleaseGateTest(unittest.TestCase):
         self.assertTrue(accepted_risk("v1.9.2", "1.9.2+1", "stable", "version: 1.9.2+1\n"))
         self.assertTrue(accepted_risk("v1.9.3", "1.9.3+1", "stable", "version: 1.9.3+1\n"))
         self.assertTrue(accepted_risk("v1.9.4", "1.9.4+2", "stable", "version: 1.9.4+2\n"))
+        self.assertTrue(accepted_risk("v1.9.5", "1.9.5+1", "stable", "version: 1.9.5+1\n"))
         for tag, build, channel, pubspec in (
+            ("v1.9.5", "1.9.5+1", "beta", "version: 1.9.5+1\n"),
+            ("v1.9.5", "1.9.5+1", "stable", "version: 1.9.5+2\n"),
+            ("v1.9.5", "1.9.5+2", "stable", "version: 1.9.5+2\n"),
+            ("v1.9.5", "1.9.5+1", "stable", "version: 1.9.4+2\n"),
             ("v1.9.4", "1.9.4+2", "beta", "version: 1.9.4+2\n"),
             ("v1.9.4", "1.9.4+2", "stable", "version: 1.9.4+1\n"),
             ("v1.9.4", "1.9.4+1", "stable", "version: 1.9.4+1\n"),

@@ -10,6 +10,47 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## Unreleased
 
+## 1.9.5 - 2026-12-03
+
+Status: prepared
+Build: 1.9.5+1
+
+- Keep local and elevated agent actions owned until the Windows Job Object
+  reports an empty process tree. Timeout, cancel and stdin failure wait for the
+  root exit and `ActiveProcessCount` zero; a clean root exit does not kill
+  descendants or drop the UI stop control. Unconfirmed death retains the queue
+  slot (`ACTION_KILL_FAILED`) until a later cancel confirms the tree is gone.
+  The 2 GiB job commit cap, processes created outside the Job (WMI, Task
+  Scheduler, COM), bootstrap interrupt of the stored root PID only, and opt-in
+  `leaveRunning` are unchanged. This does not certify installed SCM lifecycle.
+
+- New actions default to 30 minutes (`limits.defaultMaxRuntimeSeconds` = 1800).
+  The save/run ceiling is 24 hours (`limits.maxMaxRuntimeSeconds` = 86400);
+  `AGENT_ACTION_MAX_RUNTIME_SECONDS` may lower that ceiling without changing
+  the default. Existing saved actions are not migrated.
+
+- Elevated cancel writes a marker and waits for the helper terminal status
+  instead of inventing `killed`. Preserve the cancel nonce across shutdown
+  `cancelAll` then `onAppExit`. Missing definitions cancel process actions
+  rather than assuming `leaveRunning`. A late local process after the start
+  deadline keeps the stop control if it is still alive. Faithful I/O close
+  waits for terminate, exit and job drain. Covered by unit regressions.
+
+- Allow a private MSSQL read-only installment heap so publication fixtures can
+  model keyless `parcelas` without write policy. Isolated homologation only;
+  production SQL operations remain disabled.
+
+- Deploy GitHub Pages from the completed workflow artifact's attempt-specific
+  name.
+
+- Document supplier CTE pagination and filter navigation in the SQL operations
+  contract. Runtime behavior matches the 1.9.4 notes; this is documentation
+  only.
+
+- The owner approved stable 1.9.5+1 with the outstanding coordinated risks.
+  Production signing, release checks and the initial 5% rollout remain required.
+  All 13 persona-v2 gates remain open.
+
 ## 1.9.4 - 2026-11-20
 
 Status: prepared
