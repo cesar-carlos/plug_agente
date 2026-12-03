@@ -12,8 +12,12 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## 1.9.5 - 2026-12-03
 
-Status: prepared
+Status: tagged
 Build: 1.9.5+1
+Source: 99978ddb875b1ed376b7c45154e954db0150b400
+
+- Published the [stable Windows release](https://github.com/cesar-carlos/plug_agente/releases/tag/v1.9.5) as Latest on 2026-12-03. The [stable appcast](https://cesar-carlos.github.io/plug_agente/appcast.xml) started at 5% rollout.
+- The owner accepted the outstanding coordinated risks for this build only. All 13 persona-v2 gates remain pending. See the [release record](docs/install/release_guide.md#autorização-da-v1951).
 
 - Keep local and elevated agent actions owned until the Windows Job Object
   reports an empty process tree. Timeout, cancel and stdin failure wait for the
@@ -46,10 +50,6 @@ Build: 1.9.5+1
 - Document supplier CTE pagination and filter navigation in the SQL operations
   contract. Runtime behavior matches the 1.9.4 notes; this is documentation
   only.
-
-- The owner approved stable 1.9.5+1 with the outstanding coordinated risks.
-  Production signing, release checks and the initial 5% rollout remain required.
-  All 13 persona-v2 gates remain open.
 
 ## 1.9.4 - 2026-11-20
 
