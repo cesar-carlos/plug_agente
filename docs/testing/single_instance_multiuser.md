@@ -16,6 +16,8 @@ Apenas uma instância do Plug Agente por **computador**, independente do usuári
 
 A janela existente é procurada com `FindWindowW`, que só enxerga a sessão atual; entre sessões diferentes o encaminhamento de deep link não ocorre e a MessageBox é exibida.
 
+A segunda instância não vê a fila em memória da primeira. O banner e o X de uma ação em execução existem só no processo que a iniciou; `--autostart` da segunda cópia encerra no mutex e não explica a perda desse controle.
+
 ## Cenários de Teste
 
 ### 1. Fast User Switching (troca rápida de usuário)

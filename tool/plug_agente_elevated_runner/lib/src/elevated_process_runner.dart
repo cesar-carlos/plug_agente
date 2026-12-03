@@ -77,6 +77,7 @@ class ElevatedProcessRunner {
     }
 
     final maxRuntime = _readMaxRuntime(context.policies);
+    final killOnTimeout = _readKillOnTimeout(context.policies);
     final maxOutputBytes = _readMaxOutputBytes(context.policies);
     final acceptedExitCodes = _readAcceptedExitCodes(context.policies);
     final workingDirectory = _resolveWorkingDirectory(launch.workingDirectory);
@@ -164,7 +165,7 @@ class ElevatedProcessRunner {
           },
         ),
       );
-      while (!exited && elapsed.elapsed < maxRuntime) {
+      while (!exited && (!killOnTimeout || elapsed.elapsed < maxRuntime)) {
         if (_isCancellationRequested(context.executionId, materializedNonce)) {
           cancelled = true;
           if (job != null) {
@@ -172,7 +173,6 @@ class ElevatedProcessRunner {
           } else {
             process.kill(ProcessSignal.sigkill);
           }
-          exitCode = null;
           break;
         }
 
@@ -182,10 +182,11 @@ class ElevatedProcessRunner {
         }
         await Future<void>.delayed(ElevatedContract.pollInterval);
       }
-      if (exitError != null)
+      if (exitError != null) {
         throw StateError('Unable to wait for action process: $exitError');
+      }
 
-      if (!cancelled && exitCode == null) {
+      if (!cancelled && !exited && killOnTimeout) {
         timedOut = true;
         if (job != null) {
           job.terminate();
@@ -194,7 +195,15 @@ class ElevatedProcessRunner {
         }
       }
 
-      // Release the job before draining: descendants must not keep pipes alive.
+      while (!exited) {
+        await publishRunning();
+        await Future<void>.delayed(ElevatedContract.pollInterval);
+      }
+      if (exitError != null) {
+        throw StateError('Unable to wait for action process: $exitError');
+      }
+
+      // Release the job only after the root exit is observed.
       job?.close();
       job = null;
       final stdout = await outputReader.finish();
@@ -302,6 +311,14 @@ class ElevatedProcessRunner {
       return elevated['runElevated'] == true;
     }
     return false;
+  }
+
+  bool _readKillOnTimeout(Map<String, dynamic> policies) {
+    final timeout = policies['timeout'];
+    if (timeout is Map && timeout['killMainProcessOnTimeout'] == false) {
+      return false;
+    }
+    return true;
   }
 
   Duration _readMaxRuntime(Map<String, dynamic> policies) {

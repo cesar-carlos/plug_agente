@@ -170,6 +170,7 @@ class _RecordingStatusSyncer extends ElevatedActionStatusFileSyncer {
     required DateTime processStartedAt,
     required Duration timeout,
     Future<void>? abort,
+    bool followLiveHelper = false,
   }) async {
     lastTimeout = timeout;
     return result;

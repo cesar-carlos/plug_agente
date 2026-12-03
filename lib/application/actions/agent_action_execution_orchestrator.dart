@@ -590,10 +590,12 @@ class AgentActionExecutionOrchestrator {
     }
 
     _recordTerminalExecutionMetrics(terminalExecution);
-    await _remoteLifecycleAudit?.recordFinished(
-      execution: terminalExecution,
-      rpcMethod: AgentActionRpcConstants.agentActionRunRpcMethodName,
-    );
+    if (terminalExecution.isTerminal) {
+      await _remoteLifecycleAudit?.recordFinished(
+        execution: terminalExecution,
+        rpcMethod: AgentActionRpcConstants.agentActionRunRpcMethodName,
+      );
+    }
     final notify = _notifyExecution;
     if (notify != null) {
       await notify(
@@ -637,6 +639,19 @@ class AgentActionExecutionOrchestrator {
     final processMetadata = AgentActionFailureProcessMetadata.fromFailureContext(
       actionFailure.context,
     );
+    if (actionFailure.code == AgentActionFailureCode.killFailed) {
+      final userMessage = actionFailure.context['user_message'];
+      return runningExecution.copyWith(
+        status: AgentActionExecutionStatus.running,
+        redactionApplied: true,
+        failureCode: actionFailure.code,
+        failurePhase: _failurePhaseForFailure(actionFailure),
+        failureMessage: userMessage is String && userMessage.trim().isNotEmpty ? userMessage : actionFailure.message,
+        processExecutable: processMetadata.processExecutable ?? runningExecution.processExecutable,
+        processArgumentCount: processMetadata.processArgumentCount ?? runningExecution.processArgumentCount,
+        processCommandPreview: processMetadata.processCommandPreview ?? runningExecution.processCommandPreview,
+      );
+    }
     return runningExecution.copyWith(
       status: _statusForFailure(actionFailure),
       finishedAt: _now(),

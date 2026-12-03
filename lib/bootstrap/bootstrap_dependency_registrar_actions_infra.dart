@@ -87,6 +87,8 @@ void _registerActionsInfrastructure(GetIt getIt) {
         processTreeController: WindowsJobObjectProcessTreeController(
           cpuLimitProvider: () => getIt<AgentActionCpuSettings>().limitPercent,
         ),
+        onUnconfirmedCleanup: (executionId) => getIt<ActionExecutionQueue>().retainUnconfirmedExecution(executionId),
+        onConfirmedCleanup: (executionId) => getIt<ActionExecutionQueue>().releaseConfirmedExecution(executionId),
       ),
     )
     ..registerLazySingleton(

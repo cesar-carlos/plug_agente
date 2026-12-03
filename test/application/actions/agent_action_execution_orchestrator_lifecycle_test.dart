@@ -62,6 +62,47 @@ void main() {
       expect(result.getOrThrow().failureCode, AgentActionFailureCode.executionCancelled);
     });
 
+    test('should keep a kill failure running instead of closing the history row', () async {
+      final runner = _ControlledRunner();
+      final orchestrator = AgentActionExecutionOrchestrator(
+        repository,
+        const Uuid(),
+        now: () => DateTime(2026, 5, 15, 9),
+      );
+
+      final resultFuture = orchestrator.run(
+        gatedContext: AgentActionGatedExecutionContext(
+          definition: definition(),
+          runner: runner,
+        ),
+        request: const AgentActionExecutionRequest(
+          actionId: 'action-1',
+          source: AgentActionRequestSource.localUi,
+        ),
+      );
+      await runner.waitForStart();
+      runner.completions.first.complete(
+        Failure(
+          ActionRuntimeFailure.withContext(
+            message: 'The action process tree is still running.',
+            code: AgentActionFailureCode.killFailed,
+            context: const {
+              'user_message':
+                  'Nao foi possivel confirmar o encerramento da acao. O controle permanece ate o processo terminar.',
+            },
+          ),
+        ),
+      );
+
+      final result = await resultFuture;
+      final execution = result.getOrThrow();
+      expect(execution.status, AgentActionExecutionStatus.running);
+      expect(execution.isTerminal, isFalse);
+      expect(execution.finishedAt, isNull);
+      expect(execution.failureCode, AgentActionFailureCode.killFailed);
+      expect(execution.failureMessage, contains('controle permanece'));
+    });
+
     test('should start only one runner for concurrent identical idempotency keys', () async {
       final runner = _ControlledRunner();
       final orchestrator = AgentActionExecutionOrchestrator(

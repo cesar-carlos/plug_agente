@@ -677,7 +677,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get agentActionsHelpTimeoutMessage =>
-      'Tempo máximo na unidade selecionada. Em ações com processo, o encerramento depende da opção abaixo. Sem encerramento, o agente acompanha o processo até ele sair. Para e-mail e COM, o limite encerra a espera, sem garantir a interrupção da operação.';
+      'Tempo máximo na unidade selecionada. Ações novas começam com 30 minutos. Este agente aceita até 24 horas, salvo se AGENT_ACTION_MAX_RUNTIME_SECONDS definir um teto menor. Em ações com processo, a execução permanece sob controle até a árvore de processos terminar. O encerramento no tempo máximo depende da opção abaixo. Para e-mail e COM, o limite encerra a espera, sem garantir a interrupção da operação.';
 
   @override
   String get agentActionsHelpKillOnTimeoutTitle => 'Encerrar no timeout';
@@ -985,6 +985,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get agentActionsFormInvalidMaxRuntime => 'Informe um tempo máximo positivo em minutos ou segundos.';
+
+  @override
+  String agentActionsFormMaxRuntimeExceedsCeiling(int seconds) {
+    return 'O tempo máximo excede o teto deste agente ($seconds segundos).';
+  }
 
   @override
   String agentActionsFormMaxAttemptsExceedsLimit(int limit) {

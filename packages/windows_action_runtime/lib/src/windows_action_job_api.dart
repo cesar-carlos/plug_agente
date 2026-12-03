@@ -12,7 +12,12 @@ class WindowsActionJobApi {
     try {
       limits.ref.basic.flags = jobMemoryLimit | killOnJobClose;
       limits.ref.jobMemory = memoryLimitBytes;
-      return SetInformationJobObject(job, JobObjectExtendedLimitInformation, limits, sizeOf<ActionJobExtendedLimits>());
+      return SetInformationJobObject(
+        job,
+        JobObjectExtendedLimitInformation,
+        limits,
+        sizeOf<ActionJobExtendedLimits>(),
+      );
     } finally {
       calloc.free(limits);
     }
@@ -23,9 +28,33 @@ class WindowsActionJobApi {
     try {
       limits.ref.flags = 0x1 | 0x4;
       limits.ref.rate = percent * 100;
-      return SetInformationJobObject(job, JobObjectCpuRateControlInformation, limits, sizeOf<ActionJobCpuLimits>());
+      return SetInformationJobObject(
+        job,
+        JobObjectCpuRateControlInformation,
+        limits,
+        sizeOf<ActionJobCpuLimits>(),
+      );
     } finally {
       calloc.free(limits);
+    }
+  }
+
+  Win32Result<int> activeProcesses(HANDLE job) {
+    final accounting = calloc<ActionJobAccounting>();
+    try {
+      final result = QueryInformationJobObject(
+        job,
+        JobObjectBasicAccountingInformation,
+        accounting,
+        sizeOf<ActionJobAccounting>(),
+        null,
+      );
+      return Win32Result(
+        value: accounting.ref.activeProcesses,
+        error: result.value ? const WIN32_ERROR(0) : result.error,
+      );
+    } finally {
+      calloc.free(accounting);
     }
   }
 
@@ -48,9 +77,12 @@ class WindowsActionJobApi {
     }
   }
 
-  Win32Result<HANDLE> open(int pid) => OpenProcess(PROCESS_TERMINATE | PROCESS_SET_QUOTA, false, pid);
-  Win32Result<bool> assign(HANDLE job, HANDLE process) => AssignProcessToJobObject(job, process);
-  Win32Result<bool> terminate(HANDLE job, int exitCode) => TerminateJobObject(job, exitCode);
+  Win32Result<HANDLE> open(int pid) =>
+      OpenProcess(PROCESS_TERMINATE | PROCESS_SET_QUOTA, false, pid);
+  Win32Result<bool> assign(HANDLE job, HANDLE process) =>
+      AssignProcessToJobObject(job, process);
+  Win32Result<bool> terminate(HANDLE job, int exitCode) =>
+      TerminateJobObject(job, exitCode);
   Win32Result<bool> close(HANDLE handle) => CloseHandle(handle);
 
   static const int jobMemoryLimit = 0x00000200;

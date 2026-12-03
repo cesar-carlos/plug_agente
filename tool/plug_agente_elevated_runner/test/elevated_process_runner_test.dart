@@ -125,6 +125,72 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 8)));
   }, skip: !Platform.isWindows);
 
+  test('timeout does not report timedOut before the process exits', () async {
+    final process = _HoldProcess();
+    final runner = ElevatedProcessRunner(
+      appDirectoryPath: directory.path,
+      processStarter:
+          (
+            executable,
+            arguments, {
+            workingDirectory,
+            runInShell = false,
+          }) async => process,
+    );
+    var completed = false;
+    final pending = runner
+        .run(
+          context: context(runtime: 1),
+          launch: command('ignored'),
+          materializedNonce: 'nonce',
+        )
+        .whenComplete(() => completed = true);
+
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(completed, isFalse);
+    expect(process.killCalled, isTrue);
+    process.finish(1);
+
+    final result = await pending;
+    expect(result.status, 'timedOut', reason: result.failureMessage);
+  });
+
+  test('a disabled kill-on-timeout policy waits for the real exit', () async {
+    final process = _HoldProcess();
+    final runner = ElevatedProcessRunner(
+      appDirectoryPath: directory.path,
+      processStarter:
+          (
+            executable,
+            arguments, {
+            workingDirectory,
+            runInShell = false,
+          }) async => process,
+    );
+    final policies = context(runtime: 1);
+    final pending = runner.run(
+      context: ElevatedExecutionContext(
+        executionId: policies.executionId,
+        actionId: policies.actionId,
+        actionType: policies.actionType,
+        definitionState: policies.definitionState,
+        config: policies.config,
+        policies: {
+          ...policies.policies,
+          'timeout': {'maxRuntimeMs': 1, 'killMainProcessOnTimeout': false},
+        },
+      ),
+      launch: command('ignored'),
+      materializedNonce: 'nonce',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(process.killCalled, isFalse);
+    process.finish(0);
+    final result = await pending;
+    expect(result.status, 'succeeded', reason: result.failureMessage);
+    expect(result.exitCode, 0);
+  });
+
   test('matching cancellation nonce stops the job', () async {
     final path = File(
       ElevatedContract.cancelFilePath(directory.path, 'execution'),
@@ -190,6 +256,44 @@ void main() {
       );
     }
   });
+}
+
+class _HoldProcess implements Process {
+  final Completer<int> _exit = Completer<int>();
+  bool killCalled = false;
+
+  void finish(int code) {
+    if (!_exit.isCompleted) _exit.complete(code);
+  }
+
+  @override
+  int get pid => 9;
+
+  @override
+  Future<int> get exitCode => _exit.future;
+
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+
+  @override
+  IOSink get stdin => _ClosedInput();
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    killCalled = true;
+    return true;
+  }
+}
+
+class _ClosedInput implements IOSink {
+  @override
+  Future<void> close() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _RefusedCpu extends WindowsActionJobApi {

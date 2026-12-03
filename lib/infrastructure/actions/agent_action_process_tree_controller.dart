@@ -10,6 +10,9 @@ abstract interface class AgentActionProcessTreeController {
   Future<Result<AgentActionProcessTreeLease>> attach(Process process);
   Future<Result<void>> terminate(AgentActionProcessTreeLease lease);
   Future<Result<void>> release(AgentActionProcessTreeLease lease);
+
+  /// Processes still assigned to the job, including the root after it exits.
+  Result<int> activeProcessCount(AgentActionProcessTreeLease lease);
 }
 
 abstract interface class AgentActionProcessTreeLease {
@@ -86,6 +89,14 @@ final class WindowsJobObjectProcessTreeController implements AgentActionProcessT
       );
     }
     return Success(_WindowsJobObjectLease(job));
+  }
+
+  @override
+  Result<int> activeProcessCount(AgentActionProcessTreeLease lease) {
+    if (lease is! _WindowsJobObjectLease || lease.released) return const Success(0);
+    final result = _api.activeProcesses(lease.handle);
+    if (result.error.toInt() != 0) return Failure(_failure('read_active_processes', result.error.toInt()));
+    return Success(result.value);
   }
 
   Result<Duration> readCpu(AgentActionProcessTreeLease lease) {

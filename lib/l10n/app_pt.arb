@@ -232,7 +232,7 @@
   "agentActionsHelpMaxAttemptsTitle": "Máximo de tentativas",
   "agentActionsHelpMaxAttemptsMessage": "Quantidade máxima de tentativas para execuções locais e gatilhos. Execuções remotas continuam em uma tentativa, salvo se retry remoto estiver habilitado.",
   "agentActionsHelpTimeoutTitle": "Tempo máximo",
-  "agentActionsHelpTimeoutMessage": "Tempo máximo na unidade selecionada. Em ações com processo, o encerramento depende da opção abaixo. Sem encerramento, o agente acompanha o processo até ele sair. Para e-mail e COM, o limite encerra a espera, sem garantir a interrupção da operação.",
+  "agentActionsHelpTimeoutMessage": "Tempo máximo na unidade selecionada. Ações novas começam com 30 minutos. Este agente aceita até 24 horas, salvo se AGENT_ACTION_MAX_RUNTIME_SECONDS definir um teto menor. Em ações com processo, a execução permanece sob controle até a árvore de processos terminar. O encerramento no tempo máximo depende da opção abaixo. Para e-mail e COM, o limite encerra a espera, sem garantir a interrupção da operação.",
   "agentActionsHelpKillOnTimeoutTitle": "Encerrar no timeout",
   "agentActionsHelpKillOnTimeoutMessage": "Encerra o processo e sua árvore no Windows quando o tempo máximo ou horário de parada é atingido.",
   "agentActionsHelpRemoteRetryTitle": "Novas tentativas pelo Hub",
@@ -331,6 +331,14 @@
   "agentActionsFormMaxQueued": "Máximo na fila",
   "agentActionsFormInvalidQueueLimits": "Informe um inteiro positivo para concorrência máxima e um inteiro não negativo para a fila.",
   "agentActionsFormInvalidMaxRuntime": "Informe um tempo máximo positivo em minutos ou segundos.",
+  "agentActionsFormMaxRuntimeExceedsCeiling": "O tempo máximo excede o teto deste agente ({seconds} segundos).",
+  "@agentActionsFormMaxRuntimeExceedsCeiling": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "agentActionsFormMaxAttemptsExceedsLimit": "Esta ação tem mais tentativas que o limite atual do agente ({limit}). Escolha um valor permitido antes de salvar.",
   "@agentActionsFormMaxAttemptsExceedsLimit": {
     "placeholders": {

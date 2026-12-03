@@ -128,6 +128,7 @@ class ElevatedAgentActionExecutionService {
       processStartedAt: processStartedAt,
       timeout: timeout,
       abort: _abortRegistry.whenAborted(executionId),
+      followLiveHelper: true,
     );
   }
 }

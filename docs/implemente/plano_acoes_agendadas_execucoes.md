@@ -44,8 +44,12 @@ Subdocs opcionais ainda nao criados (`runner_local`, `runner_elevado`,
 
 - Gate compartilhado: `AgentActionExecutionGateChain`
 - Orquestracao pos-gate: `AgentActionExecutionOrchestrator` +
-  `ActionExecutionQueue` (excecao no task libera o slot)
-- Lifecycle de processo: `AgentActionProcessLifecycle`
+  `ActionExecutionQueue` (excecao no task libera o slot, exceto
+  `retainUnconfirmedExecution`, que mantem a vaga ate o cancelamento confirmar
+  a morte da arvore nativa)
+- Lifecycle de processo: `AgentActionProcessLifecycle` espera a saida do
+  processo raiz e `ActiveProcessCount` zero antes de `timedOut`. Teto de
+  gravacao 24 h (`maxMaxRuntimeSeconds`); acao nova continua em 30 min.
 - Scheduler: `AgentActionTriggerScheduler` (manutencao cancela timers;
   save/delete ressincroniza; IANA invalido falha)
 - RPC: handlers em `lib/application/rpc/` +

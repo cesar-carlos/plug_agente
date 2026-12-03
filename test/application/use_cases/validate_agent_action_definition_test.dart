@@ -74,6 +74,36 @@ void main() {
       expect(result.getOrThrow().canRun, isTrue);
     });
 
+    test('should reject a runtime above the 24 hour ceiling and accept one below it', () async {
+      final useCase = ValidateAgentActionDefinition(AgentActionAdapterRegistry([FakeCommandLineActionAdapter()]));
+      final tooLong = await useCase(
+        const AgentActionDefinition(
+          id: 'action-1',
+          name: 'Run command',
+          state: AgentActionState.active,
+          config: CommandLineActionConfig(command: 'dir'),
+          policies: AgentActionDefinitionPolicies(
+            timeout: AgentActionTimeoutPolicy(maxRuntime: Duration(hours: 25)),
+          ),
+        ),
+      );
+      expect(tooLong.isError(), isTrue);
+      expect((tooLong.exceptionOrNull()! as ActionFailure).context['field'], 'timeout.maxRuntime');
+
+      final allowed = await useCase(
+        const AgentActionDefinition(
+          id: 'action-1',
+          name: 'Run command',
+          state: AgentActionState.active,
+          config: CommandLineActionConfig(command: 'dir'),
+          policies: AgentActionDefinitionPolicies(
+            timeout: AgentActionTimeoutPolicy(maxRuntime: Duration(hours: 23)),
+          ),
+        ),
+      );
+      expect(allowed.isSuccess(), isTrue);
+    });
+
     test('should reject empty action name before adapter validation', () async {
       final useCase = ValidateAgentActionDefinition(
         AgentActionAdapterRegistry([

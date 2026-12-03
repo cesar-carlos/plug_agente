@@ -410,6 +410,9 @@ class _NoopProcessTreeController implements AgentActionProcessTreeController {
   }
 
   @override
+  Result<int> activeProcessCount(AgentActionProcessTreeLease lease) => const Success(0);
+
+  @override
   Future<Result<void>> release(AgentActionProcessTreeLease lease) async => const Success(unit);
 
   @override

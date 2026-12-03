@@ -1311,7 +1311,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentActionsHelpTimeoutMessage.
   ///
   /// In en, this message translates to:
-  /// **'Maximum runtime in the selected unit. For process actions, termination depends on the option below. Without termination, the agent tracks the process until it exits. For email and COM, the limit ends waiting without guaranteeing the operation stops.'**
+  /// **'Maximum runtime in the selected unit. New actions default to 30 minutes. This agent accepts up to 24 hours unless AGENT_ACTION_MAX_RUNTIME_SECONDS sets a lower ceiling. For process actions, the run stays under control until the process tree has exited. Termination on timeout depends on the option below. For email and COM, the limit ends waiting without guaranteeing the operation stops.'**
   String get agentActionsHelpTimeoutMessage;
 
   /// No description provided for @agentActionsHelpKillOnTimeoutTitle.
@@ -1859,6 +1859,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter a positive maximum runtime in minutes or seconds.'**
   String get agentActionsFormInvalidMaxRuntime;
+
+  /// No description provided for @agentActionsFormMaxRuntimeExceedsCeiling.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum runtime exceeds this agent\'s limit ({seconds} seconds).'**
+  String agentActionsFormMaxRuntimeExceedsCeiling(int seconds);
 
   /// No description provided for @agentActionsFormMaxAttemptsExceedsLimit.
   ///

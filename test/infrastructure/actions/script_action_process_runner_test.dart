@@ -5,13 +5,70 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/infrastructure/actions/action_path_validator.dart';
+import 'package:plug_agente/infrastructure/actions/agent_action_process_lifecycle.dart';
 import 'package:plug_agente/infrastructure/actions/agent_action_process_starter.dart';
+import 'package:plug_agente/infrastructure/actions/agent_action_process_tree_controller.dart';
 import 'package:plug_agente/infrastructure/actions/script_action_process_runner.dart';
+import 'package:result_dart/result_dart.dart';
 
 import 'agent_action_process_runner_test_support.dart';
 
 void main() {
   group('ScriptActionProcessRunner', () {
+    test('should keep the script interpreter owned until it exits after timeout', () async {
+      final process = _HoldProcess();
+      final runner = ScriptActionProcessRunner(
+        environmentResolver: kTestActionEnvironmentResolver,
+        operationalProfileResolver: kTestAgentOperationalProfileResolver,
+        stdinSetup: kTestActionProcessStdinSetup,
+        adapterRegistry: createTestAdapterRegistry(pathValidator: _acceptingPathValidator()),
+        lifecycle: AgentActionProcessLifecycle(
+          stdinSetup: kTestActionProcessStdinSetup,
+          processTreeController: const _ScriptNoopTree(),
+          processStarter:
+              (
+                executable,
+                arguments, {
+                workingDirectory,
+                environment,
+                includeParentEnvironment = true,
+                runInShell = false,
+                mode = ProcessStartMode.normal,
+              }) async => process,
+        ),
+      );
+      var completed = false;
+      final pending = runner
+          .run(
+            executionId: 'execution-1',
+            definition: const AgentActionDefinition(
+              id: 'action-1',
+              name: 'Daily script',
+              state: AgentActionState.active,
+              config: ScriptActionConfig(
+                scriptPath: AgentActionPathReference(originalPath: r'C:\Jobs\daily.ps1'),
+              ),
+              policies: AgentActionDefinitionPolicies(
+                timeout: AgentActionTimeoutPolicy(maxRuntime: Duration(milliseconds: 250)),
+              ),
+            ),
+            request: const AgentActionExecutionRequest(
+              actionId: 'action-1',
+              source: AgentActionRequestSource.localUi,
+            ),
+          )
+          .whenComplete(() => completed = true);
+
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(completed, isFalse);
+      expect(process.killCalled, isTrue);
+      process.finish(-1);
+
+      final result = await pending;
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrThrow().status, AgentActionExecutionStatus.timedOut);
+    });
+
     test('should run script through default interpreter and return succeeded status', () async {
       final runner = ScriptActionProcessRunner(
         environmentResolver: kTestActionEnvironmentResolver,
@@ -387,4 +444,60 @@ class _FakeIOSink implements IOSink {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ScriptNoopTree implements AgentActionProcessTreeController {
+  const _ScriptNoopTree();
+
+  @override
+  bool get requiresAttachment => false;
+
+  @override
+  Future<Result<AgentActionProcessTreeLease>> attach(Process process) async => const Success(_ScriptNoopLease());
+
+  @override
+  Result<int> activeProcessCount(AgentActionProcessTreeLease lease) => const Success(0);
+
+  @override
+  Future<Result<void>> terminate(AgentActionProcessTreeLease lease) async => const Success(unit);
+
+  @override
+  Future<Result<void>> release(AgentActionProcessTreeLease lease) async => const Success(unit);
+}
+
+class _ScriptNoopLease implements AgentActionProcessTreeLease {
+  const _ScriptNoopLease();
+
+  @override
+  bool get supportsTreeTermination => false;
+}
+
+class _HoldProcess implements Process {
+  final Completer<int> _exit = Completer<int>();
+  bool killCalled = false;
+
+  void finish(int code) {
+    if (!_exit.isCompleted) _exit.complete(code);
+  }
+
+  @override
+  int get pid => 77;
+
+  @override
+  Future<int> get exitCode => _exit.future;
+
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+
+  @override
+  IOSink get stdin => _FakeIOSink();
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    killCalled = true;
+    return true;
+  }
 }

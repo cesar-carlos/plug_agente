@@ -332,7 +332,7 @@ class ValidateAgentActionDefinition {
       );
     }
 
-    final maxRuntimeCeiling = AgentActionPolicyDefaults.defaultMaxRuntime;
+    final maxRuntimeCeiling = AgentActionPolicyDefaults.maxMaxRuntime;
     if (policies.timeout.maxRuntime > maxRuntimeCeiling) {
       return _policyCeilingFailure(
         field: 'timeout.maxRuntime',

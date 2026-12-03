@@ -8,7 +8,12 @@ abstract final class AgentActionPolicyDefaults {
   static const int defaultMaxConcurrentActions = 1;
   static const int defaultMaxQueuedActions = 100;
   static const int defaultQueueTimeoutSeconds = 300;
+
+  /// Default for a new action. Not the save ceiling.
   static const int defaultMaxRuntimeSeconds = 1800;
+
+  /// Absolute save/run ceiling. `AGENT_ACTION_MAX_RUNTIME_SECONDS` may lower it.
+  static const int absoluteMaxRuntimeSeconds = 86400;
   static const int defaultMaxRetryAttempts = 1;
   static const int defaultMaxContextBytes = 256 * 1024;
   static const int defaultMaxCapturedOutputBytes = 64 * 1024;
@@ -40,13 +45,19 @@ abstract final class AgentActionPolicyDefaults {
     ),
   );
 
-  static Duration get defaultMaxRuntime => Duration(
-    seconds: _boundedInt(
-      'AGENT_ACTION_MAX_RUNTIME_SECONDS',
-      defaultMaxRuntimeSeconds,
-      min: 1,
-      max: 86400,
-    ),
+  static Duration get defaultMaxRuntime => const Duration(seconds: defaultMaxRuntimeSeconds);
+
+  /// Per-definition runtime cap advertised as `limits.maxMaxRuntimeSeconds`.
+  ///
+  /// Unset env allows 24 hours. A configured value is clamped to 1..86400 and
+  /// replaces the ceiling; it does not change [defaultMaxRuntime].
+  static Duration get maxMaxRuntime => Duration(seconds: maxMaxRuntimeSeconds);
+
+  static int get maxMaxRuntimeSeconds => _boundedInt(
+    'AGENT_ACTION_MAX_RUNTIME_SECONDS',
+    absoluteMaxRuntimeSeconds,
+    min: 1,
+    max: absoluteMaxRuntimeSeconds,
   );
 
   static int get maxRetryAttempts => _boundedInt(
@@ -103,6 +114,7 @@ abstract final class AgentActionPolicyDefaults {
       'maxQueuedActions': maxQueuedActions,
       'maxContextBytes': maxContextBytes,
       'defaultMaxRuntimeSeconds': defaultMaxRuntime.inSeconds,
+      'maxMaxRuntimeSeconds': maxMaxRuntimeSeconds,
       'defaultMaxRetryAttempts': maxRetryAttempts,
       'defaultMaxCapturedOutputBytes': maxCapturedOutputBytes,
       'defaultMaxOutputBytesPerStream': defaultMaxOutputBytesPerStream,

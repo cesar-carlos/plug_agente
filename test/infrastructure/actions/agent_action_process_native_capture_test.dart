@@ -111,16 +111,28 @@ void main() {
       expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
     });
 
-    test('inherited pipes cannot block completion and retain their captured prefix', () async {
+    test('start /b child stays in the job and success waits until the tree is empty', () async {
+      final counts = <int>[];
       final watch = Stopwatch()..start();
       final result = (await _run(
-        'echo prefix&start /b ping -n 30 127.0.0.1&exit /b 0',
-        drainTimeout: const Duration(milliseconds: 200),
+        'echo prefix&start /b ping -n 3 127.0.0.1&exit /b 0',
+        runtime: const Duration(seconds: 2),
+        tree: _CountingTree(WindowsJobObjectProcessTreeController(api: WindowsActionJobApi()), counts),
       )).getOrThrow();
+      expect(counts, isNotEmpty);
+      expect(counts.any((count) => count > 0), isTrue, reason: 'child left the job before it could be counted');
+      expect(counts.last, 0);
       expect(result.succeeded, isTrue);
       expect(result.stdout.text, startsWith('prefix'));
-      expect(result.stdout.isTruncated, isTrue, reason: 'stdout=${result.stdout.text} stderr=${result.stderr.text}');
-      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
+    });
+
+    test('timeout reports timedOut only after the native tree exits', () async {
+      final watch = Stopwatch()..start();
+      final result = (await _run('ping -n 30 127.0.0.1', runtime: const Duration(seconds: 1))).getOrThrow();
+      expect(result.status, AgentActionExecutionStatus.timedOut);
+      expect(result.killed, isTrue);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
     });
   }, skip: !Platform.isWindows);
 }
@@ -133,10 +145,11 @@ Future<Result<AgentActionProcessResult>> _run(
   String? stdin,
   String? workingDirectory,
   Duration drainTimeout = const Duration(seconds: 5),
+  AgentActionProcessTreeController? tree,
 }) {
   final lifecycle = AgentActionProcessLifecycle(
     stdinSetup: kTestActionProcessStdinSetup,
-    processTreeController: WindowsJobObjectProcessTreeController(api: WindowsActionJobApi()),
+    processTreeController: tree ?? WindowsJobObjectProcessTreeController(api: WindowsActionJobApi()),
     liveProcesses: observer,
     outputCaptureDrainTimeout: drainTimeout,
   );
@@ -181,6 +194,31 @@ Future<Result<AgentActionProcessResult>> _run(
       processRuntimeUserMessage: 'fixture execution failed',
     ),
   );
+}
+
+final class _CountingTree implements AgentActionProcessTreeController {
+  _CountingTree(this._inner, this.counts);
+  final WindowsJobObjectProcessTreeController _inner;
+  final List<int> counts;
+
+  @override
+  bool get requiresAttachment => _inner.requiresAttachment;
+
+  @override
+  Future<Result<AgentActionProcessTreeLease>> attach(Process process) => _inner.attach(process);
+
+  @override
+  Future<Result<void>> terminate(AgentActionProcessTreeLease lease) => _inner.terminate(lease);
+
+  @override
+  Future<Result<void>> release(AgentActionProcessTreeLease lease) => _inner.release(lease);
+
+  @override
+  Result<int> activeProcessCount(AgentActionProcessTreeLease lease) {
+    final count = _inner.activeProcessCount(lease);
+    if (count.isSuccess()) counts.add(count.getOrThrow());
+    return count;
+  }
 }
 
 class _RegistrationGate implements IAgentActionProcessObserver {

@@ -46,7 +46,11 @@ class AgentActionProcessLifecycle {
     AgentActionExecutionMetricsCollector? metrics,
     IAgentActionProcessObserver? liveProcesses,
     bool? Function()? renderingEnabled,
+    void Function(String executionId)? onUnconfirmedCleanup,
+    void Function(String executionId)? onConfirmedCleanup,
   }) : _liveProcesses = liveProcesses,
+       _onUnconfirmedCleanup = onUnconfirmedCleanup,
+       _onConfirmedCleanup = onConfirmedCleanup,
        _renderingEnabled = renderingEnabled,
        _usesDefaultStarter = processStarter == null,
        _stdinSetup = stdinSetup,
@@ -58,6 +62,8 @@ class AgentActionProcessLifecycle {
        _metrics = metrics;
 
   final IAgentActionProcessObserver? _liveProcesses;
+  final void Function(String executionId)? _onUnconfirmedCleanup;
+  final void Function(String executionId)? _onConfirmedCleanup;
   final bool? Function()? _renderingEnabled;
   final bool _usesDefaultStarter;
   final ActionProcessStdinSetup _stdinSetup;
@@ -88,10 +94,32 @@ class AgentActionProcessLifecycle {
     final effectiveInvocation = invocation;
     AgentActionProcessTreeLease? processTreeLease;
     Result<void> cleanupResult = const Success(unit);
+    var retainOwnership = false;
     ActionProcessOutputCaptureSession? stdoutCapture;
     ActionProcessOutputCaptureSession? stderrCapture;
     Timer? resourceDiagnosticsTimer;
     Future<Result<AgentActionProcessResult>> run() async {
+      const unconfirmedExit =
+          'Nao foi possivel confirmar o encerramento da acao. O controle permanece ate o processo terminar.';
+      const treeStillActive = 'A arvore de processos da acao ainda esta ativa. O controle permanece ate ela terminar.';
+      Result<AgentActionProcessResult> stillRunning(int pid, String userMessage) {
+        retainOwnership = true;
+        _retainUnconfirmed(executionId);
+        return Failure(
+          ActionRuntimeFailure.withContext(
+            message: 'The action process tree is still running.',
+            code: AgentActionFailureCode.killFailed,
+            context: {
+              'action_id': definition.id,
+              'execution_id': executionId,
+              'pid': pid,
+              'reason': AgentActionProcessConstants.processRuntimeErrorReason,
+              'user_message': userMessage,
+            },
+          ),
+        );
+      }
+
       try {
         final startedAt = _now();
         final deadline = definition.policies.timeout.deadlineFrom(startedAt);
@@ -147,11 +175,13 @@ class AgentActionProcessLifecycle {
         if (treeResult.isError()) {
           _metrics?.recordProcessTreeAttachFailure();
           process.kill();
+          await _awaitRootExit(process);
           return Failure(treeResult.exceptionOrNull()!);
         }
         processTreeLease = treeResult.getOrThrow();
         _metrics?.recordProcessStarted(_now().difference(startedAt));
-        _activeProcessesByExecutionId[executionId] = _ActiveProcess(process, processTreeLease!);
+        final activeProcess = _ActiveProcess(process, processTreeLease!);
+        _activeProcessesByExecutionId[executionId] = activeProcess;
         final stdoutFuture = stdoutCapture = ActionProcessOutputCaptureSession(
           process.stdout,
           isEnabled: definition.policies.capture.captureStdout,
@@ -180,6 +210,10 @@ class AgentActionProcessLifecycle {
           startedAt: startedAt,
           readCpu: readCpu,
         );
+        activeProcess
+          ..resourceDiagnostics = resourceDiagnosticsTimer
+          ..stdoutCapture = stdoutCapture
+          ..stderrCapture = stderrCapture;
         final monitor = _liveProcesses;
         if (monitor != null) {
           final recorded = await monitor.started(
@@ -215,41 +249,96 @@ class AgentActionProcessLifecycle {
             stdoutFuture: stdoutFuture,
             stderrFuture: stderrFuture,
           );
+          if (await _readExitCode(process) == null) {
+            return stillRunning(process.pid, unconfirmedExit);
+          }
+          final stdinTreeDrained = await _awaitJobDrained(
+            lease: processTreeLease!,
+            definition: definition,
+            executionId: executionId,
+            pid: process.pid,
+            terminateWhileWaiting: true,
+          );
+          if (!stdinTreeDrained) {
+            return stillRunning(process.pid, treeStillActive);
+          }
           return Failure(stdinSetupResult.exceptionOrNull()!);
         }
 
         var timedOut = false;
         var killed = false;
+        var exitObserved = false;
         final executionTimeout = _remainingUntil(deadline);
         if (executionTimeout <= Duration.zero) {
           timedOut = true;
         }
-        final exitCode = await process.exitCode
-            .then<int?>((value) => value)
-            .timeout(
-              executionTimeout <= Duration.zero ? Duration.zero : executionTimeout,
-              onTimeout: () async {
-                timedOut = true;
-                _metrics?.recordProcessTimeout();
-                if (definition.policies.timeout.killMainProcessOnTimeout) {
-                  killed = await _terminateProcessTree(process, processTreeLease!);
-                  if (killed) {
-                    _killedExecutionIds.add(executionId);
-                  }
-                  // The deadline belongs to the whole operation. Do not add an
-                  // arbitrary second wait after requesting termination.
-                  return null;
-                }
-
-                // The operator explicitly chose not to kill the process. Keep
-                // the registry entry until it actually exits so cancellation and
-                // retry admission cannot lose ownership or start a duplicate.
-                return process.exitCode.then<int?>((value) => value);
-              },
-            );
+        int? exitCode;
+        try {
+          exitCode = await process.exitCode.timeout(
+            executionTimeout <= Duration.zero ? Duration.zero : executionTimeout,
+          );
+          exitObserved = true;
+        } on TimeoutException {
+          timedOut = true;
+          _metrics?.recordProcessTimeout();
+          _logOwnership(
+            definition: definition,
+            executionId: executionId,
+            pid: process.pid,
+            stage: 'timeout_requested',
+            extra: {'timeout_requested': true, 'killed': false},
+          );
+          if (definition.policies.timeout.killMainProcessOnTimeout) {
+            killed = await _terminateProcessTree(process, processTreeLease!);
+            if (!killed) {
+              killed = process.kill();
+            }
+            if (killed) {
+              _killedExecutionIds.add(executionId);
+            } else {
+              _logOwnership(
+                definition: definition,
+                executionId: executionId,
+                pid: process.pid,
+                stage: 'termination_failed',
+                extra: {'failure_code': AgentActionFailureCode.killFailed, 'killed': false},
+              );
+            }
+          }
+          // Timeout is not native completion. Keep this execution until the
+          // root process exits, including when termination was refused.
+          final observedExit = await _readExitCode(process);
+          if (observedExit == null) {
+            return stillRunning(process.pid, unconfirmedExit);
+          }
+          exitCode = observedExit;
+          exitObserved = true;
+          _logOwnership(
+            definition: definition,
+            executionId: executionId,
+            pid: process.pid,
+            stage: 'waiting_for_exit',
+            extra: {'waiting_for_exit': true, 'killed': killed, 'exit_code': exitCode},
+          );
+        }
+        if (!exitObserved) {
+          return stillRunning(process.pid, unconfirmedExit);
+        }
+        final treeDrained = await _awaitJobDrained(
+          lease: processTreeLease!,
+          definition: definition,
+          executionId: executionId,
+          pid: process.pid,
+          // A clean root exit must not kill descendants that are still working.
+          // Timeout and cancel already requested termination before this wait.
+          terminateWhileWaiting: timedOut && killed,
+        );
+        if (!treeDrained) {
+          return stillRunning(process.pid, treeStillActive);
+        }
 
         final finishedAt = _now();
-        final drainTimeout = timedOut && killed ? Duration.zero : _boundedDrainTimeout(deadline);
+        final drainTimeout = _boundedDrainTimeout(deadline);
         final stdout = await _awaitCapturedOutput(stdoutFuture, timeout: drainTimeout);
         final stderr = await _awaitCapturedOutput(stderrFuture, timeout: drainTimeout);
 
@@ -318,30 +407,40 @@ class AgentActionProcessLifecycle {
           ),
         );
       } finally {
-        resourceDiagnosticsTimer?.cancel();
-        _liveProcesses?.finished(executionId);
-        _activeProcessesByExecutionId.remove(executionId);
-        _killedExecutionIds.remove(executionId);
-        try {
-          await Future.wait([
-            if (stdoutCapture != null) stdoutCapture!.cancel(),
-            if (stderrCapture != null) stderrCapture!.cancel(),
-          ]);
-        } on Exception catch (error) {
-          cleanupResult = Failure(
-            ActionRuntimeFailure.withContext(
-              message: 'Failed to close action output streams.',
-              cause: error,
-              context: const {
-                'reason': 'process_output_cleanup_failed',
-                'user_message': 'Falha ao finalizar a captura de saida da acao.',
-              },
-            ),
-          );
-        } finally {
-          if (processTreeLease != null) {
-            final released = await _processTreeController.release(processTreeLease!);
-            if (released.isError()) cleanupResult = released;
+        final active = _activeProcessesByExecutionId[executionId];
+        if (!retainOwnership && processTreeLease != null) {
+          final released = await _processTreeController.release(processTreeLease!);
+          if (released.isError()) {
+            retainOwnership = true;
+            _retainUnconfirmed(executionId);
+            cleanupResult = released;
+          }
+        }
+        if (retainOwnership) {
+          // The queue slot and process registry stay occupied until a later
+          // cancel confirms that the native tree is gone.
+          active?.retained = true;
+        } else {
+          resourceDiagnosticsTimer?.cancel();
+          _liveProcesses?.finished(executionId);
+          _activeProcessesByExecutionId.remove(executionId);
+          _killedExecutionIds.remove(executionId);
+          try {
+            await Future.wait([
+              if (stdoutCapture != null) stdoutCapture!.cancel(),
+              if (stderrCapture != null) stderrCapture!.cancel(),
+            ]);
+          } on Exception catch (error) {
+            cleanupResult = Failure(
+              ActionRuntimeFailure.withContext(
+                message: 'Failed to close action output streams.',
+                cause: error,
+                context: const {
+                  'reason': 'process_output_cleanup_failed',
+                  'user_message': 'Falha ao finalizar a captura de saida da acao.',
+                },
+              ),
+            );
           }
         }
       }
@@ -384,16 +483,56 @@ class AgentActionProcessLifecycle {
       return Failure(validationFailure);
     }
 
+    // Last-chunk cancel: the root already exited and the job is empty. Do not
+    // claim a kill. Remaining job members, and ownership retained after
+    // unconfirmed cleanup, still require explicit termination or confirmation.
+    final peekedExit = await _peekCompletedExit(activeProcess.process);
+    if (!activeProcess.retained && peekedExit != null && _jobHasNoRemainingProcesses(activeProcess.treeLease)) {
+      return Failure(_alreadyExitedFailure(executionId: executionId, pid: activeProcess.process.pid));
+    }
+
     final terminated = await _terminateProcessTree(activeProcess.process, activeProcess.treeLease);
     if (!terminated) {
       final killFailure = AgentActionProcessKiller.killMainProcess(
         executionId: executionId,
         process: activeProcess.process,
       );
-      if (killFailure != null) return Failure(killFailure);
+      if (killFailure != null) {
+        if (killFailure.code != AgentActionFailureCode.processNotActive) {
+          return Failure(killFailure);
+        }
+        if (!activeProcess.retained && _jobHasNoRemainingProcesses(activeProcess.treeLease)) {
+          return Failure(killFailure);
+        }
+      }
     }
 
     _killedExecutionIds.add(executionId);
+    if (await _readExitCode(activeProcess.process) == null ||
+        !await _awaitJobDrained(
+          lease: activeProcess.treeLease,
+          executionId: executionId,
+          pid: activeProcess.process.pid,
+          terminateWhileWaiting: true,
+        )) {
+      return Failure(
+        ActionRuntimeFailure.withContext(
+          message: 'The action process tree is still running.',
+          code: AgentActionFailureCode.killFailed,
+          context: {
+            'execution_id': executionId,
+            'pid': activeProcess.process.pid,
+            'reason': AgentActionProcessConstants.processRuntimeErrorReason,
+            'user_message': 'A arvore de processos da acao ainda esta ativa. O controle permanece ate ela terminar.',
+          },
+        ),
+      );
+    }
+
+    if (activeProcess.retained) {
+      final released = await _releaseRetainedProcess(executionId, activeProcess);
+      if (released.isError()) return Failure(released.exceptionOrNull()!);
+    }
     return Success(
       AgentActionCancellationResult(
         executionId: executionId,
@@ -522,12 +661,186 @@ class AgentActionProcessLifecycle {
         // it immediately instead of leaving an untracked child behind.
         unawaited(
           start
-              .then<void>((process) {
+              .then<void>((process) async {
                 process.kill();
+                try {
+                  await process.exitCode;
+                } on Object catch (error) {
+                  AppLogger.operational(
+                    'Agent action late process was not confirmed dead',
+                    context: {'error': error.runtimeType.toString()},
+                  );
+                }
               })
-              .catchError((_) {}),
+              .catchError((Object error) {
+                AppLogger.operational(
+                  'Agent action late process could not be stopped',
+                  context: {'error': error.runtimeType.toString()},
+                );
+              }),
         );
         throw TimeoutException('Process start deadline elapsed.');
+      },
+    );
+  }
+
+  Future<void> _awaitRootExit(Process process) async {
+    try {
+      process.kill();
+      await process.exitCode;
+    } on Object catch (error) {
+      AppLogger.operational(
+        'Agent action process exit was not observed after attach failure',
+        context: {'pid': process.pid, 'error': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  /// Waits until the job reports no members. A count failure keeps ownership
+  /// instead of treating the root exit as completion of the tree.
+  ///
+  /// [terminateWhileWaiting] retries termination after an explicit kill
+  /// request. A clean root exit leaves surviving members running so the UI
+  /// keeps the stop control until they exit on their own.
+  Future<bool> _awaitJobDrained({
+    required AgentActionProcessTreeLease lease,
+    required String executionId,
+    required int pid,
+    AgentActionDefinition? definition,
+    bool terminateWhileWaiting = false,
+  }) async {
+    var nextLogAt = _now();
+    while (true) {
+      final count = _processTreeController.activeProcessCount(lease);
+      if (count.isError()) {
+        _logOwnership(
+          definition: definition,
+          executionId: executionId,
+          pid: pid,
+          stage: 'job_count_unavailable',
+          extra: {'failure_code': AgentActionFailureCode.killFailed, 'waiting_for_exit': true},
+        );
+        return false;
+      }
+      final active = count.getOrThrow();
+      if (active <= 0) return true;
+      if (!_now().isBefore(nextLogAt)) {
+        _logOwnership(
+          definition: definition,
+          executionId: executionId,
+          pid: pid,
+          stage: 'waiting_for_exit',
+          extra: {'job_active_processes': active, 'waiting_for_exit': true},
+        );
+        nextLogAt = _now().add(const Duration(seconds: 5));
+      }
+      if (terminateWhileWaiting) {
+        await _processTreeController.terminate(lease);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
+  Future<int?> _readExitCode(Process process) async {
+    try {
+      return await process.exitCode;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<int?> _peekCompletedExit(Process process) async {
+    try {
+      return await process.exitCode
+          .then<int?>((code) => code)
+          .timeout(
+            Duration.zero,
+            onTimeout: () => null,
+          );
+    } on Object {
+      return null;
+    }
+  }
+
+  bool _jobHasNoRemainingProcesses(AgentActionProcessTreeLease lease) {
+    if (!lease.supportsTreeTermination) return true;
+    final count = _processTreeController.activeProcessCount(lease);
+    return count.isSuccess() && count.getOrThrow() <= 0;
+  }
+
+  ActionFailure _alreadyExitedFailure({required String executionId, required int pid}) {
+    return ActionNotFoundFailure.withContext(
+      message: 'Action execution process is no longer running.',
+      code: AgentActionFailureCode.processNotActive,
+      context: {
+        'execution_id': executionId,
+        'pid': pid,
+        'reason': AgentActionProcessConstants.processNotActiveReason,
+        'user_message': 'O processo principal desta execucao ja havia terminado.',
+      },
+    );
+  }
+
+  Future<Result<void>> _releaseRetainedProcess(String executionId, _ActiveProcess active) async {
+    final released = await _processTreeController.release(active.treeLease);
+    if (released.isError()) return released;
+    active.resourceDiagnostics?.cancel();
+    _liveProcesses?.finished(executionId);
+    _activeProcessesByExecutionId.remove(executionId);
+    _killedExecutionIds.remove(executionId);
+    try {
+      await Future.wait([
+        if (active.stdoutCapture != null) active.stdoutCapture!.cancel(),
+        if (active.stderrCapture != null) active.stderrCapture!.cancel(),
+      ]);
+    } on Object catch (error) {
+      AppLogger.operational(
+        'Agent action retained output capture could not be closed',
+        context: {'execution_id': executionId, 'error': error.runtimeType.toString()},
+      );
+    }
+    final confirm = _onConfirmedCleanup;
+    if (confirm != null) {
+      try {
+        confirm(executionId);
+      } on Object catch (error) {
+        AppLogger.operational(
+          'Agent action could not release confirmed queue ownership',
+          context: {'execution_id': executionId, 'error': error.runtimeType.toString()},
+        );
+      }
+    }
+    return const Success(unit);
+  }
+
+  void _retainUnconfirmed(String executionId) {
+    final retain = _onUnconfirmedCleanup;
+    if (retain == null) return;
+    try {
+      retain(executionId);
+    } on Object catch (error) {
+      AppLogger.operational(
+        'Agent action could not retain queue ownership',
+        context: {'execution_id': executionId, 'error': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  void _logOwnership({
+    required String executionId,
+    required int pid,
+    required String stage,
+    AgentActionDefinition? definition,
+    Map<String, Object?> extra = const {},
+  }) {
+    AppLogger.operational(
+      'Agent action process ownership',
+      context: {
+        if (definition != null) 'action_id': definition.id,
+        'execution_id': executionId,
+        'pid': pid,
+        'stage': stage,
+        ...extra,
       },
     );
   }
@@ -601,7 +914,11 @@ class AgentActionProcessLifecycle {
 }
 
 final class _ActiveProcess {
-  const _ActiveProcess(this.process, this.treeLease);
+  _ActiveProcess(this.process, this.treeLease);
   final Process process;
   final AgentActionProcessTreeLease treeLease;
+  Timer? resourceDiagnostics;
+  ActionProcessOutputCaptureSession? stdoutCapture;
+  ActionProcessOutputCaptureSession? stderrCapture;
+  bool retained = false;
 }

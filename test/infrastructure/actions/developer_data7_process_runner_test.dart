@@ -239,6 +239,56 @@ void main() {
       expect(runResult.getOrThrow().status, AgentActionExecutionStatus.killed);
     });
 
+    test('should keep Executor.exe owned until it exits after timeout', () async {
+      final process = _FakeProcess.pendingExit(pid: 4321, completeOnKill: false);
+      final lifecycle = AgentActionProcessLifecycle(
+        stdinSetup: kTestActionProcessStdinSetup,
+        processTreeController: const _NoopProcessTreeController(),
+        processStarter:
+            (
+              executable,
+              arguments, {
+              workingDirectory,
+              environment,
+              includeParentEnvironment = true,
+              runInShell = false,
+              mode = ProcessStartMode.normal,
+            }) async => process,
+      );
+      final runner = DeveloperData7ProcessRunner(
+        environmentResolver: kTestActionEnvironmentResolver,
+        operationalProfileResolver: kTestAgentOperationalProfileResolver,
+        stdinSetup: kTestActionProcessStdinSetup,
+        adapterRegistry: _adapterRegistryForCatalog(),
+        lifecycle: lifecycle,
+      );
+      var completed = false;
+      final pending = runner
+          .run(
+            executionId: 'execution-1',
+            definition: _definition().copyWith(
+              policies: const AgentActionDefinitionPolicies(
+                timeout: AgentActionTimeoutPolicy(maxRuntime: Duration(milliseconds: 250)),
+              ),
+            ),
+            request: const AgentActionExecutionRequest(
+              actionId: 'action-1',
+              source: AgentActionRequestSource.localUi,
+            ),
+          )
+          .whenComplete(() => completed = true);
+
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(completed, isFalse);
+      expect(process.killCalled, isTrue);
+      process.completeExit(-1);
+
+      final result = await pending;
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrThrow().status, AgentActionExecutionStatus.timedOut);
+      expect(result.getOrThrow().killed, isTrue);
+    });
+
     test('should kill process when stdin setup fails after start', () async {
       final process = _FakeProcess(
         pid: 5432,
@@ -368,7 +418,8 @@ class _FakeProcess implements Process {
     String stdoutText = '',
     String stderrText = '',
     bool shouldFailStdinClose = false,
-  }) : stdout = _streamText(stdoutText),
+  }) : completeOnKill = true,
+       stdout = _streamText(stdoutText),
        stderr = _streamText(stderrText),
        _stdin = _FakeIOSink(shouldFailClose: shouldFailStdinClose),
        _exitCodeCompleter = Completer<int>() {
@@ -379,6 +430,7 @@ class _FakeProcess implements Process {
     required this.pid,
     String stdoutText = '',
     String stderrText = '',
+    this.completeOnKill = true,
   }) : stdout = _streamText(stdoutText),
        stderr = _streamText(stderrText),
        _stdin = _FakeIOSink(),
@@ -386,7 +438,12 @@ class _FakeProcess implements Process {
 
   final Completer<int> _exitCodeCompleter;
   final _FakeIOSink _stdin;
+  final bool completeOnKill;
   bool killCalled = false;
+
+  void completeExit(int code) {
+    if (!_exitCodeCompleter.isCompleted) _exitCodeCompleter.complete(code);
+  }
 
   @override
   final int pid;
@@ -406,7 +463,7 @@ class _FakeProcess implements Process {
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
     killCalled = true;
-    if (!_exitCodeCompleter.isCompleted) {
+    if (completeOnKill && !_exitCodeCompleter.isCompleted) {
       _exitCodeCompleter.complete(-1);
     }
     return true;
@@ -446,6 +503,9 @@ class _NoopProcessTreeController implements AgentActionProcessTreeController {
 
   @override
   Future<Result<AgentActionProcessTreeLease>> attach(Process process) async => const Success(_NoopProcessTreeLease());
+
+  @override
+  Result<int> activeProcessCount(AgentActionProcessTreeLease lease) => const Success(0);
 
   @override
   Future<Result<void>> release(AgentActionProcessTreeLease lease) async => const Success(unit);

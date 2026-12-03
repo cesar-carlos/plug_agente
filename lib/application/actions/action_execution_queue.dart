@@ -39,13 +39,32 @@ class ActionExecutionQueue {
   final Set<String> _unconfirmedCleanup = {};
   final Map<String, Stopwatch> _runningElapsed = {};
 
-  /// Keeps ownership after a native cleanup failure. Only process restart and
-  /// durable reconciliation can resolve this uncertainty; maintenance cannot.
+  /// Keeps ownership after a native cleanup failure. I/O cleanup stays here
+  /// until the caller confirms the native outcome. A confirmed process-tree
+  /// exit releases the slot through [releaseConfirmedExecution].
   void retainUnconfirmedExecution(String executionId) {
     if (!_runningExecutionIdsByActionId.values.any((ids) => ids.contains(executionId))) {
       throw StateError('Only running executions can retain a queue slot.');
     }
     _unconfirmedCleanup.add(executionId);
+  }
+
+  /// Releases a slot held by [retainUnconfirmedExecution] after native death
+  /// was observed. Unknown executions are left untouched.
+  void releaseConfirmedExecution(String executionId) {
+    if (!_unconfirmedCleanup.remove(executionId)) return;
+    String? actionId;
+    for (final entry in _runningExecutionIdsByActionId.entries) {
+      if (entry.value.contains(executionId)) {
+        actionId = entry.key;
+        break;
+      }
+    }
+    if (actionId == null) return;
+    _endRunning(actionId, executionId);
+    _completeIdleWaitersIfNeeded();
+    _completeDrainedIfIdle();
+    if (!_disposed) _drain(actionId);
   }
 
   bool _hasUnconfirmedCleanup(String actionId) =>

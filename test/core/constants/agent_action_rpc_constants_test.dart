@@ -38,7 +38,8 @@ void main() {
       expect(limits['maxConcurrentActions'], queue['maxConcurrent']);
       expect(limits['maxQueuedActions'], queue['maxQueued']);
       expect(limits['maxContextBytes'], AgentActionRpcConstants.remoteAgentActionsDefaultMaxContextBytes);
-      expect(limits['defaultMaxRuntimeSeconds'], isA<int>());
+      expect(limits['defaultMaxRuntimeSeconds'], 1800);
+      expect(limits['maxMaxRuntimeSeconds'], AgentActionPolicyDefaults.maxMaxRuntimeSeconds);
       expect(limits['defaultMaxRetryAttempts'], isA<int>());
       expect(
         limits['defaultMaxOutputBytesPerStream'],

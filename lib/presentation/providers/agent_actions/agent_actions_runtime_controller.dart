@@ -160,8 +160,8 @@ class AgentActionsRuntimeController {
     if (definitionsResult.isError()) {
       isLoading = false;
       errorMessage = _messageFor(definitionsResult.exceptionOrNull()!);
-      bootstrap.executionsController.executions = <AgentActionExecution>[];
-      bootstrap.executionsController.invalidateCaches();
+      // Keep the previous history. Clearing it hides a live run when the
+      // definition list fails and the queue is the only other running signal.
       _onStateChanged();
       return;
     }

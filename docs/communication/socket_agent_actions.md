@@ -59,12 +59,41 @@ Veja [I/O fiel](action_io.md) para estados, limites, segurança e recuperação,
   variavel de ambiente autorizada; os demais tipos estruturados preservam seus
   placeholders de segredo e a rechecagem de padroes perigosos apos resolucao.
 - No Windows cada processo local e associado a um Job Object antes de ser
-  publicado como ativo. Cancelamento, timeout e falha de stdin encerram a arvore
-  inteira; falha de associacao encerra o processo e falha de forma segura.
+  publicado como ativo. O Job usa `KILL_ON_JOB_CLOSE` e um teto de commit de
+  2 GiB. Esse teto nao explica um Executor de cerca de 200 MB e nao faz parte
+  do contrato de tempo. Cancelamento, timeout e falha de stdin pedem
+  `TerminateJobObject` e so concluem depois que o processo raiz sai e
+  `ActiveProcessCount` chega a zero. Uma saida limpa do processo raiz nao mata
+  os descendentes: a execucao continua `running` ate a arvore esvaziar ou o
+  operador cancelar. `timedOut` so e persistido com a arvore morta. Se o kill
+  falhar e o processo continuar vivo, a execucao permanece `running`, a fila
+  nao libera a vaga (`retainUnconfirmedExecution`) e a UI mantem o chip e o X,
+  com `ACTION_KILL_FAILED` no log. O cancelamento que depois confirma a morte
+  libera essa vaga; enquanto a contagem falhar, a parada segue disponivel.
+- Filho de `start` / `start /b` permanece no Job desta sessao. Processo criado
+  fora do Job (WMI, Agendador de Tarefas, COM) nao e procurado pelo nome da
+  imagem. O PID gravado e o processo direto (interpretador ou `Executor.exe`
+  no tipo developer), nao um neto. Depois de crash, o boot so tenta esse PID,
+  com checagem de identidade, e nao reatacha pipes. `onAppExit: leaveRunning`
+  continua opt-in; o proximo boot interrompe a linha e tenta o PID raiz.
+- Acoes novas usam 30 minutos (`limits.defaultMaxRuntimeSeconds` = 1800). O
+  teto de gravacao e execucao e 24 horas (`limits.maxMaxRuntimeSeconds` =
+  86400), chave aditiva que um Hub antigo pode ignorar.
+  `AGENT_ACTION_MAX_RUNTIME_SECONDS` abaixa esse teto (1..86400) e nao muda o
+  default. Acoes ja salvas nao sao migradas: um Transmissor de horas so passa
+  a valer depois que o operador editar Tempo maximo.
+- Script que dispara o Executor deve espera-lo (`Start-Process -Wait` ou
+  chamada direta, sem `start`). Encerrar so o interpretador nao encerra um
+  filho que tenha saido do Job. Email e COM nao tem arvore de processo; o
+  timeout desses tipos nao usa este invariante.
 - O timeout cobre a criacao do processo, preparo de stdin, execucao e drenagem
-  de saida. Se a politica optar por nao encerrar o processo no timeout, a
-  execucao permanece sob controle para cancelamento e nao recebe retry ate que
-  o processo realmente termine.
+  de saida. Drenagem com a arvore ainda viva nao completa a acao. Se a
+  politica optar por nao encerrar o processo no timeout, a execucao permanece
+  sob controle para cancelamento e nao recebe retry ate que o processo
+  realmente termine. O runner elevado segue o mesmo contrato: terminate,
+  espera a saida, e so entao fecha o Job e publica `timedOut`.
+  `killMainProcessOnTimeout: false` espera a saida real em vez de marcar
+  timeout.
 - A verificacao de padroes perigosos roda novamente apos resolver placeholders
   de segredo. Fluxos remotos, agendados e de ciclo de vida sempre bloqueiam
   correspondencias; o modo de aviso e restrito a execucao local confirmada.

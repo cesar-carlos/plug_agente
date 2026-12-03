@@ -182,6 +182,18 @@ void main() {
       expect(result, isA<DraftValidationValid>());
     });
 
+    test('flags a maximum runtime above the agent ceiling', () {
+      final draft = _commandLineDraft();
+      draft.runtimeInSeconds = true;
+      draft.executionPolicy.maxRuntimeMinutes.text = '86401';
+
+      final result = const AgentActionDraftValidators().validatePolicies(draft, l10n: l10n);
+
+      final invalid = result as DraftValidationInvalid;
+      expect(invalid.field, DraftValidationField.maxRuntime);
+      expect(invalid.message, l10n.agentActionsFormMaxRuntimeExceedsCeiling(86400));
+    });
+
     test('flags an invalid maximum runtime instead of reusing a previous value', () {
       final draft = _commandLineDraft();
       draft.executionPolicy.maxRuntimeMinutes.text = '0';

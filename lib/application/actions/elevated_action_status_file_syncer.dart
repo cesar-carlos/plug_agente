@@ -92,6 +92,7 @@ class ElevatedActionStatusFileSyncer {
     required DateTime processStartedAt,
     required Duration timeout,
     Future<void>? abort,
+    bool followLiveHelper = false,
   }) async {
     try {
       return await _waitForTerminalResult(
@@ -99,6 +100,7 @@ class ElevatedActionStatusFileSyncer {
         processStartedAt: processStartedAt,
         timeout: timeout,
         abort: abort,
+        followLiveHelper: followLiveHelper,
       );
     } finally {
       _liveProcesses?.finished(executionId);
@@ -109,6 +111,7 @@ class ElevatedActionStatusFileSyncer {
     required String executionId,
     required DateTime processStartedAt,
     required Duration timeout,
+    required bool followLiveHelper,
     Future<void>? abort,
   }) async {
     ElevatedActionStatusFile? latest;
@@ -129,7 +132,8 @@ class ElevatedActionStatusFileSyncer {
       );
     }
     final deadline = _now().add(timeout);
-    while (_now().isBefore(deadline)) {
+    while (true) {
+      if (!followLiveHelper && !_now().isBefore(deadline)) break;
       final status = await tryReadStatus(executionId);
       if (status != null && !status.isTerminal && status.pid != null && _liveProcesses != null) {
         latest = status;
@@ -163,6 +167,13 @@ class ElevatedActionStatusFileSyncer {
         _metrics?.recordElevatedStatusFileTerminalRead();
         return Success(_toProcessResult(status, processStartedAt));
       }
+
+      final pastDeadline = !_now().isBefore(deadline);
+      final heartbeatFresh =
+          latest != null &&
+          !latest.isTerminal &&
+          _now().difference(latest.finishedAt).abs() < const Duration(seconds: 15);
+      if (pastDeadline && !(followLiveHelper && heartbeatFresh)) break;
 
       if (abort == null) {
         await Future<void>.delayed(AgentActionElevatedConstants.statusPollInterval);

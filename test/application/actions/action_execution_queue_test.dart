@@ -350,4 +350,44 @@ void main() {
       check(pendingTaskStarted).isFalse();
     });
   });
+
+  group('ActionExecutionQueue confirmed cleanup', () {
+    test('releases a retained slot and admits the next run', () async {
+      final queue = ActionExecutionQueue();
+      final running = Completer<Result<String>>();
+      final policies = _enqueuePolicies();
+      final first = queue.enqueue(
+        AgentActionQueueRequest<String>(
+          actionId: 'a',
+          executionId: 'running',
+          policies: policies,
+          task: () async {
+            final result = await running.future;
+            queue.retainUnconfirmedExecution('running');
+            return result;
+          },
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      running.complete(Failure(ActionRuntimeFailure('native tree still running')));
+      await first;
+
+      check(queue.isActionRunning('a')).isTrue();
+      queue.releaseConfirmedExecution('missing');
+      check(queue.isActionRunning('a')).isTrue();
+      queue.releaseConfirmedExecution('running');
+      check(queue.isActionRunning('a')).isFalse();
+      check(queue.runningCount).equals(0);
+
+      final next = await queue.enqueue(
+        AgentActionQueueRequest<String>(
+          actionId: 'a',
+          executionId: 'next',
+          policies: policies,
+          task: () async => const Success('next'),
+        ),
+      );
+      check(next.getOrThrow()).equals('next');
+    });
+  });
 }

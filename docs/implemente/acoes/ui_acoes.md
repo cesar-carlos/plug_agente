@@ -52,7 +52,19 @@ aprovado + Hub com policy/live signing alinhados.
   bloqueante.
 - **Segredos:** `AgentActionSecretsSection`, placeholders `${secret:name}`.
 - **Runtime / fila:** InfoBar `AgentActionRuntimeStateGuard`, metricas de fila,
-  aviso scheduler lock / COM sem handlers, summary card.
+  aviso scheduler lock / COM sem handlers, summary card. O chip "em execucao"
+  e o X da linha ficam ativos enquanto a arvore Windows nao for confirmada
+  morta (`isDefinitionRunning`). Play so volta depois de um status terminal.
+  O X chama `stopRunningDefinition`, que cancela o processo e tambem pausa a
+  definicao, para o gatilho nao religar o loop. Historico: Timeout
+  (`timedOut`) so com a arvore morta; kill falho permanece em execucao com
+  `ACTION_KILL_FAILED`. Interrompida continua sendo o reconcile de boot.
+  Falha ao recarregar a lista de definicoes nao apaga o historico ja
+  carregado. Manutencao de update nao trata a fila como ociosa enquanto essa
+  vaga estiver retida.
+- **Tempo maximo no editor:** rascunho novo continua em 30 minutos. O campo
+  aceita ate o teto do agente (24 h, ou o valor menor de
+  `AGENT_ACTION_MAX_RUNTIME_SECONDS`).
 - **Runner elevado:** `prepareElevatedRunner` + InfoBar de preparacao.
 
 ## Testes de regressao (obrigatorio ao mudar layout/fluxo)

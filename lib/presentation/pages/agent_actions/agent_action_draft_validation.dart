@@ -1,4 +1,5 @@
 import 'package:plug_agente/application/actions/actions.dart';
+import 'package:plug_agente/core/constants/agent_action_policy_defaults.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/presentation/pages/agent_actions/agent_action_draft.dart';
@@ -204,17 +205,23 @@ class AgentActionDraftValidators {
         message: l10n.agentActionsFormInvalidStopTime,
       );
     }
-    if (AgentActionDraftParsers.positiveDuration(
-          draft.executionPolicy.maxRuntimeMinutes.text,
-          seconds: draft.runtimeInSeconds,
-        ) !=
-        null) {
-      return const DraftValidationValid();
-    }
-    return DraftValidationInvalid(
-      field: DraftValidationField.maxRuntime,
-      message: l10n.agentActionsFormInvalidMaxRuntime,
+    final runtime = AgentActionDraftParsers.positiveDuration(
+      draft.executionPolicy.maxRuntimeMinutes.text,
+      seconds: draft.runtimeInSeconds,
     );
+    if (runtime == null) {
+      return DraftValidationInvalid(
+        field: DraftValidationField.maxRuntime,
+        message: l10n.agentActionsFormInvalidMaxRuntime,
+      );
+    }
+    if (runtime > AgentActionPolicyDefaults.maxMaxRuntime) {
+      return DraftValidationInvalid(
+        field: DraftValidationField.maxRuntime,
+        message: l10n.agentActionsFormMaxRuntimeExceedsCeiling(AgentActionPolicyDefaults.maxMaxRuntimeSeconds),
+      );
+    }
+    return const DraftValidationValid();
   }
 
   List<String> _missingRequiredFieldLabels(AgentActionDraft draft, AppLocalizations l10n) {

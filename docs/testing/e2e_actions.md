@@ -30,9 +30,14 @@ retained evidence and current pending status.
 lifecycle a rejeitam (regras de contexto e segredos em
 [socket_agent_actions.md](../communication/socket_agent_actions.md#execucao-local-de-processos)).
 Em homologacao Windows, valide cancelamento e timeout com um processo-filho
-observavel: o Job Object deve encerrar a arvore inteira. Confirme tambem que
-nenhum path, PID, comando ou segredo aparece no snapshot de health. Para
-automacao prefira o tipo `executable` com argumentos estruturados.
+observavel: o Job Object deve encerrar a arvore inteira. Timeout so muda o
+historico para Timeout depois que `ActiveProcessCount` chega a zero; o banner
+"em execucao" e o X permanecem enquanto o processo ainda aparece no
+Gerenciador de Tarefas. `cmd /c start /b` nao e sucesso com filho vivo: o
+teste nativo exige contagem zero antes de `succeeded`. Nao varrer o Windows
+pelo nome da imagem. Confirme tambem que nenhum path, PID, comando ou segredo
+aparece no snapshot de health. Para automacao prefira o tipo `executable` com
+argumentos estruturados.
 
 ## COM actions (homologation stub)
 

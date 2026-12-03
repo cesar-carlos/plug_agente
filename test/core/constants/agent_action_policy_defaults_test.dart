@@ -12,6 +12,8 @@ void main() {
       expect(AgentActionPolicyDefaults.maxQueuedActions, 100);
       expect(AgentActionPolicyDefaults.defaultQueueTimeout, const Duration(minutes: 5));
       expect(AgentActionPolicyDefaults.defaultMaxRuntime, const Duration(minutes: 30));
+      expect(AgentActionPolicyDefaults.maxMaxRuntime, const Duration(hours: 24));
+      expect(AgentActionPolicyDefaults.maxMaxRuntimeSeconds, 86400);
       expect(AgentActionPolicyDefaults.maxRetryAttempts, 1);
       expect(AgentActionPolicyDefaults.maxContextBytes, 256 * 1024);
       expect(AgentActionPolicyDefaults.maxCapturedOutputBytes, 64 * 1024);
@@ -24,6 +26,19 @@ void main() {
       expect(queue['maxConcurrent'], AgentActionPolicyDefaults.maxConcurrentActions);
       expect(queue['maxQueued'], AgentActionPolicyDefaults.maxQueuedActions);
       expect(queue['queueTimeoutMs'], AgentActionPolicyDefaults.defaultQueueTimeoutMs);
+    });
+
+    test('runtime env lowers the ceiling without changing the 30 minute default', () {
+      dotenv.loadFromString(envString: 'AGENT_ACTION_MAX_RUNTIME_SECONDS=120');
+
+      expect(AgentActionPolicyDefaults.defaultMaxRuntime, const Duration(minutes: 30));
+      expect(AgentActionPolicyDefaults.maxMaxRuntime, const Duration(seconds: 120));
+    });
+
+    test('rejects a runtime ceiling above 24 hours', () {
+      dotenv.loadFromString(envString: 'AGENT_ACTION_MAX_RUNTIME_SECONDS=90000');
+
+      expect(AgentActionPolicyDefaults.maxMaxRuntimeSeconds, 86400);
     });
 
     test('accepts zero as the configured maximum queued actions', () {
