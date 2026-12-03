@@ -75,7 +75,10 @@ void main() {
 
       var completed = false;
       final pending = canceller.cancel(executionId: 'exec-running').whenComplete(() => completed = true);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await _waitUntil(
+        () => File(AgentActionElevatedConstants.cancelFilePath(tempDir.path, 'exec-running')).existsSync(),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(completed, isFalse);
       expect((jsonDecode(await File(statusPath).readAsString()) as Map)['status'], 'running');
 
@@ -118,6 +121,9 @@ void main() {
 
       var completed = false;
       final pending = canceller.cancel(executionId: 'exec-consumed').whenComplete(() => completed = true);
+      await _waitUntil(
+        () => File(AgentActionElevatedConstants.cancelFilePath(tempDir.path, 'exec-consumed')).existsSync(),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(completed, isFalse);
       await File(statusPath).delete();
@@ -174,4 +180,14 @@ void main() {
       expect(status['status'], 'succeeded');
     });
   });
+}
+
+Future<void> _waitUntil(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (!condition()) {
+    if (!DateTime.now().isBefore(deadline)) {
+      fail('Timed out waiting for elevated cancel marker');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
 }

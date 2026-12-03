@@ -158,6 +158,9 @@ test/infrastructure/actions/windows_action_io_process_test.dart
 test/infrastructure/metrics/action_io_metrics_collector_test.dart
 test/domain/errors/failure_log_test.dart
 test/integration/client_token_management_integration_test.dart
+test/infrastructure/actions/agent_action_process_lifecycle_timeout_test.dart
+test/infrastructure/actions/agent_action_process_lifecycle_cleanup_test.dart
+test/infrastructure/actions/elevated_action_execution_canceller_test.dart
 test/infrastructure/actions/agent_action_process_tree_controller_test.dart
 test/infrastructure/actions/action_io_session_launcher_test.dart
 test/infrastructure/actions/action_io_running_session_test.dart

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/application/actions/action_execution_queue.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
+import 'package:plug_agente/domain/actions/i_agent_action_process_observer.dart';
 import 'package:plug_agente/infrastructure/actions/action_command_normalizer.dart';
 import 'package:plug_agente/infrastructure/actions/agent_action_process_lifecycle.dart';
 import 'package:plug_agente/infrastructure/actions/agent_action_process_starter.dart';
@@ -16,15 +17,18 @@ void main() {
   test('timeout waits for the root exit before reporting timedOut', () async {
     final process = _HoldProcess();
     final tree = _Tree();
+    final observer = _StartedObserver();
     var completed = false;
-    final pending = _execute(process, tree, maxRuntime: const Duration(milliseconds: 250)).whenComplete(
-      () => completed = true,
-    );
+    final pending = _execute(
+      process,
+      tree,
+      maxRuntime: const Duration(milliseconds: 250),
+      observer: observer,
+    ).whenComplete(() => completed = true);
 
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-
+    await observer.arrived.future;
+    await _waitUntil(() => tree.terminateCalls > 0);
     expect(completed, isFalse);
-    expect(tree.terminateCalls, greaterThan(0));
     process.finish(-1);
     final result = await pending;
     expect(result.isSuccess(), isTrue);
@@ -36,11 +40,12 @@ void main() {
   test('does not report success while the job still has processes', () async {
     final process = _HoldProcess()..finish(0);
     final tree = _Tree()..active = 1;
+    final observer = _StartedObserver();
     var completed = false;
-    final pending = _execute(process, tree).whenComplete(() => completed = true);
+    final pending = _execute(process, tree, observer: observer).whenComplete(() => completed = true);
 
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-
+    await observer.arrived.future;
+    await _waitUntil(() => tree.countCalls > 0);
     expect(completed, isFalse);
     expect(tree.terminateCalls, 0);
     tree.active = 0;
@@ -102,21 +107,23 @@ void main() {
   test('cancel reports killed only after the root exits and the job is empty', () async {
     final process = _HoldProcess();
     final tree = _Tree()..active = 2;
+    final observer = _StartedObserver();
     final lifecycle = AgentActionProcessLifecycle(
       stdinSetup: kTestActionProcessStdinSetup,
       processTreeController: tree,
       processStarter: _starter(process),
+      liveProcesses: observer,
     );
     final pending = _execute(process, tree, lifecycle: lifecycle);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await observer.arrived.future;
 
     var cancelDone = false;
     final cancel = lifecycle.cancel(executionId: 'execution-1').whenComplete(() => cancelDone = true);
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await _waitUntil(() => tree.terminateCalls > 0);
     expect(cancelDone, isFalse);
 
     process.finish(0);
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(cancelDone, isFalse);
     expect(tree.terminateCalls, greaterThan(0));
 
@@ -132,35 +139,38 @@ void main() {
   test('cancel after a clean root exit is not killed when the job is already empty', () async {
     final process = _HoldProcess();
     final tree = _Tree();
+    final observer = _StartedObserver();
     final lifecycle = AgentActionProcessLifecycle(
       stdinSetup: kTestActionProcessStdinSetup,
       processTreeController: tree,
       processStarter: _starter(process),
+      liveProcesses: observer,
     );
     final pending = _execute(process, tree, lifecycle: lifecycle);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await observer.arrived.future;
 
     process.finish(0);
-    final cancelResult = await lifecycle.cancel(executionId: 'execution-1');
-    expect(cancelResult.isError(), isTrue);
-    expect((cancelResult.exceptionOrNull()! as ActionFailure).code, AgentActionFailureCode.processNotActive);
-    expect(tree.terminateCalls, 0);
-
     final runResult = await pending;
     expect(runResult.isSuccess(), isTrue);
     expect(runResult.getOrThrow().status, AgentActionExecutionStatus.succeeded);
     expect(runResult.getOrThrow().killed, isFalse);
+
+    final cancelResult = await lifecycle.cancel(executionId: 'execution-1');
+    expect(cancelResult.isError(), isTrue);
+    expect((cancelResult.exceptionOrNull()! as ActionFailure).code, AgentActionFailureCode.processNotActive);
+    expect(tree.terminateCalls, 0);
   });
 
   test('start deadline retains ownership when a late process is still alive', () async {
     final queue = ActionExecutionQueue();
     final process = _HoldProcess();
     final start = Completer<Process>();
+    final starterInvoked = Completer<void>();
     final tree = _Tree();
     final lifecycle = AgentActionProcessLifecycle(
       stdinSetup: kTestActionProcessStdinSetup,
       processTreeController: tree,
-      processStarter: _pendingStarter(start),
+      processStarter: _pendingStarter(start, invoked: starterInvoked),
       onUnconfirmedCleanup: queue.retainUnconfirmedExecution,
       onConfirmedCleanup: queue.releaseConfirmedExecution,
     );
@@ -173,12 +183,13 @@ void main() {
           process,
           tree,
           lifecycle: lifecycle,
-          maxRuntime: const Duration(milliseconds: 50),
+          maxRuntime: const Duration(milliseconds: 80),
         ),
       ),
     );
 
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await starterInvoked.future;
+    await Future<void>.delayed(const Duration(milliseconds: 150));
     start.complete(process);
     final result = await pending;
 
@@ -226,21 +237,23 @@ void main() {
   test('cancel after a clean root exit still stops remaining job members', () async {
     final process = _HoldProcess();
     final tree = _Tree()..active = 1;
+    final observer = _StartedObserver();
     final lifecycle = AgentActionProcessLifecycle(
       stdinSetup: kTestActionProcessStdinSetup,
       processTreeController: tree,
       processStarter: _starter(process),
+      liveProcesses: observer,
     );
     final pending = _execute(process, tree, lifecycle: lifecycle);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await observer.arrived.future;
 
     process.finish(0);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _waitUntil(() => tree.countCalls > 0);
     expect(tree.terminateCalls, 0);
 
     var cancelDone = false;
     final cancel = lifecycle.cancel(executionId: 'execution-1').whenComplete(() => cancelDone = true);
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await _waitUntil(() => tree.terminateCalls > 0);
     expect(cancelDone, isFalse);
     expect(tree.terminateCalls, greaterThan(0));
 
@@ -259,6 +272,7 @@ Future<Result<AgentActionProcessResult>> _execute(
   _Tree tree, {
   Duration maxRuntime = const Duration(minutes: 30),
   AgentActionProcessLifecycle? lifecycle,
+  IAgentActionProcessObserver? observer,
 }) {
   final owner =
       lifecycle ??
@@ -266,6 +280,7 @@ Future<Result<AgentActionProcessResult>> _execute(
         stdinSetup: kTestActionProcessStdinSetup,
         processTreeController: tree,
         processStarter: _starter(process),
+        liveProcesses: observer,
       );
   return owner.execute(
     executionId: 'execution-1',
@@ -310,7 +325,10 @@ AgentActionProcessStarter _starter(_HoldProcess process) {
   }) async => process;
 }
 
-AgentActionProcessStarter _pendingStarter(Completer<Process> start) {
+AgentActionProcessStarter _pendingStarter(
+  Completer<Process> start, {
+  Completer<void>? invoked,
+}) {
   return (
     String executable,
     List<String> arguments, {
@@ -319,7 +337,37 @@ AgentActionProcessStarter _pendingStarter(Completer<Process> start) {
     bool includeParentEnvironment = true,
     bool runInShell = false,
     ProcessStartMode mode = ProcessStartMode.normal,
-  }) => start.future;
+  }) {
+    if (invoked != null && !invoked.isCompleted) {
+      invoked.complete();
+    }
+    return start.future;
+  };
+}
+
+Future<void> _waitUntil(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (!condition()) {
+    if (!DateTime.now().isBefore(deadline)) {
+      fail('Timed out waiting for process lifecycle condition');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
+class _StartedObserver implements IAgentActionProcessObserver {
+  final Completer<void> arrived = Completer<void>();
+
+  @override
+  Future<Result<void>> started(AgentActionLiveProcess process) async {
+    if (!arrived.isCompleted) {
+      arrived.complete();
+    }
+    return const Success(unit);
+  }
+
+  @override
+  void finished(String executionId) {}
 }
 
 class _HoldProcess implements Process {
@@ -356,6 +404,7 @@ class _Sink implements IOSink {
 
 class _Tree implements AgentActionProcessTreeController {
   int active = 0;
+  int countCalls = 0;
   int terminateCalls = 0;
   bool failCount = false;
   bool failAttach = false;
@@ -378,6 +427,7 @@ class _Tree implements AgentActionProcessTreeController {
 
   @override
   Result<int> activeProcessCount(AgentActionProcessTreeLease lease) {
+    countCalls++;
     if (failCount) return Failure(ActionRuntimeFailure('job accounting unavailable'));
     return Success(active);
   }
