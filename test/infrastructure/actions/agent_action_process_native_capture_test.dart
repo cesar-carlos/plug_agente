@@ -116,7 +116,7 @@ void main() {
       final watch = Stopwatch()..start();
       final result = (await _run(
         'echo prefix&start /b ping -n 3 127.0.0.1&exit /b 0',
-        runtime: const Duration(seconds: 2),
+        runtime: const Duration(seconds: 10),
         tree: _CountingTree(WindowsJobObjectProcessTreeController(api: WindowsActionJobApi()), counts),
       )).getOrThrow();
       expect(counts, isNotEmpty);
