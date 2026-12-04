@@ -295,30 +295,33 @@ void main() {
       expect((items.first as Map)['column_metadata_count'], 1);
     });
 
-    test('should summarize rpc response rows already compacted by transport', () async {
-      final transport = _RecordingTransport();
-      final provider = WebSocketLogProvider(transportClient: transport);
+    test('should summarize rpc response rows already compacted by transport', () {
+      fakeAsync((async) {
+        final transport = _RecordingTransport();
+        final provider = WebSocketLogProvider(transportClient: transport);
 
-      transport.messageCallback?.call('SENT', 'rpc:response', {
-        'id': 'req-codcliente-001',
-        'result': {
-          'execution_id': 'exec-1',
-          'row_count': 1,
-          'affected_rows': 1,
-          'rows': 'omitted_from_socket_log',
-          'column_metadata_count': 3,
-        },
+        transport.messageCallback?.call('SENT', 'rpc:response', {
+          'id': 'req-codcliente-001',
+          'result': {
+            'execution_id': 'exec-1',
+            'row_count': 1,
+            'affected_rows': 1,
+            'rows': 'omitted_from_socket_log',
+            'column_metadata_count': 3,
+          },
+        });
+
+        async.elapse(const Duration(seconds: 1));
+
+        final responseMessage = provider.messages.single;
+        expect(responseMessage.formattedData, contains('row_count=1'));
+        expect(responseMessage.formattedData, contains('columns=3'));
+        final data = responseMessage.data as Map;
+        final result = data['result'] as Map;
+        expect(result['rows'], 'omitted');
+        expect(result['column_metadata_count'], 3);
+        provider.dispose();
       });
-
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-
-      final responseMessage = provider.messages.single;
-      expect(responseMessage.formattedData, contains('row_count=1'));
-      expect(responseMessage.formattedData, contains('columns=3'));
-      final data = responseMessage.data as Map;
-      final result = data['result'] as Map;
-      expect(result['rows'], 'omitted');
-      expect(result['column_metadata_count'], 3);
     });
 
     test('should cap paused pending queue and publish synthetic overflow summary', () async {
