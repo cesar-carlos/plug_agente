@@ -112,7 +112,11 @@ class AgentActionDraftMapper {
     draft.executionPolicy.maxRuntimeMinutes.text = '30';
     draft.executionPolicy.stopTimeOfDay.clear();
     draft.executionPolicy.waitBeforeKillSeconds.text = '5';
-    draft.killMainProcessOnTimeout = true;
+    draft.killMainProcessOnTimeout = agentActionDraftTerminatesOnTimeoutByDefault(
+      draftKind ?? draft.draftKind,
+      draft.powerShellMode,
+    );
+    draft.hasCustomTimeoutPolicy = false;
     draft.executionPolicy.allowedProfiles.clear();
     draft.executionPolicy.allowedEnvironmentVariableNames.clear();
     draft.executionPolicy.environmentVariables.clear();
@@ -196,6 +200,7 @@ class AgentActionDraftMapper {
     );
     draft.executionPolicy.stopTimeOfDay.text = AgentActionDraftParsers.formatTimeOfDay(timeout.stopTimeOfDayMinutes);
     draft.killMainProcessOnTimeout = timeout.killMainProcessOnTimeout;
+    draft.hasCustomTimeoutPolicy = true;
 
     final environment = definition.policies.environment;
     draft.executionPolicy.allowedProfiles.text = environment.allowedProfiles.join(', ');

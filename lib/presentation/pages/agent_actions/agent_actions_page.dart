@@ -594,7 +594,7 @@ class _AgentActionEditorDialogShell extends StatelessWidget {
                       maxWidth: contentSize.width + _editorDialogChromeWidth,
                       maxHeight: contentSize.height + _editorDialogChromeHeight,
                     ),
-                    contentWidth: contentSize.width,
+                    contentWidth: double.infinity,
                     contentHeight: contentSize.height,
                     closeTooltip: l10n.btnClose,
                     canClose: !savingNotifier.value,

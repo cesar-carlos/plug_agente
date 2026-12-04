@@ -677,14 +677,14 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get agentActionsHelpTimeoutMessage =>
-      'Tempo máximo na unidade selecionada. Ações novas começam com 30 minutos. Este agente aceita até 24 horas, salvo se AGENT_ACTION_MAX_RUNTIME_SECONDS definir um teto menor. Em ações com processo, a execução permanece sob controle até a árvore de processos terminar. O encerramento no tempo máximo depende da opção abaixo. Para e-mail e COM, o limite encerra a espera, sem garantir a interrupção da operação.';
+      'Tempo máximo na unidade selecionada. Novas ações Executável, Developer/Data7, Script e PowerShell começam sem limite de duração: com o encerramento desmarcado, o processo continua e seu resultado depende da saída ou do cancelamento. O valor de 30 minutos ainda limita a preparação e a inicialização. Nos demais tipos, a duração padrão é 30 minutos. Este agente aceita valores até 24 horas, salvo teto menor configurado. Para e-mail e COM, o limite encerra a espera, sem garantir a interrupção da operação.';
 
   @override
   String get agentActionsHelpKillOnTimeoutTitle => 'Encerrar no timeout';
 
   @override
   String get agentActionsHelpKillOnTimeoutMessage =>
-      'Encerra o processo e sua árvore no Windows quando o tempo máximo ou horário de parada é atingido.';
+      'Encerra o processo e sua árvore no Windows quando o tempo máximo ou horário de parada é atingido. Em Executável, Developer/Data7, Script e PowerShell, desmarcar permite executar sem limite de duração e sem falha apenas por exceder esse tempo. O cancelamento manual e a política ao fechar o agente continuam valendo.';
 
   @override
   String get agentActionsHelpRemoteRetryTitle => 'Novas tentativas pelo Hub';

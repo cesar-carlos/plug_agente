@@ -65,7 +65,9 @@ Veja [I/O fiel](action_io.md) para estados, limites, segurança e recuperação,
   `TerminateJobObject` e so concluem depois que o processo raiz sai e
   `ActiveProcessCount` chega a zero. Uma saida limpa do processo raiz nao mata
   os descendentes: a execucao continua `running` ate a arvore esvaziar ou o
-  operador cancelar. `timedOut` so e persistido com a arvore morta. Se o kill
+  operador cancelar ou um timeout com encerramento habilitado vencer.
+  O runner elevado tambem verifica timeout e cancelamento nessa espera.
+  `timedOut` so e persistido com a arvore morta. Se o kill
   falhar e o processo continuar vivo, a execucao permanece `running`, a fila
   nao libera a vaga (`retainUnconfirmedExecution`) e a UI mantem o chip e o X,
   com `ACTION_KILL_FAILED` no log. O cancelamento que depois confirma a morte
@@ -84,13 +86,19 @@ Veja [I/O fiel](action_io.md) para estados, limites, segurança e recuperação,
   86400), chave aditiva que um Hub antigo pode ignorar.
   `AGENT_ACTION_MAX_RUNTIME_SECONDS` abaixa esse teto (1..86400) e nao muda o
   default. Acoes ja salvas nao sao migradas: um Transmissor de horas so passa
-  a valer depois que o operador editar Tempo maximo.
+  a valer depois que o operador editar a politica de tempo. No editor, novas
+  acoes Executavel, Developer/Data7, Script e PowerShell desabilitam encerramento no timeout por padrao; nesse
+  modo o runner normal nao limita a duracao nem falha apenas por excede-la.
+  O valor configurado continua limitando inicializacao/preparo, e a drenagem
+  final preserva sua janela limitada mesmo apos esse prazo. Acoes existentes
+  preservam sua politica. Sessoes `action.io` tem prazo proprio.
 - Script que dispara o Executor deve espera-lo (`Start-Process -Wait` ou
   chamada direta, sem `start`). Encerrar so o interpretador nao encerra um
   filho que tenha saido do Job. Email e COM nao tem arvore de processo; o
   timeout desses tipos nao usa este invariante.
-- O timeout cobre a criacao do processo, preparo de stdin, execucao e drenagem
-  de saida. Drenagem com a arvore ainda viva nao completa a acao. Se a
+- O timeout cobre a criacao do processo, preparo de stdin e execucao limitada.
+  A drenagem final tem janela limitada propria. Drenagem com a arvore ainda viva
+  nao completa a acao. Se a
   politica optar por nao encerrar o processo no timeout, a execucao permanece
   sob controle para cancelamento e nao recebe retry ate que o processo
   realmente termine. O runner elevado segue o mesmo contrato: terminate,

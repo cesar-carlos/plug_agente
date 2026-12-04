@@ -208,6 +208,16 @@ class ElevatedProcessRunner {
         if (currentJob == null) break;
         final remaining = currentJob.activeProcessCount();
         if (remaining == 0) break;
+        if (!cancelled && !timedOut) {
+          if (_isCancellationRequested(
+            context.executionId,
+            materializedNonce,
+          )) {
+            cancelled = true;
+          } else if (killOnTimeout && elapsed.elapsed >= maxRuntime) {
+            timedOut = true;
+          }
+        }
         if (timedOut || cancelled) {
           try {
             currentJob.terminate();

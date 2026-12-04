@@ -20,6 +20,72 @@ void main() {
   });
 
   group('agent action execution use cases', () {
+    for (final elevated in [false, true]) {
+      for (final status in [AgentActionExecutionStatus.killed, AgentActionExecutionStatus.timedOut]) {
+        test('cancel preserves completion saved while waiting (elevated=$elevated status=$status)', () async {
+          final running = AgentActionExecution(
+            id: 'execution-1',
+            actionId: 'action-1',
+            actionType: AgentActionType.commandLine,
+            status: AgentActionExecutionStatus.running,
+            requestedAt: DateTime(2026),
+            source: AgentActionRequestSource.localUi,
+            pid: 1234,
+          );
+          repository.executions[running.id] = running;
+          repository.definitions[running.actionId] = AgentActionDefinition(
+            id: running.actionId,
+            name: 'PowerShell',
+            config: const CommandLineActionConfig(
+              command: 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "echo ok"',
+            ),
+            policies: AgentActionDefinitionPolicies(elevated: AgentActionElevatedPolicy(runElevated: elevated)),
+          );
+          final finished = running.copyWith(
+            status: status,
+            finishedAt: DateTime(2026, 1, 1, 0, 1),
+            timeoutAt: status == AgentActionExecutionStatus.timedOut ? DateTime(2026, 1, 1, 0, 1) : null,
+            stdoutText: 'final output',
+            stderrText: 'final diagnostic',
+            exitCode: -1,
+            failureCode: status == AgentActionExecutionStatus.timedOut
+                ? AgentActionFailureCode.executionTimedOut
+                : AgentActionFailureCode.executionKilled,
+          );
+          void completeDuringCancel() => repository.executions[running.id] = finished;
+          const Result<AgentActionCancellationResult> cancellation = Success(
+            AgentActionCancellationResult(
+              executionId: 'execution-1',
+              status: AgentActionExecutionStatus.killed,
+              killed: true,
+              pid: 1234,
+            ),
+          );
+          final runner = FakeAgentActionLocalRunner(
+            result: Failure(ActionRuntimeFailure('Should not run')),
+            cancelResult: cancellation,
+            onCancel: completeDuringCancel,
+          );
+          final useCase = CancelAgentActionExecution(
+            repository,
+            AgentActionLocalRunnerRegistry([runner]),
+            elevatedCanceller: FakeElevatedActionExecutionCanceller(
+              cancelResult: cancellation,
+              onCancel: completeDuringCancel,
+            ),
+          );
+          final result = (await useCase(running.id)).getOrThrow();
+          expect(result.status, finished.status);
+          expect(result.stdoutText, 'final output');
+          expect(result.stderrText, 'final diagnostic');
+          expect(result.exitCode, -1);
+          expect(result.finishedAt, finished.finishedAt);
+          expect(result.failureCode, finished.failureCode);
+          expect(repository.executions[running.id], same(finished));
+          expect(repository.savedExecutions, isEmpty);
+        });
+      }
+    }
     test('should save, get and list executions through repository', () async {
       final execution = AgentActionExecution(
         id: 'execution-1',

@@ -24,6 +24,7 @@ void main() {
     bool stdout = true,
     bool stderr = true,
     int runtime = 10000,
+    bool killOnTimeout = true,
     int maxBytes = 64,
   }) => ElevatedExecutionContext(
     executionId: 'execution',
@@ -38,7 +39,10 @@ void main() {
         'captureStderr': stderr,
         'maxCapturedOutputBytes': maxBytes,
       },
-      'timeout': {'maxRuntimeMs': runtime},
+      'timeout': {
+        'maxRuntimeMs': runtime,
+        'killMainProcessOnTimeout': killOnTimeout,
+      },
     },
   );
   ElevatedLaunchSpec command(String text, {int cpu = 0}) => ElevatedLaunchSpec(
@@ -137,7 +141,8 @@ void main() {
     expect(
       watch.elapsed,
       greaterThan(const Duration(milliseconds: 800)),
-      reason: 'success must wait for the start /b child instead of the cmd exit',
+      reason:
+          'success must wait for the start /b child instead of the cmd exit',
     );
   }, skip: !Platform.isWindows);
 
@@ -206,6 +211,46 @@ void main() {
     expect(result.status, 'succeeded', reason: result.failureMessage);
     expect(result.exitCode, 0);
   });
+
+  for (final scenario in ['timeout', 'cancel', 'unlimited']) {
+    test('handles $scenario while only elevated descendants remain', () async {
+      final job = _HeldJob();
+      var completed = false;
+      final pending =
+          ElevatedProcessRunner(appDirectoryPath: directory.path, jobApi: job)
+              .run(
+                context: context(
+                  runtime: 2000,
+                  killOnTimeout: scenario == 'timeout',
+                ),
+                launch: command('exit /b 0'),
+                materializedNonce: 'nonce',
+              )
+              .whenComplete(() => completed = true);
+      try {
+        await job.waiting.future.timeout(const Duration(seconds: 5));
+        if (scenario == 'cancel') {
+          final marker = File(
+            ElevatedContract.cancelFilePath(directory.path, 'execution'),
+          );
+          await marker.parent.create(recursive: true);
+          await marker.writeAsString(jsonEncode({'nonce': 'nonce'}));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 2300));
+        expect(completed, isFalse);
+        expect(job.terminateCalls > 0, scenario != 'unlimited');
+      } finally {
+        job.holdMembers = false;
+        await pending;
+      }
+      final result = await pending;
+      expect(result.status, switch (scenario) {
+        'timeout' => 'timedOut',
+        'cancel' => 'killed',
+        _ => 'succeeded',
+      });
+    }, skip: !Platform.isWindows);
+  }
 
   test('matching cancellation nonce stops the job', () async {
     final path = File(
@@ -316,6 +361,26 @@ class _RefusedCpu extends WindowsActionJobApi {
   @override
   Win32Result<bool> configureCpu(HANDLE job, int percent) =>
       const Win32Result(value: false, error: WIN32_ERROR(50));
+}
+
+class _HeldJob extends WindowsActionJobApi {
+  final waiting = Completer<void>();
+  bool holdMembers = true;
+  int terminateCalls = 0;
+
+  @override
+  Win32Result<int> activeProcesses(HANDLE job) {
+    if (!waiting.isCompleted) waiting.complete();
+    return holdMembers
+        ? const Win32Result(value: 1, error: WIN32_ERROR(0))
+        : super.activeProcesses(job);
+  }
+
+  @override
+  Win32Result<bool> terminate(HANDLE job, int exitCode) {
+    terminateCalls++;
+    return super.terminate(job, exitCode);
+  }
 }
 
 class _RecordingWriter extends ElevatedStatusWriter {

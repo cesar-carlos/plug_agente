@@ -10,6 +10,57 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## Unreleased
 
+- Preserve the queue reservation and cancellation handle after a runtime
+  observation error when root exit or an empty process tree is unconfirmed.
+  A later confirmed cancellation can release ownership safely.
+
+- Retry refused timeout termination while the root process is still alive,
+  without counting each retry as a new timeout. Keep ownership until real exit.
+
+- Local and elevated cancellation preserve a terminal execution saved while
+  waiting for process termination, including captured output, exit code and
+  timeout status, instead of overwriting it with the stale running snapshot.
+
+- Retry requested timeout termination of surviving job members even when the
+  first attempt is refused. A later successful termination updates the final
+  killed flag; disabled timeout termination remains disabled.
+
+- Synchronize normal process completion with an in-flight cancellation request:
+  a fast exit cannot be reported as success before termination confirmation.
+  Manual cancellation now sets the final killed flag consistently with status.
+
+- Executable and PowerShell (inline and file modes) now share Script/Developer's
+  unlimited editor default. With termination disabled, execution waits for actual
+  exit or cancellation without a timeout failure. Saved/manual policies remain.
+
+- New Script editor drafts default to timeout termination disabled, like
+  Developer. Existing saved policies and manual draft choices are preserved.
+
+- Script actions with timeout termination disabled now wait for actual exit or
+  manual cancellation without failing solely for exceeding runtime, like Developer.
+  Startup limits remain unchanged.
+
+- Preserve trailing script stdout/stderr after runtime timeout, with or without
+  automatic termination. All normal process actions now use the bounded output
+  drain window after native completion, independently of the runtime deadline.
+
+- Enforce configured process-tree deadlines after the root exits, including in
+  the elevated runner. Elevated cancellation still checks its nonce while only
+  descendants remain. Manual cancellation keeps its status during delayed cleanup.
+- Allow the normal bounded output-drain window for unlimited Developer actions
+  after their former runtime deadline, preserving trailing stdout and stderr.
+
+- Preserve manually configured timeout termination, duration and stop time when
+  switching a new action between Developer and other types. Clarify Developer
+  runtime and startup limits in the editor help.
+
+- New Developer/Data7 drafts default to timeout termination disabled. Existing
+  saved timeout policies are preserved when editing.
+
+- Developer/Data7 actions with timeout termination disabled keep running past
+  their configured duration and use the actual exit code or manual cancellation
+  as their final result, without a timeout failure. Startup limits remain enforced.
+
 ## 1.9.5 - 2026-12-03
 
 Status: tagged

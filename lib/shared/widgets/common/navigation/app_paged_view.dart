@@ -305,7 +305,11 @@ class _AppPageBody extends StatelessWidget {
     final scrollView = SingleChildScrollView(
       controller: scrollController,
       primary: false,
-      padding: const EdgeInsets.only(right: AppLayout.scrollbarPadding, bottom: AppSpacing.md),
+      padding: const EdgeInsets.only(
+        left: AppLayout.scrollbarPadding,
+        right: AppLayout.scrollbarPadding,
+        bottom: AppSpacing.md,
+      ),
       child: Align(
         alignment: Alignment.topLeft,
         child: Column(

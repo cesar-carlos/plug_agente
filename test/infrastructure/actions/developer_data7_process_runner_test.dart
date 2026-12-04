@@ -289,6 +289,57 @@ void main() {
       expect(result.getOrThrow().killed, isTrue);
     });
 
+    for (final exitCode in [0, 7, null]) {
+      test('should preserve Developer result $exitCode after limit when timeout termination is disabled', () async {
+        final process = _FakeProcess.pendingExit(pid: 4321);
+        final runner = DeveloperData7ProcessRunner(
+          environmentResolver: kTestActionEnvironmentResolver,
+          operationalProfileResolver: kTestAgentOperationalProfileResolver,
+          stdinSetup: kTestActionProcessStdinSetup,
+          adapterRegistry: _adapterRegistryForCatalog(),
+          processStarter: _starterFor(process),
+        );
+        var completed = false;
+        final pending = runner
+            .run(
+              executionId: 'execution-1',
+              definition: _definition().copyWith(
+                policies: const AgentActionDefinitionPolicies(
+                  timeout: AgentActionTimeoutPolicy(
+                    maxRuntime: Duration(milliseconds: 250),
+                    killMainProcessOnTimeout: false,
+                  ),
+                ),
+              ),
+              request: const AgentActionExecutionRequest(
+                actionId: 'action-1',
+                source: AgentActionRequestSource.localUi,
+              ),
+            )
+            .whenComplete(() => completed = true);
+
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        expect(completed, isFalse);
+        expect(process.killCalled, isFalse);
+        if (exitCode == null) {
+          final cancellation = await runner.cancel(executionId: 'execution-1');
+          expect(cancellation.isSuccess(), isTrue);
+        } else {
+          process.completeExit(exitCode);
+        }
+
+        final result = (await pending).getOrThrow();
+        expect(result.status, switch (exitCode) {
+          null => AgentActionExecutionStatus.killed,
+          0 => AgentActionExecutionStatus.succeeded,
+          _ => AgentActionExecutionStatus.failed,
+        });
+        expect(result.exitCode, exitCode ?? -1);
+        expect(result.timedOut, isFalse);
+        expect(process.killCalled, exitCode == null);
+      });
+    }
+
     test('should kill process when stdin setup fails after start', () async {
       final process = _FakeProcess(
         pid: 5432,

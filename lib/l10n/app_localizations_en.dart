@@ -681,14 +681,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get agentActionsHelpTimeoutMessage =>
-      'Maximum runtime in the selected unit. New actions default to 30 minutes. This agent accepts up to 24 hours unless AGENT_ACTION_MAX_RUNTIME_SECONDS sets a lower ceiling. For process actions, the run stays under control until the process tree has exited. Termination on timeout depends on the option below. For email and COM, the limit ends waiting without guaranteeing the operation stops.';
+      'Maximum runtime in the selected unit. New Executable, Developer/Data7, Script, and PowerShell actions have no runtime limit: with termination unchecked, the process continues and its result depends on exit or cancellation. The 30-minute value still bounds preparation and startup. Other action types default to 30 minutes. This agent accepts values up to 24 hours unless a lower ceiling is configured. For email and COM, the limit ends waiting without guaranteeing the operation stops.';
 
   @override
   String get agentActionsHelpKillOnTimeoutTitle => 'Kill on timeout';
 
   @override
   String get agentActionsHelpKillOnTimeoutMessage =>
-      'Terminates the process and its tree on Windows when maximum runtime or the stop time is reached.';
+      'Terminates the process and its tree on Windows when maximum runtime or the stop time is reached. For Executable, Developer/Data7, Script, and PowerShell, unchecking allows unlimited runtime without failure solely for exceeding that duration. Manual cancellation and the agent shutdown policy still apply.';
 
   @override
   String get agentActionsHelpRemoteRetryTitle => 'Retries from the Hub';

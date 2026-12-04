@@ -437,7 +437,9 @@ class CountingSaveAgentActionExecution extends SaveAgentActionExecution {
 }
 
 class FakeElevatedActionExecutionCanceller implements IElevatedActionExecutionCanceller {
-  FakeElevatedActionExecutionCanceller({required this.cancelResult});
+  FakeElevatedActionExecutionCanceller({required this.cancelResult, this.onCancel});
+
+  final void Function()? onCancel;
 
   final Result<AgentActionCancellationResult> cancelResult;
   String? lastExecutionId;
@@ -447,6 +449,7 @@ class FakeElevatedActionExecutionCanceller implements IElevatedActionExecutionCa
     required String executionId,
   }) async {
     lastExecutionId = executionId;
+    onCancel?.call();
     return cancelResult;
   }
 
@@ -459,6 +462,7 @@ class FakeAgentActionLocalRunner implements AgentActionLocalRunner {
     required this.result,
     Result<AgentActionCancellationResult>? cancelResult,
     this.actionType = AgentActionType.commandLine,
+    this.onCancel,
   }) : cancelResult =
            cancelResult ??
            const Success(
@@ -472,6 +476,7 @@ class FakeAgentActionLocalRunner implements AgentActionLocalRunner {
            );
 
   final Result<AgentActionProcessResult> result;
+  final void Function()? onCancel;
   final Result<AgentActionCancellationResult> cancelResult;
   final AgentActionType actionType;
   int? lastExpectedPid;
@@ -502,6 +507,7 @@ class FakeAgentActionLocalRunner implements AgentActionLocalRunner {
     lastExpectedPid = expectedPid;
     lastExpectedProcessExecutable = expectedProcessExecutable;
     lastExpectedProcessStartedAt = expectedProcessStartedAt;
+    onCancel?.call();
     return cancelResult;
   }
 }

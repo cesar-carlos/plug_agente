@@ -241,6 +241,134 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final customize in [false, true]) {
+    testWidgets('PowerShell mode follows Script defaults and preserves manual policy (customize=$customize)', (
+      tester,
+    ) async {
+      final harness = AgentActionsPageHarness();
+      await pumpHarness(tester, harness);
+      await openCreateActionDialog(tester, l10n, expandPolicies: false);
+      await selectActionFormType(tester, l10n, l10n.agentActionsTypePowerShell);
+      await selectPowerShellMode(tester, l10n, l10n.agentActionsFormPowerShellModeScript);
+      await showActionEditorPage(tester, 'limits');
+      final termination = find.ancestor(
+        of: find.text(l10n.agentActionsFormKillOnTimeout),
+        matching: find.byType(Checkbox),
+      );
+      expect(tester.widget<Checkbox>(termination).checked, isFalse);
+      if (customize) {
+        await tester.ensureVisible(termination);
+        await tester.pumpAndSettle();
+        await tester.tap(termination);
+        await tester.pumpAndSettle();
+      }
+      await selectPowerShellMode(tester, l10n, l10n.agentActionsFormPowerShellModeCommand);
+      await showActionEditorPage(tester, 'limits');
+      expect(tester.widget<Checkbox>(termination).checked, customize);
+      await selectPowerShellMode(tester, l10n, l10n.agentActionsFormPowerShellModeScript);
+      await showActionEditorPage(tester, 'limits');
+      expect(tester.widget<Checkbox>(termination).checked, customize);
+      await showActionEditorPage(tester, 'identity');
+      await selectActionFormType(tester, l10n, l10n.agentActionsTypeExecutable);
+      await showActionEditorPage(tester, 'limits');
+      expect(tester.widget<Checkbox>(termination).checked, customize);
+    });
+  }
+
+  for (final script in [false, true]) {
+    testWidgets('new selected process types share unlimited defaults (script=$script)', (
+      tester,
+    ) async {
+      final harness = AgentActionsPageHarness();
+      await pumpHarness(tester, harness);
+      await openCreateActionDialog(tester, l10n, expandPolicies: false);
+      await selectActionFormType(tester, l10n, script ? l10n.agentActionsTypeScript : l10n.agentActionsTypeDeveloper);
+      await showActionEditorPage(tester, 'limits');
+      final termination = find.ancestor(
+        of: find.text(l10n.agentActionsFormKillOnTimeout),
+        matching: find.byType(Checkbox),
+      );
+      expect(tester.widget<Checkbox>(termination).checked, isFalse);
+      await showActionEditorPage(tester, 'identity');
+      await selectActionFormType(tester, l10n, l10n.agentActionsTypeExecutable);
+      await showActionEditorPage(tester, 'limits');
+      expect(tester.widget<Checkbox>(termination).checked, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final startsAsDeveloper in [false, true]) {
+    testWidgets('type changes preserve explicit timeout policy from Developer=$startsAsDeveloper', (tester) async {
+      final harness = AgentActionsPageHarness();
+      await pumpHarness(tester, harness);
+      await openCreateActionDialog(tester, l10n, expandPolicies: false);
+      await selectActionFormType(
+        tester,
+        l10n,
+        startsAsDeveloper ? l10n.agentActionsTypeDeveloper : l10n.agentActionsTypeExecutable,
+      );
+      await showActionEditorPage(tester, 'limits');
+      final termination = find.ancestor(
+        of: find.text(l10n.agentActionsFormKillOnTimeout),
+        matching: find.byType(Checkbox),
+      );
+      await tester.ensureVisible(termination);
+      await tester.tap(termination);
+      await tester.pumpAndSettle();
+      if (startsAsDeveloper) {
+        await tester.enterText(agentActionFormTextBox(l10n.agentActionsFormStopTime), '20:00');
+      }
+      await showActionEditorPage(tester, 'identity');
+      await selectActionFormType(
+        tester,
+        l10n,
+        startsAsDeveloper ? l10n.agentActionsTypeExecutable : l10n.agentActionsTypeDeveloper,
+      );
+      await selectActionFormType(
+        tester,
+        l10n,
+        startsAsDeveloper ? l10n.agentActionsTypeDeveloper : l10n.agentActionsTypeExecutable,
+      );
+      await showActionEditorPage(tester, 'limits');
+      expect(tester.widget<Checkbox>(termination).checked, isTrue);
+      if (startsAsDeveloper) {
+        expect(tester.widget<TextBox>(agentActionFormTextBox(l10n.agentActionsFormStopTime)).controller!.text, '20:00');
+      }
+    });
+  }
+
+  for (final editsStopTime in [false, true]) {
+    testWidgets('selecting Developer preserves customized ${editsStopTime ? 'stop time' : 'duration'}', (tester) async {
+      final harness = AgentActionsPageHarness();
+      await pumpHarness(tester, harness);
+      await openCreateActionDialog(tester, l10n, expandPolicies: false);
+      await selectActionFormType(tester, l10n, l10n.agentActionsTypeExecutable);
+      await showActionEditorPage(tester, 'limits');
+      final label = editsStopTime ? l10n.agentActionsFormStopTime : l10n.agentActionsFormMaxRuntimeMinutes;
+      if (editsStopTime) {
+        final termination = find.ancestor(
+          of: find.text(l10n.agentActionsFormKillOnTimeout),
+          matching: find.byType(Checkbox),
+        );
+        await tester.ensureVisible(termination);
+        await tester.pumpAndSettle();
+        await tester.tap(termination);
+        await tester.pumpAndSettle();
+      }
+      final value = editsStopTime ? '20:00' : '60';
+      await tester.enterText(agentActionFormTextBox(label), value);
+      await showActionEditorPage(tester, 'identity');
+      await selectActionFormType(tester, l10n, l10n.agentActionsTypeDeveloper);
+      await showActionEditorPage(tester, 'limits');
+      final termination = find.ancestor(
+        of: find.text(l10n.agentActionsFormKillOnTimeout),
+        matching: find.byType(Checkbox),
+      );
+      expect(tester.widget<Checkbox>(termination).checked, editsStopTime);
+      expect(tester.widget<TextBox>(agentActionFormTextBox(label)).controller!.text, value);
+    });
+  }
+
   testWidgets('compact editor with enlarged text keeps every section usable', (tester) async {
     final harness = AgentActionsPageHarness();
     await tester.binding.setSurfaceSize(const Size(640, 800));

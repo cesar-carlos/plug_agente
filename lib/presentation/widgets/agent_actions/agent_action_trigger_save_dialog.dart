@@ -692,7 +692,7 @@ class _AgentActionTriggerSaveDialogState extends State<AgentActionTriggerSaveDia
           ),
           content: SizedBox(
             key: _AgentActionTriggerDialogKeys.surface,
-            width: contentSize.width,
+            width: double.infinity,
             height: contentSize.height,
             child: AppFormFeedbackScope(
               errors: _submitted ? Map.of(_formState.fieldErrors) : const {},

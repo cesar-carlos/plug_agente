@@ -15,6 +15,97 @@ import 'agent_action_process_runner_test_support.dart';
 
 void main() {
   group('ScriptActionProcessRunner', () {
+    for (final (killOnTimeout, exitCode) in [(true, 0), (false, 0), (false, 7), (false, null)]) {
+      test('script past deadline preserves output and result: termination=$killOnTimeout exit=$exitCode', () async {
+        final output = StreamController<List<int>>();
+        final errors = StreamController<List<int>>();
+        final process = _HoldProcess(output: output.stream, errors: errors.stream);
+        final runner = ScriptActionProcessRunner(
+          environmentResolver: kTestActionEnvironmentResolver,
+          operationalProfileResolver: kTestAgentOperationalProfileResolver,
+          stdinSetup: kTestActionProcessStdinSetup,
+          adapterRegistry: createTestAdapterRegistry(pathValidator: _acceptingPathValidator()),
+          lifecycle: AgentActionProcessLifecycle(
+            stdinSetup: kTestActionProcessStdinSetup,
+            processTreeController: const _ScriptNoopTree(),
+            processStarter:
+                (
+                  executable,
+                  arguments, {
+                  workingDirectory,
+                  environment,
+                  includeParentEnvironment = true,
+                  runInShell = false,
+                  mode = ProcessStartMode.normal,
+                }) async => process,
+          ),
+        );
+        var completed = false;
+        final pending = runner
+            .run(
+              executionId: 'execution-tail',
+              definition: AgentActionDefinition(
+                id: 'action-tail',
+                name: 'Script output',
+                state: AgentActionState.active,
+                config: const ScriptActionConfig(
+                  scriptPath: AgentActionPathReference(originalPath: r'C:\Jobs\daily.ps1'),
+                ),
+                policies: AgentActionDefinitionPolicies(
+                  timeout: AgentActionTimeoutPolicy(
+                    maxRuntime: const Duration(milliseconds: 250),
+                    killMainProcessOnTimeout: killOnTimeout,
+                  ),
+                ),
+              ),
+              request: const AgentActionExecutionRequest(
+                actionId: 'action-tail',
+                source: AgentActionRequestSource.localUi,
+              ),
+            )
+            .whenComplete(() => completed = true);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final completedBeforeExit = completed;
+        final killedBeforeExit = process.killCalled;
+        final cancellation = exitCode == null ? runner.cancel(executionId: 'execution-tail') : null;
+        if (cancellation != null) {
+          final deadline = DateTime.now().add(const Duration(seconds: 2));
+          while (!process.killCalled && DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        }
+        process.finish(exitCode ?? -1);
+        final tail = Future<void>.delayed(const Duration(milliseconds: 50), () async {
+          output.add(utf8.encode('final output'));
+          errors.add(utf8.encode('final diagnostic'));
+          await output.close();
+          await errors.close();
+        });
+        final result = (await pending).getOrThrow();
+        await tail;
+        expect(completedBeforeExit, isFalse);
+        expect(killedBeforeExit, killOnTimeout);
+        if (cancellation != null) {
+          expect((await cancellation).getOrThrow().status, AgentActionExecutionStatus.killed);
+        }
+        expect(
+          result.status,
+          killOnTimeout
+              ? AgentActionExecutionStatus.timedOut
+              : exitCode == null
+              ? AgentActionExecutionStatus.killed
+              : exitCode == 0
+              ? AgentActionExecutionStatus.succeeded
+              : AgentActionExecutionStatus.failed,
+        );
+        expect(result.timedOut, killOnTimeout);
+        expect(result.stdout.text, 'final output');
+        expect(result.stderr.text, 'final diagnostic');
+        expect(result.stdout.isTruncated, isFalse);
+        expect(result.stderr.isTruncated, isFalse);
+      });
+    }
+
     test('should keep the script interpreter owned until it exits after timeout', () async {
       final process = _HoldProcess();
       final runner = ScriptActionProcessRunner(
@@ -473,6 +564,10 @@ class _ScriptNoopLease implements AgentActionProcessTreeLease {
 }
 
 class _HoldProcess implements Process {
+  _HoldProcess({this.output = const Stream.empty(), this.errors = const Stream.empty()});
+
+  final Stream<List<int>> output;
+  final Stream<List<int>> errors;
   final Completer<int> _exit = Completer<int>();
   bool killCalled = false;
 
@@ -487,10 +582,10 @@ class _HoldProcess implements Process {
   Future<int> get exitCode => _exit.future;
 
   @override
-  Stream<List<int>> get stdout => const Stream.empty();
+  Stream<List<int>> get stdout => output;
 
   @override
-  Stream<List<int>> get stderr => const Stream.empty();
+  Stream<List<int>> get stderr => errors;
 
   @override
   IOSink get stdin => _FakeIOSink();

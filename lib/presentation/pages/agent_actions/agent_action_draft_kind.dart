@@ -64,6 +64,17 @@ String agentActionDraftKindLabel(AgentActionDraftKind draftKind, AppLocalization
   };
 }
 
+bool agentActionDraftTerminatesOnTimeoutByDefault(
+  AgentActionDraftKind draftKind,
+  PowerShellDraftMode powerShellMode,
+) {
+  final type = agentActionTypeForDraftKind(draftKind, powerShellMode);
+  return type != AgentActionType.developer &&
+      type != AgentActionType.script &&
+      type != AgentActionType.executable &&
+      draftKind != AgentActionDraftKind.powerShell;
+}
+
 /// Localized labels for every draft kind the in-app editor can create.
 List<String> agentActionsSupportedEditorTypeLabels(AppLocalizations l10n) {
   return AgentActionDraftKind.values.map((kind) => agentActionDraftKindLabel(kind, l10n)).toList(growable: false);

@@ -63,6 +63,7 @@ class AgentActionDraft {
   bool allowRemoteRetry = false;
   bool runtimeInSeconds = false;
   bool killMainProcessOnTimeout = true;
+  bool hasCustomTimeoutPolicy = false;
   AgentActionOnAppExitBehavior onAppExit = AgentActionOnAppExitBehavior.killMainProcess;
   AgentActionProcessWindowMode processWindowMode = AgentActionProcessWindowMode.normal;
   AgentActionOutputEncodingMode stdoutEncodingMode = AgentActionOutputEncodingMode.systemConsole;

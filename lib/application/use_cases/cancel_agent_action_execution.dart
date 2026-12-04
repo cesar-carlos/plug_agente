@@ -114,8 +114,19 @@ class CancelAgentActionExecution {
       return Failure(cancelResult.exceptionOrNull()!);
     }
 
-    final cancellation = cancelResult.getOrThrow();
-    final updatedExecution = execution.copyWith(
+    return _saveCancellation(execution.id, cancelResult.getOrThrow());
+  }
+
+  Future<Result<AgentActionExecution>> _saveCancellation(
+    String executionId,
+    AgentActionCancellationResult cancellation,
+  ) async {
+    final latestResult = await _repository.getExecution(executionId);
+    if (latestResult.isError()) return Failure(latestResult.exceptionOrNull()!);
+    final latest = latestResult.getOrThrow();
+    if (latest.isTerminal) return Success(latest);
+
+    final updatedExecution = latest.copyWith(
       status: cancellation.status,
       finishedAt: _now(),
       pid: cancellation.pid,
@@ -162,26 +173,7 @@ class CancelAgentActionExecution {
       return Failure(cancelResult.exceptionOrNull()!);
     }
 
-    final cancellation = cancelResult.getOrThrow();
-    final updatedExecution = execution.copyWith(
-      status: cancellation.status,
-      finishedAt: _now(),
-      pid: cancellation.pid,
-      redactionApplied: true,
-      failureCode: cancellation.killed
-          ? AgentActionFailureCode.executionKilled
-          : AgentActionFailureCode.executionCancelled,
-      failurePhase: 'cancel',
-      failureMessage: cancellation.message ?? 'Execucao cancelada.',
-    );
-    final saveResult = await _saveExecution(updatedExecution);
-    if (saveResult.isError()) {
-      return Failure(saveResult.exceptionOrNull()!);
-    }
-
-    _recordTerminalExecutionMetrics(updatedExecution);
-    await _recordRemoteLifecycleFinished(updatedExecution);
-    return saveResult;
+    return _saveCancellation(execution.id, cancelResult.getOrThrow());
   }
 
   Future<bool> _isElevatedRunningExecution(AgentActionExecution execution) async {

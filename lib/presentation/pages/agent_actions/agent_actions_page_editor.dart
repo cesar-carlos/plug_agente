@@ -294,6 +294,15 @@ class _AgentActionEditorState extends State<AgentActionEditor> {
     _syncReadOnlyDisplayControllers();
   }
 
+  void _applyDefaultTimeoutPolicy() {
+    if (_draft.editingActionId != null || _draft.hasCustomTimeoutPolicy) return;
+    _draft.killMainProcessOnTimeout = agentActionDraftTerminatesOnTimeoutByDefault(
+      _draft.draftKind,
+      _draft.powerShellMode,
+    );
+    if (!_draft.killMainProcessOnTimeout) _draft.executionPolicy.stopTimeOfDay.clear();
+  }
+
   void _syncReadOnlyDisplayControllers() {
     _setControllerText(_draft.displayBindings.actionTypeDisplay, _draftKindLabel(_draft.draftKind));
     _setControllerText(
@@ -422,6 +431,7 @@ class _AgentActionEditorState extends State<AgentActionEditor> {
       draftKindLabel: _draftKindLabel,
       onDraftKindChanged: (value) => _updateDraft(() {
         _setDraftKind(value);
+        _applyDefaultTimeoutPolicy();
         if (_draft.draftType.isManualLocalOnly) {
           _draft.remoteEnabled = false;
           _draft.remoteAdHoc = false;
@@ -657,7 +667,10 @@ class _AgentActionEditorState extends State<AgentActionEditor> {
     onPickScriptInterpreterPath: () => _pathPickCoordinator.pickScriptInterpreterPath(),
     onPickPowerShellScriptPath: () => _pathPickCoordinator.pickPowerShellScriptPath(),
     isPowerShellModeUnavailable: _isPowerShellModeUnavailable,
-    onPowerShellModeChanged: (value) => _updateDraft(() => _setPowerShellMode(value)),
+    onPowerShellModeChanged: (value) => _updateDraft(() {
+      _setPowerShellMode(value);
+      _applyDefaultTimeoutPolicy();
+    }),
     onPowerShellExecutableChanged: (value) => _updateDraft(() => _draft.powerShellExecutable = value),
   );
 
@@ -679,10 +692,17 @@ class _AgentActionEditorState extends State<AgentActionEditor> {
       showProductionPathAllowlistWarning: _shouldShowProductionPathAllowlistWarning,
       executionCallbacks: AgentActionExecutionPoliciesCallbacks(
         onMaxAttemptsChanged: (value) => _updateDraft(() => _draft.maxAttempts = value),
-        onMaxRuntimeMinutesChanged: (_) => _markDraftModified(),
+        onMaxRuntimeMinutesChanged: (_) {
+          _draft.hasCustomTimeoutPolicy = true;
+          _markDraftModified();
+        },
         onRuntimeUnitChanged: (value) => _updateDraft(() => _draft.setRuntimeUnit(value)),
-        onStopTimeChanged: (_) => _markDraftModified(),
+        onStopTimeChanged: (_) {
+          _draft.hasCustomTimeoutPolicy = true;
+          _markDraftModified();
+        },
         onKillOnTimeoutChanged: (value) => _updateDraft(() {
+          _draft.hasCustomTimeoutPolicy = true;
           _draft.killMainProcessOnTimeout = value;
           if (!value) {
             _draft.executionPolicy.stopTimeOfDay.clear();

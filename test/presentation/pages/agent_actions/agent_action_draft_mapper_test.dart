@@ -8,6 +8,80 @@ import 'package:plug_agente/presentation/pages/agent_actions/agent_action_draft_
 import 'package:plug_agente/presentation/pages/agent_actions/agent_action_draft_mapper.dart';
 
 void main() {
+  test('clearing a PowerShell script draft keeps its unlimited default', () {
+    final draft = AgentActionDraft()
+      ..draftKind = AgentActionDraftKind.powerShell
+      ..powerShellMode = PowerShellDraftMode.script;
+    addTearDown(draft.dispose);
+    const AgentActionDraftMapper().clear(
+      draft,
+      hooks: AgentActionDraftMapperHooks(
+        clearDeveloperConnections: () {},
+        markDirty: (_) {},
+        setDraftKind: (kind) => draft.draftKind = kind,
+      ),
+    );
+    expect(draft.timeoutPolicy().killMainProcessOnTimeout, isFalse);
+    expect(draft.hasCustomTimeoutPolicy, isFalse);
+  });
+  for (final terminate in [true, false]) {
+    test('editing Script preserves saved timeout termination=$terminate', () {
+      final draft = AgentActionDraft();
+      addTearDown(draft.dispose);
+      const AgentActionDraftMapper().applyDefinition(
+        draft,
+        AgentActionDefinition(
+          id: 'saved-script',
+          name: 'Script',
+          config: const ScriptActionConfig(
+            scriptPath: AgentActionPathReference(originalPath: r'C:\Jobs\daily.py'),
+          ),
+          policies: AgentActionDefinitionPolicies(
+            timeout: AgentActionTimeoutPolicy(killMainProcessOnTimeout: terminate),
+          ),
+        ),
+        capabilities: const AgentActionDraftCapabilities(remoteAdHocEnabled: false, elevatedEnabled: false),
+        hooks: AgentActionDraftMapperHooks(
+          clearDeveloperConnections: () {},
+          markDirty: (_) {},
+          setDraftKind: (kind) => draft.draftKind = kind,
+        ),
+      );
+      expect(draft.timeoutPolicy().killMainProcessOnTimeout, terminate);
+      expect(draft.hasCustomTimeoutPolicy, isTrue);
+    });
+  }
+  for (final kind in AgentActionDraftKind.values) {
+    test('new $kind draft uses its timeout termination default', () {
+      final draft = AgentActionDraft();
+      addTearDown(draft.dispose);
+      const AgentActionDraftMapper().clear(
+        draft,
+        draftKind: kind,
+        hooks: AgentActionDraftMapperHooks(
+          clearDeveloperConnections: () {},
+          markDirty: (_) {},
+          setDraftKind: (value) {
+            draft.draftKind = value;
+            draft.draftType = agentActionTypeForDraftKind(value, draft.powerShellMode);
+          },
+        ),
+      );
+      expect(
+        draft.killMainProcessOnTimeout,
+        ![
+          AgentActionDraftKind.developer,
+          AgentActionDraftKind.script,
+          AgentActionDraftKind.executable,
+          AgentActionDraftKind.powerShell,
+        ].contains(kind),
+      );
+      if (kind == AgentActionDraftKind.developer || kind == AgentActionDraftKind.script) {
+        expect(draft.timeoutPolicy().killMainProcessOnTimeout, isFalse);
+      }
+    });
+  }
+
   test('explicit confirmation renews approval of an already approved action', () async {
     final draft = AgentActionDraft();
     addTearDown(draft.dispose);
@@ -95,6 +169,7 @@ void main() {
         ..email.from.text = 'old@example.com'
         ..developer.executorPath.text = r'C:\Data7\bin\Executor.exe'
         ..maxAttempts = 5
+        ..hasCustomTimeoutPolicy = true
         ..notifyOnSuccess = true
         ..remoteFaithfulIo = true
         ..remoteEnabled = true
@@ -128,6 +203,7 @@ void main() {
       expect(draft.executionPolicy.maxQueued.text, '100');
       expect(draft.executionPolicy.maxRuntimeMinutes.text, '30');
       expect(draft.maxAttempts, 1);
+      expect(draft.hasCustomTimeoutPolicy, isFalse);
       expect(draft.notifyOnSuccess, isFalse);
       expect(draft.notifyOnFailure, isFalse);
       expect(draft.notifyOnTimeout, isFalse);
@@ -354,6 +430,8 @@ void main() {
       );
 
       expect(draft.developer.data7ConfigPath.text, r'C:\Data7\bin\Data7.Config');
+      expect(draft.killMainProcessOnTimeout, isTrue, reason: 'preserves the saved Developer timeout policy');
+      expect(draft.hasCustomTimeoutPolicy, isTrue);
       expect(draft.developer.connectionId.text, '34512A51-672C-4ECE-9991-F43E175E7A8B');
       expect(scheduledConnectionId, '34512A51-672C-4ECE-9991-F43E175E7A8B');
       expect(scheduledPathPolicy, definition.policies.path);

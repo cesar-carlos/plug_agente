@@ -62,9 +62,29 @@ aprovado + Hub com policy/live signing alinhados.
   Falha ao recarregar a lista de definicoes nao apaga o historico ja
   carregado. Manutencao de update nao trata a fila como ociosa enquanto essa
   vaga estiver retida.
+  O limite habilitado continua valendo para filhos que sobrevivem ao processo
+  principal, inclusive no runner elevado. Cancelamento manual continua disponivel
+  nessa espera e conserva seu resultado se a limpeza ultrapassar o prazo.
 - **Tempo maximo no editor:** rascunho novo continua em 30 minutos. O campo
   aceita ate o teto do agente (24 h, ou o valor menor de
   `AGENT_ACTION_MAX_RUNTIME_SECONDS`).
+  Para Executavel, Developer/Data7, Script e PowerShell, desmarcar "Encerrar processo ao atingir o limite"
+  permite aguardar o processo sem timeout de execucao. O resultado final usa
+  o codigo de saida ou o cancelamento manual, sem falha apenas por exceder a
+  duracao. Os limites de preparacao/inicializacao continuam aplicados.
+  Ao terminar, a captura ainda aguarda sua janela limitada de drenagem para
+  preservar as ultimas mensagens de stdout/stderr.
+  Novas acoes desses quatro tipos ja iniciam com essa opcao desmarcada; editar uma
+  acao existente preserva a politica salva.
+  Trocar o tipo de um rascunho so aplica esses padroes enquanto a politica de
+  timeout nao foi personalizada; escolhas manuais e horario de parada sao preservados.
+  Essa politica se refere ao runner normal de acoes. Sessoes remotas `action.io`
+  continuam sujeitas ao prazo proprio de seu [contrato](../../communication/action_io.md).
+  A execucao sem limite tambem se aplica aos processos filhos.
+  PowerShell usa esse padrao tanto no modo arquivo quanto no modo comando.
+  Trocar o modo so atualiza a politica ainda nao personalizada.
+  A captura final de todas as acoes de processo usa sua janela limitada propria,
+  mesmo depois do prazo de execucao, para preservar mensagens finais do script.
 - **Runner elevado:** `prepareElevatedRunner` + InfoBar de preparacao.
 
 ## Testes de regressao (obrigatorio ao mudar layout/fluxo)
