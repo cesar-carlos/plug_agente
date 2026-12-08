@@ -125,7 +125,95 @@ class ThrowingMetrics implements IAutoUpdateMetricsCollector {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ServiceInstaller extends FakeSilentUpdateInstaller implements IServiceSilentUpdateInstaller {
+  _ServiceInstaller(this.updater);
+  @override
+  final WindowsPrivilegedUpdater updater;
+  int dispatches = 0;
+
+  @override
+  Future<Result<void>> launchServiceOperation({
+    required String version,
+    required String operationId,
+    required int appPid,
+    bool reconcileOnly = false,
+  }) async {
+    dispatches++;
+    return const Success(unit);
+  }
+}
+
+class _ServiceEvidenceStore extends FakePendingSilentUpdateStore {
+  void Function()? onDispatchSaved;
+  @override
+  Future<Result<void>> save(PendingSilentUpdate pending) async {
+    final result = await super.save(pending);
+    if (pending is PendingSilentUpdateService && pending.dispatchAttemptedAt != null) onDispatchSaved?.call();
+    return result;
+  }
+}
+
 void main() {
+  for (final checkpoint in ['status', 'persistence', 'unchanged']) {
+    test('service dispatch rechecks permission after $checkpoint', () async {
+      const operation = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      const version = '99.0.0+1';
+      final now = DateTime(2026, 6, 10, 12);
+      var allowed = true;
+      final store = _ServiceEvidenceStore()
+        ..pending = PendingSilentUpdateService(version: version, startedAt: now, operationId: operation)
+        ..onDispatchSaved = () {
+          if (checkpoint == 'persistence') allowed = false;
+        };
+      final updater = WindowsPrivilegedUpdater(
+        requestTransport: (_) async {
+          if (checkpoint == 'status') allowed = false;
+          return const Success({
+            'status': {
+              'protocol': 1,
+              'state': 'preparing',
+              'operationId': operation,
+              'version': version,
+              'ownedByCaller': true,
+            },
+          });
+        },
+      );
+      final installer = _ServiceInstaller(updater);
+      final service = SilentUpdateDownloadApplyService(
+        installer: installer,
+        pendingStore: store,
+        launcherStatusReader: FakeLauncherStatusReader(),
+        automaticFailureBreaker: PersistentCircuitBreaker(
+          persistence: InMemoryCircuitBreakerPersistence(),
+          threshold: 3,
+          cooldown: const Duration(minutes: 5),
+          logName: 'test',
+        ),
+        servicePending: ServiceUpdatePendingCoordinator(
+          updater: updater,
+          store: store,
+          flush: () async {},
+          clock: () => now,
+          stagedTtl: const Duration(days: 7),
+        ),
+      );
+      final result = await service.applyPendingDownloadedUpdate(
+        canApply: () => allowed,
+        getDiagnostics: () => null,
+        onDiagnosticsUpdated: (_) {},
+        persistDiagnostics: () async {},
+        notifyDiagnosticsChanged: () {},
+      );
+      expect(installer.dispatches, checkpoint == 'unchanged' ? 1 : 0);
+      expect(result.isSuccess(), checkpoint == 'unchanged');
+      expect((store.pending! as PendingSilentUpdateService).dispatchAttemptedAt != null, checkpoint == 'unchanged');
+      if (checkpoint != 'unchanged') {
+        expect((result.exceptionOrNull()! as domain.Failure).context['reason'], 'automatic_apply_deferred');
+      }
+    });
+  }
+
   test('download metrics and diagnostic failures cannot hide staging results', () async {
     final store = FakePendingSilentUpdateStore();
     final installer = FakeSilentUpdateInstaller();

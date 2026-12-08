@@ -96,12 +96,14 @@ class SilentUpdateScheduler {
 
     if (runImmediately) {
       final jitter = _bootJitterProvider?.call();
+      if (generation != _generation) return;
       if (jitter == null || jitter <= Duration.zero) {
         unawaited(check());
       } else {
         _bootCheckTimer = Timer(jitter, () => unawaited(check()));
       }
     }
+    if (generation != _generation) return;
     final intervalSeconds = resolveAutoUpdateCheckIntervalSeconds(
       environment: AppEnvironment.snapshot(),
     );

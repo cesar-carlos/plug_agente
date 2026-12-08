@@ -122,13 +122,15 @@ class UpdatesSettingsProvider extends ChangeNotifier {
 
     final completion = await _actionHandler.runManualCheck(l10n);
 
-    if (_isDisposed || !context.mounted) {
+    if (_isDisposed) {
       return;
     }
 
     _isCheckingUpdates = false;
     _applyManualCompletion(completion);
     _notifyIfActive();
+
+    if (!context.mounted) return;
 
     await _actionHandler.presentManualCompletion(
       context: context,
@@ -157,12 +159,14 @@ class UpdatesSettingsProvider extends ChangeNotifier {
 
     final completion = await _actionHandler.runAutomaticCheck(l10n);
 
-    if (_isDisposed || !context.mounted) {
+    if (_isDisposed) {
       return;
     }
 
     _applyAutomaticCompletion(completion);
     _notifyIfActive();
+
+    if (!context.mounted) return;
 
     await _actionHandler.presentAutomaticCompletion(
       context: context,
@@ -208,7 +212,9 @@ class UpdatesSettingsProvider extends ChangeNotifier {
   }
 
   Future<void> _onOrchestratorChanged() async {
+    if (_isDisposed) return;
     final generation = ++_refreshGeneration;
+    _notifyIfActive();
     var hasPending = false;
     try {
       hasPending = await _orchestrator.hasPendingDownloadedUpdate;

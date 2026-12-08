@@ -327,11 +327,8 @@ class UpdateCheckActionHandler {
   }) async {
     final l10n = AppLocalizations.of(context)!;
     final result = await _orchestrator.setAutomaticSilentUpdatesEnabled(value);
-    if (!context.mounted) {
-      return;
-    }
 
-    result.fold(
+    await result.fold<Future<void>>(
       (_) async {
         await onSuccess();
         if (!context.mounted) {
@@ -358,7 +355,8 @@ class UpdateCheckActionHandler {
           );
         }
       },
-      (failure) {
+      (failure) async {
+        if (!context.mounted) return;
         SettingsFeedback.showError(
           context: context,
           title: l10n.gsSectionUpdates,
@@ -393,11 +391,8 @@ class UpdateCheckActionHandler {
     required String successTitle,
   }) async {
     final result = await apply();
-    if (!context.mounted) {
-      return;
-    }
 
-    result.fold(
+    await result.fold<Future<void>>(
       (_) async {
         await onSuccess();
         if (!context.mounted) {
@@ -412,7 +407,8 @@ class UpdateCheckActionHandler {
           ),
         );
       },
-      (failure) {
+      (failure) async {
+        if (!context.mounted) return;
         SettingsFeedback.showError(
           context: context,
           title: l10n.gsSectionUpdates,

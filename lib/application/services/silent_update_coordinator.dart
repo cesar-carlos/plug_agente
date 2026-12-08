@@ -226,6 +226,7 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
 
     _isSilentCheckInProgress = true;
     _cancelRequested = false;
+    _collaborators.diagnosticsNotifier.notifyChanged();
     try {
       final pendingResolution = await _collaborators.downloadApplyService.resolvePersistedDownloadedPending();
       switch (pendingResolution) {
@@ -279,7 +280,7 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
               !_cancelRequested &&
               !SilentUpdateHelperLaunchState.isUserCancelledElevation(readyStatus)) {
             if (!userInitiated && _collaborators.scheduler.isWithinQuietHours()) {
-              return await _returnInstallerReady(feedUrl: feedUrl, pending: pending);
+              return await _completeStagedUpdateCheck(feedUrl: feedUrl, pending: pending);
             }
             if (!userInitiated) {
               final cooldown = await _collaborators.scheduler.buildCooldownResult(
@@ -292,7 +293,7 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
             }
             return await _autoApplyStagedUpdate(feedUrl: feedUrl, userInitiated: userInitiated);
           }
-          return await _returnInstallerReady(feedUrl: feedUrl, pending: pending);
+          return await _completeStagedUpdateCheck(feedUrl: feedUrl, pending: pending);
         case PendingDownloadedNone():
         case PendingDownloadedStaleCleared():
           break;
@@ -488,6 +489,7 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
     } finally {
       _isSilentCheckInProgress = false;
       _cancelRequested = false;
+      _collaborators.diagnosticsNotifier.notifyChanged();
     }
   }
 
@@ -558,16 +560,28 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
         ),
       );
     }
-    return _collaborators.downloadApplyService.applyPendingDownloadedUpdate(
+    return _applyPreparedUpdate(
       noticeTitle: noticeTitle,
       noticeBody: noticeBody,
       triggerAppClose: triggerAppClose,
-      getDiagnostics: () => _lastAutomaticDiagnostics,
-      onDiagnosticsUpdated: (diagnostics) => _lastAutomaticDiagnostics = diagnostics,
-      persistDiagnostics: _persistLastAutomaticDiagnostics,
-      notifyDiagnosticsChanged: _collaborators.diagnosticsNotifier.notifyChanged,
     );
   }
+
+  Future<Result<void>> _applyPreparedUpdate({
+    String? noticeTitle,
+    String? noticeBody,
+    bool triggerAppClose = true,
+    bool Function()? canApply,
+  }) => _collaborators.downloadApplyService.applyPendingDownloadedUpdate(
+    noticeTitle: noticeTitle,
+    noticeBody: noticeBody,
+    triggerAppClose: triggerAppClose,
+    canApply: canApply,
+    getDiagnostics: () => _lastAutomaticDiagnostics,
+    onDiagnosticsUpdated: (diagnostics) => _lastAutomaticDiagnostics = diagnostics,
+    persistDiagnostics: _persistLastAutomaticDiagnostics,
+    notifyDiagnosticsChanged: _collaborators.diagnosticsNotifier.notifyChanged,
+  );
 
   Future<void> _persistLastAutomaticDiagnostics() => _diagnosticsStore.persist();
 
@@ -590,9 +604,10 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
     );
   }
 
-  Future<Result<SilentUpdateOutcome>> _returnInstallerReady({
+  Future<Result<SilentUpdateOutcome>> _completeStagedUpdateCheck({
     required String feedUrl,
     required PendingSilentUpdate pending,
+    Exception? applyFailure,
   }) async {
     final now = _collaborators.clock();
     final launcherStatus = await _collaborators.launcherStatusReader.read(
@@ -605,13 +620,20 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
       feedUrl: feedUrl,
       now: now,
       checkId: _currentCheckId,
-      completionSource: UpdateCheckCompletionSource.automaticInstallReady,
+      completionSource: applyFailure == null
+          ? UpdateCheckCompletionSource.automaticInstallReady
+          : UpdateCheckCompletionSource.automaticInstallFailure,
       updateAvailable: true,
-      errorMessage: elevatedCancelled ? 'Windows administrator approval was cancelled. You can install again.' : null,
+      errorMessage: applyFailure != null
+          ? extractAutoUpdateFailureMessage(applyFailure)
+          : elevatedCancelled
+          ? 'Windows administrator approval was cancelled. You can install again.'
+          : null,
     );
     await _persistLastAutomaticDiagnostics();
     _collaborators.diagnosticsNotifier.notifyChanged();
     _collaborators.diagnosticsNotifier.pushBestEffort(AutoUpdateDiagnosticsSource.silent);
+    if (applyFailure != null) return Failure(applyFailure);
     return const Success<SilentUpdateOutcome, Exception>(SilentUpdateOutcome.installerReady);
   }
 
@@ -619,7 +641,7 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
     required String feedUrl,
     required bool userInitiated,
   }) async {
-    if (!automaticSilentUpdatesEnabled || _cancelRequested) {
+    if (!_shouldAutoApply() || _cancelRequested) {
       return const Success<SilentUpdateOutcome, Exception>(SilentUpdateOutcome.installerReady);
     }
     // Recheck after downloads and persistence: the permitted window may have ended.
@@ -628,7 +650,14 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
       return const Success(SilentUpdateOutcome.installerReady);
     }
 
-    final applyResult = await applyPendingDownloadedUpdate();
+    if (!_shouldAutoApply() || _cancelRequested || (!userInitiated && _collaborators.scheduler.isWithinQuietHours())) {
+      return const Success(SilentUpdateOutcome.installerReady);
+    }
+
+    final applyResult = await _applyPreparedUpdate(
+      canApply: () =>
+          _shouldAutoApply() && !_cancelRequested && (userInitiated || !_collaborators.scheduler.isWithinQuietHours()),
+    );
     Exception? applyError;
     applyResult.fold(
       (_) {},
@@ -644,6 +673,13 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
       return const Success<SilentUpdateOutcome, Exception>(SilentUpdateOutcome.installerReady);
     }
 
+    if (applyError is domain.Failure &&
+        (applyError! as domain.Failure).context['reason'] == 'automatic_apply_deferred') {
+      final pending = await _collaborators.pendingStore.read();
+      if (pending != null) return _completeStagedUpdateCheck(feedUrl: feedUrl, pending: pending);
+      return Failure(applyError!);
+    }
+
     try {
       _collaborators.metricsCollector?.recordAutoUpdateAutomaticApplyFailure();
     } on Object catch (error, stack) {
@@ -652,7 +688,7 @@ class SilentUpdateCoordinator implements ISilentUpdateCoordinator {
     _collaborators.diagnosticsNotifier.pushBestEffort(AutoUpdateDiagnosticsSource.silent);
     final pending = await _collaborators.pendingStore.read();
     if (pending is PendingSilentUpdateDownloaded) {
-      return _returnInstallerReady(feedUrl: feedUrl, pending: pending);
+      return _completeStagedUpdateCheck(feedUrl: feedUrl, pending: pending, applyFailure: applyError);
     }
     return Failure<SilentUpdateOutcome, Exception>(applyError!);
   }

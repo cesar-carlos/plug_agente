@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/application/observability/update_check_diagnostics.dart';
@@ -55,6 +57,8 @@ class _MockOrchestrator implements IAutoUpdateOrchestrator {
   int checkManualCallCount = 0;
   int checkSilentlyCallCount = 0;
 
+  Future<Result<void>>? preferenceWrite;
+
   @override
   Stream<void> get changes => const Stream<void>.empty();
 
@@ -80,19 +84,23 @@ class _MockOrchestrator implements IAutoUpdateOrchestrator {
   Future<Result<void>> initialize() async => const Success(unit);
 
   @override
-  Future<Result<void>> setAutomaticSilentUpdatesEnabled(bool enabled) async => const Success(unit);
+  Future<Result<void>> setAutomaticSilentUpdatesEnabled(bool enabled) async =>
+      await (preferenceWrite ?? Future.value(const Success(unit)));
 
   @override
-  Future<Result<void>> setAutomaticSilentUpdatesAutoApplyEnabled(bool enabled) async => const Success(unit);
+  Future<Result<void>> setAutomaticSilentUpdatesAutoApplyEnabled(bool enabled) async =>
+      await (preferenceWrite ?? Future.value(const Success(unit)));
 
   @override
-  Future<Result<void>> setUpdateNotificationsEnabled(bool enabled) async => const Success(unit);
+  Future<Result<void>> setUpdateNotificationsEnabled(bool enabled) async =>
+      await (preferenceWrite ?? Future.value(const Success(unit)));
 
   @override
   Future<void> startAutomaticChecks() async {}
 
   @override
-  Future<Result<void>> applyManualOnlyUpdateMode() async => const Success(unit);
+  Future<Result<void>> applyManualOnlyUpdateMode() async =>
+      await (preferenceWrite ?? Future.value(const Success(unit)));
 
   @override
   Future<Result<void>> applyPendingSilentUpdate({
@@ -138,6 +146,65 @@ void main() {
   });
 
   group('UpdateCheckActionHandler', () {
+    for (final preference in ['notifications', 'automatic', 'autoApply', 'manualOnly']) {
+      Future<void> change(BuildContext context, Future<void> Function() refresh) => switch (preference) {
+        'notifications' => handler.setUpdateNotificationsEnabled(context, false, onSuccess: refresh),
+        'automatic' => handler.setAutomaticSilentUpdatesEnabled(context, false, onSuccess: refresh),
+        'autoApply' => handler.setAutomaticSilentUpdatesAutoApplyEnabled(context, false, onSuccess: refresh),
+        _ => handler.applyManualOnlyUpdateMode(context, onSuccess: refresh),
+      };
+
+      testWidgets('$preference waits for state refresh before completing', (tester) async {
+        late BuildContext pageContext;
+        await tester.pumpWidget(
+          FluentApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                pageContext = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        final refresh = Completer<void>();
+        var completed = false;
+        final operation = change(pageContext, () => refresh.future).then((_) => completed = true);
+        await tester.pump();
+        final completedBeforeRefresh = completed;
+        await tester.pumpWidget(const SizedBox());
+        refresh.complete();
+        await operation;
+        expect(completedBeforeRefresh, isFalse);
+        expect(completed, isTrue);
+      });
+
+      testWidgets('$preference refreshes saved state after page unmounts', (tester) async {
+        late BuildContext pageContext;
+        await tester.pumpWidget(
+          FluentApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                pageContext = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        final write = Completer<Result<void>>();
+        orchestrator.preferenceWrite = write.future;
+        var refreshed = false;
+        final operation = change(pageContext, () async => refreshed = true);
+        await tester.pumpWidget(const SizedBox());
+        write.complete(const Success(unit));
+        await operation;
+        expect(refreshed, isTrue);
+      });
+    }
+
     test('beginManualCheck returns localized checking label', () {
       final start = handler.beginManualCheck(l10n);
 

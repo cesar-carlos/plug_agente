@@ -5,12 +5,15 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/application/observability/i_auto_update_metrics_collector.dart';
 import 'package:plug_agente/application/observability/update_check_diagnostics.dart';
+import 'package:plug_agente/application/repositories/i_circuit_breaker_persistence.dart';
 import 'package:plug_agente/application/services/appcast_probe_service.dart';
 import 'package:plug_agente/application/services/i_pending_silent_update_store.dart';
 import 'package:plug_agente/application/services/pending_silent_update.dart';
+import 'package:plug_agente/application/services/persistent_circuit_breaker.dart';
 import 'package:plug_agente/application/services/silent_update_coordinator.dart';
 import 'package:plug_agente/application/services/silent_update_installer.dart';
 import 'package:plug_agente/application/services/silent_update_outcome.dart';
+import 'package:plug_agente/application/services/silent_update_scheduler.dart';
 import 'package:plug_agente/core/constants/app_constants.dart';
 import 'package:plug_agente/core/runtime/i_uac_detector.dart';
 import 'package:plug_agente/core/runtime/runtime_capabilities.dart';
@@ -176,6 +179,173 @@ void main() {
 
   group('SilentUpdateCoordinator', () {
     group('checkSilently', () {
+      for (final checkpoint in ['status', 'persistence']) {
+        for (final change in ['cancel', 'disableAutomatic', 'disableAutoApply', 'quietHours', 'unchanged']) {
+          test('rechecks apply permission during $checkpoint after $change', () async {
+            dotenv.clean();
+            dotenv.loadFromString(envString: 'AUTO_UPDATE_QUIET_HOURS_START=22:00\nAUTO_UPDATE_QUIET_HOURS_END=06:00');
+            var now = DateTime(2026, 6, 10, 21, 59);
+            final entered = Completer<void>();
+            final release = Completer<void>();
+            Future<void> pause() async {
+              if (entered.isCompleted) return;
+              entered.complete();
+              await release.future;
+            }
+
+            final pending = _PausingLaunchStore(checkpoint == 'persistence' ? pause : () async {});
+            final reader = _PausingStatusReader(checkpoint == 'status' ? pause : () async {});
+            final store = InMemoryAppSettingsStore();
+            final installer = FakeSilentUpdateInstaller();
+            var closed = false;
+            final coordinator = SilentUpdateCoordinator(
+              RuntimeCapabilities.full(),
+              () => 'https://example.com/appcast.xml',
+              settingsStore: store,
+              pendingStore: pending,
+              launcherStatusReader: reader,
+              appcastProbeService: FakeAppcastProbeService(),
+              silentUpdateInstaller: installer,
+              clock: () => now,
+              closeApplicationForSilentUpdate: ({noticeTitle, noticeBody}) async => closed = true,
+            );
+            final check = coordinator.checkSilently();
+            await entered.future;
+            switch (change) {
+              case 'cancel':
+                coordinator.requestCancellation();
+              case 'disableAutomatic':
+                await store.setBool(AppSettingsKeys.automaticSilentUpdatesEnabled, false);
+              case 'disableAutoApply':
+                await store.setBool(AppSettingsKeys.automaticSilentUpdatesAutoApplyEnabled, false);
+              case 'quietHours':
+                now = DateTime(2026, 6, 10, 22);
+            }
+            release.complete();
+            final result = await check;
+            await Future<void>.delayed(Duration.zero);
+            expect(result.getOrThrow(), SilentUpdateOutcome.installerReady);
+            expect(installer.launchHelperCount, change == 'unchanged' ? 1 : 0);
+            expect(closed, change == 'unchanged');
+            final staged = pending.pending! as PendingSilentUpdateDownloaded;
+            expect(staged.launchedAt != null, change == 'unchanged');
+          });
+        }
+      }
+
+      test('reports automatic launch failure while preserving the staged update for retry', () async {
+        final failure = domain.ConfigurationFailure('Não foi possível iniciar o instalador. Tente novamente.');
+        final installer = FakeSilentUpdateInstaller()..launchResult = Failure(failure);
+        final store = InMemoryAppSettingsStore();
+        var closeCount = 0;
+        final coordinator = _makeCoordinator(
+          store: store,
+          installer: installer,
+          launcherStatusReader: _FakeLauncherStatusReader(),
+          closeApp: ({noticeTitle, noticeBody}) async => closeCount++,
+        );
+
+        final failed = await coordinator.checkSilently();
+        expect(failed.exceptionOrNull(), same(failure));
+        expect(
+          coordinator.lastAutomaticDiagnostics?.completionSource,
+          UpdateCheckCompletionSource.automaticInstallFailure,
+        );
+        expect(coordinator.lastAutomaticDiagnostics?.errorMessage, failure.message);
+        expect(await coordinator.hasPendingDownloadedUpdate, isTrue);
+        expect(closeCount, 0);
+
+        installer.launchResult = const Success(unit);
+        final retried = await coordinator.checkSilently();
+        await Future<void>.delayed(Duration.zero);
+        expect(retried.isSuccess(), isTrue);
+        expect(installer.installCount, 1, reason: 'retry must reuse the already staged installer');
+        expect(installer.launchHelperCount, 2);
+        expect(closeCount, 1);
+        expect(
+          coordinator.lastAutomaticDiagnostics?.completionSource,
+          UpdateCheckCompletionSource.automaticInstallStarted,
+        );
+      });
+
+      for (final change in ['cancel', 'disableAutomatic', 'disableAutoApply', 'quietHours', 'unchanged']) {
+        test('rechecks automatic apply policy after cooldown lookup: $change', () async {
+          dotenv.clean();
+          dotenv.loadFromString(envString: 'AUTO_UPDATE_QUIET_HOURS_START=22:00\nAUTO_UPDATE_QUIET_HOURS_END=06:00');
+          var now = DateTime(2026, 6, 10, 21, 59);
+          final scheduler = _DelayedCooldownScheduler(clock: () => now);
+          final store = InMemoryAppSettingsStore();
+          final installer = FakeSilentUpdateInstaller();
+          var closeCalled = false;
+          final coordinator = SilentUpdateCoordinator(
+            RuntimeCapabilities.full(),
+            () => 'https://example.com/appcast.xml',
+            appcastProbeService: FakeAppcastProbeService(),
+            silentUpdateInstaller: installer,
+            settingsStore: store,
+            scheduler: scheduler,
+            clock: () => now,
+            closeApplicationForSilentUpdate: ({noticeTitle, noticeBody}) async {
+              closeCalled = true;
+            },
+          );
+          final check = coordinator.checkSilently();
+          await scheduler.entered.future;
+          switch (change) {
+            case 'cancel':
+              coordinator.requestCancellation();
+            case 'disableAutomatic':
+              await store.setBool(AppSettingsKeys.automaticSilentUpdatesEnabled, false);
+            case 'disableAutoApply':
+              await store.setBool(AppSettingsKeys.automaticSilentUpdatesAutoApplyEnabled, false);
+            case 'quietHours':
+              now = DateTime(2026, 6, 10, 22);
+          }
+          scheduler.release.complete(false);
+          final result = await check;
+          await Future<void>.delayed(Duration.zero);
+
+          expect(result.getOrThrow(), SilentUpdateOutcome.installerReady);
+          expect(installer.launchHelperCount, change == 'unchanged' ? 1 : 0);
+          expect(closeCalled, change == 'unchanged');
+          expect(store.getString('auto_update.pending_silent_update'), isNotNull);
+        });
+      }
+
+      for (final cancel in [false, true]) {
+        test('publishes busy and idle states when download ${cancel ? 'is cancelled' : 'completes'}', () async {
+          final installer = _CancellableInstaller();
+          final observed = <bool>[];
+          SilentUpdateCoordinator? current;
+          final coordinator = SilentUpdateCoordinator(
+            RuntimeCapabilities.full(),
+            () => 'https://example.com/appcast.xml',
+            appcastProbeService: FakeAppcastProbeService(),
+            silentUpdateInstaller: installer,
+            settingsStore: InMemoryAppSettingsStore({
+              AppSettingsKeys.automaticSilentUpdatesAutoApplyEnabled: false,
+            }),
+            onDiagnosticsChanged: () {
+              if (current case final coordinator?) {
+                observed.add(coordinator.isSilentCheckInProgress);
+              }
+            },
+          );
+          current = coordinator;
+          final check = coordinator.checkSilently();
+          final notifiedAtStart = observed.contains(true);
+          await installer.entered.future;
+          if (cancel) coordinator.requestCancellation();
+          installer.release();
+          final result = await check;
+
+          expect(result.getOrThrow(), cancel ? SilentUpdateOutcome.cancelled : SilentUpdateOutcome.installerReady);
+          expect(observed, isNotEmpty);
+          expect(observed.last, isFalse, reason: 'listeners must see completion without another check');
+          expect(notifiedAtStart, isTrue, reason: 'listeners must disable the button before asynchronous work');
+        });
+      }
+
       test('returns false without calling installer when silent updates are disabled', () async {
         final store = InMemoryAppSettingsStore();
         await store.setBool(AppSettingsKeys.automaticSilentUpdatesEnabled, false);
@@ -1471,6 +1641,50 @@ class _InstallerWithHook implements ISilentUpdateInstaller {
 
   @override
   Future<Result<void>> cleanupObsoleteArtifacts() => delegate.cleanupObsoleteArtifacts();
+}
+
+class _PausingLaunchStore extends FakePendingSilentUpdateStore {
+  _PausingLaunchStore(this.pause);
+  final Future<void> Function() pause;
+
+  @override
+  Future<Result<void>> save(PendingSilentUpdate pending) async {
+    final result = await super.save(pending);
+    if (pending is PendingSilentUpdateDownloaded && pending.launchedAt != null) await pause();
+    return result;
+  }
+}
+
+class _PausingStatusReader extends _FakeLauncherStatusReader {
+  _PausingStatusReader(this.pause);
+  final Future<void> Function() pause;
+
+  @override
+  Future<SilentUpdateLauncherStatus?> read(String? statusPath) async {
+    await pause();
+    return null;
+  }
+}
+
+class _DelayedCooldownScheduler extends SilentUpdateScheduler {
+  _DelayedCooldownScheduler({required super.clock})
+    : super(
+        automaticFailureBreaker: PersistentCircuitBreaker(
+          persistence: InMemoryCircuitBreakerPersistence(),
+          threshold: 3,
+          cooldown: const Duration(minutes: 5),
+          logName: 'test',
+        ),
+      );
+
+  final entered = Completer<void>();
+  final release = Completer<bool>();
+
+  @override
+  Future<bool> hasActiveCooldown() {
+    entered.complete();
+    return release.future;
+  }
 }
 
 // Helper: installer that suspends inside install() until released, allowing

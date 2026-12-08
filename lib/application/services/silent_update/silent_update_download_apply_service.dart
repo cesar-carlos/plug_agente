@@ -493,6 +493,7 @@ class SilentUpdateDownloadApplyService {
     String? noticeTitle,
     String? noticeBody,
     bool triggerAppClose = true,
+    bool Function()? canApply,
   }) async {
     if (_applyInProgress) {
       return Failure(
@@ -527,6 +528,7 @@ class SilentUpdateDownloadApplyService {
             ),
           );
         }
+        if (canApply?.call() == false) return _deferredAutomaticApply();
         if (pending == null) {
           _applyInProgress = false;
           return Failure(
@@ -573,11 +575,20 @@ class SilentUpdateDownloadApplyService {
                   domain.ConfigurationFailure('A operação de atualização precisa ser reconciliada antes de aplicar.'),
                 );
               }
+              if (canApply?.call() == false) return _deferredAutomaticApply();
+              final dispatchRecord = serviceRecord.copyWith(
+                dispatchAttemptedAt: serviceRecord.dispatchAttemptedAt ?? _clock(),
+              );
               final persisted = await _persistLaunchEvidence(
                 serviceRecord,
-                serviceRecord.copyWith(dispatchAttemptedAt: serviceRecord.dispatchAttemptedAt ?? _clock()),
+                dispatchRecord,
               );
               if (persisted.isError()) return Failure(persisted.exceptionOrNull()!);
+              if (canApply?.call() == false) {
+                final restored = await _persistLaunchEvidence(dispatchRecord, serviceRecord);
+                if (restored.isError()) return restored;
+                return _deferredAutomaticApply();
+              }
               final dispatched = await installer.launchServiceOperation(
                 version: serviceRecord.version,
                 operationId: serviceRecord.operationId,
@@ -661,6 +672,7 @@ class SilentUpdateDownloadApplyService {
         }
 
         final launcherStatus = await _launcherStatusReader.read(pending.launcherStatusPath);
+        if (canApply?.call() == false) return _deferredAutomaticApply();
         if (SilentUpdateHelperLaunchState.requiresRecovery(
           launchedAt: pending.launchedAt,
           launcherStatus: launcherStatus,
@@ -746,6 +758,11 @@ class SilentUpdateDownloadApplyService {
         final pendingWithLaunch = pending.copyWith(launchedAt: now);
         final persisted = await _persistLaunchEvidence(pending, pendingWithLaunch);
         if (persisted.isError()) return Failure(persisted.exceptionOrNull()!);
+        if (canApply?.call() == false) {
+          final restored = await _persistLaunchEvidence(pendingWithLaunch, pending);
+          if (restored.isError()) return restored;
+          return _deferredAutomaticApply();
+        }
 
         final launchResult = await installer.launchPreparedHelper(
           SilentUpdateLaunchRequest(
@@ -816,6 +833,13 @@ class SilentUpdateDownloadApplyService {
       }
     });
   }
+
+  Result<void> _deferredAutomaticApply() => Failure(
+    domain.ConfigurationFailure.withContext(
+      message: 'A aplicação automática foi adiada. A atualização permanece preparada.',
+      context: const {'reason': 'automatic_apply_deferred', 'retryable': true, 'resources_closed': false},
+    ),
+  );
 
   Future<void> _observeDiagnostics(FutureOr<void> Function() action) async {
     try {

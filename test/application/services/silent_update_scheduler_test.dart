@@ -21,6 +21,40 @@ void main() {
     });
 
     for (final restart in [false, true]) {
+      test('retains only the active schedule when immediate check restarts=$restart', () {
+        fakeAsync((async) {
+          dotenv.loadFromString(envString: 'AUTO_UPDATE_CHECK_INTERVAL_SECONDS=3600');
+          final scheduler = SilentUpdateScheduler(
+            automaticFailureBreaker: PersistentCircuitBreaker(
+              persistence: InMemoryCircuitBreakerPersistence(),
+              threshold: 3,
+              cooldown: const Duration(minutes: 5),
+              logName: 'test',
+            ),
+          );
+          var replacementChecks = 0;
+          scheduler.scheduleAndStart(
+            runImmediately: true,
+            onCheck: () async {
+              scheduler.stop();
+              if (restart) {
+                scheduler.scheduleAndStart(
+                  runImmediately: false,
+                  onCheck: () async => replacementChecks++,
+                );
+              }
+            },
+          );
+          async.flushMicrotasks();
+          final timersAfterStart = async.periodicTimerCount;
+          async.elapse(const Duration(hours: 1));
+          expect(replacementChecks, restart ? 1 : 0);
+          scheduler.stop();
+          expect(async.periodicTimerCount, 0, reason: 'stop must release every owned timer');
+          expect(timersAfterStart, restart ? 1 : 0, reason: 'an obsolete schedule must not create another timer');
+        });
+      });
+
       test('cancels obsolete boot jitter when restart=$restart', () {
         fakeAsync((async) {
           var calls = 0;

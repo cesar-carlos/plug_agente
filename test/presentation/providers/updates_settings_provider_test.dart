@@ -63,8 +63,11 @@ class _FakeOrchestrator implements IAutoUpdateOrchestrator {
     _changesController.add(null);
   }
 
+  Future<Result<ManualCheckOutcome>> Function()? manualCheck;
+
   @override
-  Future<Result<ManualCheckOutcome>> checkManual() async => const Success(ManualCheckOutcome.noUpdate);
+  Future<Result<ManualCheckOutcome>> checkManual() async =>
+      manualCheck == null ? const Success(ManualCheckOutcome.noUpdate) : await manualCheck!();
 
   @override
   Future<void> checkInBackground() async {}
@@ -117,6 +120,50 @@ class _FakeOrchestrator implements IAutoUpdateOrchestrator {
 }
 
 void main() {
+  testWidgets('manual completion updates state after the initiating page unmounts', (tester) async {
+    final completion = Completer<Result<ManualCheckOutcome>>();
+    final orchestrator = _FakeOrchestrator()..manualCheck = () => completion.future;
+    final provider = UpdatesSettingsProvider(orchestrator);
+    addTearDown(provider.dispose);
+    late BuildContext pageContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) {
+            pageContext = context;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    final check = provider.checkUpdates(pageContext);
+    expect(provider.isCheckingUpdates, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    completion.complete(const Success(ManualCheckOutcome.noUpdate));
+    await check;
+    expect(provider.isCheckingUpdates, isFalse);
+    expect(provider.updateCheckInlineNotice, isNotNull);
+  });
+
+  test('publishes checking status before pending installer lookup completes', () async {
+    final orchestrator = _FakeOrchestrator();
+    final provider = UpdatesSettingsProvider(orchestrator);
+    addTearDown(provider.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final readiness = Completer<bool>();
+    orchestrator.readiness = () => readiness.future;
+    var observedChecking = false;
+    provider.addListener(() => observedChecking = provider.isCheckingAutomaticUpdates);
+    orchestrator.isSilentCheckInProgress = true;
+    orchestrator.emitChange();
+    await Future<void>.delayed(Duration.zero);
+    expect(observedChecking, isTrue);
+    readiness.complete(false);
+    await Future<void>.delayed(Duration.zero);
+  });
+
   test('late readiness and failure cannot leave an enabled stale banner', () async {
     final orchestrator = _FakeOrchestrator();
     final provider = UpdatesSettingsProvider(orchestrator);
