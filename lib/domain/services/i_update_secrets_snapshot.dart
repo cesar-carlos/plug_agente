@@ -6,12 +6,17 @@ abstract interface class IUpdateSecretsSnapshot {
 }
 
 /// The exact rollback namespace differs deliberately from portable backup.
-const updateSecretNamespaces = <String>[
+const legacyUpdateSecretNamespaces = <String>[
   'odbc_credential_secret_',
   'hub_auth_secret_',
   'client_token_secret_',
   'agent_action_secret_',
   'payload_signing_',
+];
+
+const updateSecretNamespaces = <String>[
+  ...legacyUpdateSecretNamespaces,
+  'agent_action_io_key_',
 ];
 
 bool isUpdateSecretKey(String key) => updateSecretNamespaces.any(key.startsWith);

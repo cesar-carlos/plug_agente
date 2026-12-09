@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/domain/entities/config.dart';
+import 'package:plug_agente/domain/errors/failures.dart';
 
 import '../../tool/homologation/persona_chain_storage.dart';
 
@@ -73,7 +74,16 @@ void main() {
     await storage.database.close();
     File('${session.path}/vault/flutter_secure_storage.dat').deleteSync();
     storage = ChainAgentStorage(session.path, 'postgres');
-    await expectLater(storage.open(initial, 'fixture-client'), throwsStateError);
+    await expectLater(
+      storage.open(initial, 'fixture-client'),
+      throwsA(
+        isA<DatabaseFailure>().having(
+          (error) => error.cause,
+          'missing initialized vault',
+          isA<FileSystemException>().having((error) => error.message, 'reason', contains('Active vault missing')),
+        ),
+      ),
+    );
     expect(File('${session.path}/postgres-boot.json').readAsStringSync(), boot);
     expect(await storage.database.select(storage.database.clientTokenCacheTable).get(), hasLength(1));
   }, skip: windowsDpapiRequired);

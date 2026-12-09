@@ -56,14 +56,20 @@ abstract final class BackupSecureStorageSecretsCipher {
       secretKey: secretKey,
     );
 
-    final payload = jsonDecode(utf8.decode(clearBytes));
+    final Object? payload;
+    try {
+      payload = jsonDecode(utf8.decode(clearBytes));
+    } on FormatException {
+      // Parser exceptions may include the decrypted input in their source.
+      throw const FormatException('Invalid secure storage secrets payload');
+    }
     if (payload is! Map<String, dynamic>) {
       throw const FormatException('Invalid secure storage secrets payload');
     }
 
     final payloadVersion = payload['version'];
     if (payloadVersion is! int || payloadVersion != BackupSecureStorageSecretsConstants.blobFormatVersion) {
-      throw FormatException('Unsupported secure storage secrets payload version: $payloadVersion');
+      throw const FormatException('Unsupported secure storage secrets payload version');
     }
 
     final rawEntries = payload['entries'];
@@ -74,13 +80,9 @@ abstract final class BackupSecureStorageSecretsCipher {
     final entries = <String, String>{};
     for (final entry in rawEntries.entries) {
       if (entry.key is! String || entry.value is! String) {
-        continue;
+        throw const FormatException('Invalid secure storage secrets entry');
       }
-      final value = (entry.value as String).trim();
-      if (value.isEmpty) {
-        continue;
-      }
-      entries[entry.key as String] = value;
+      entries[entry.key as String] = entry.value as String;
     }
     return entries;
   }

@@ -27,8 +27,8 @@ Future<int> runUpdateValidation(List<String> args, AssetBundle bundle) async {
     final expectedDirectory = p.join(Platform.environment['ProgramData'] ?? r'C:\ProgramData', 'PlugAgente');
     if (!p.equals(context['dataDirectory'] as String, expectedDirectory)) return 3;
     if ((await checkInstallationBundle(bundle)).isError()) return 3;
-    final secrets = WindowsUpdateSecretsSnapshot();
     if (context['restoring'] == true) {
+      final secrets = WindowsUpdateSecretsSnapshot();
       if ((await secrets.restoreEncrypted(context['secretsSnapshot'] as String)).isError()) return 3;
       return (await updater.confirmRestoration(args[1], args[2])).isSuccess() ? 0 : 3;
     }
@@ -38,7 +38,7 @@ Future<int> runUpdateValidation(List<String> args, AssetBundle bundle) async {
     await database.getAllConfigs();
     final integrity = await database.customSelect('PRAGMA quick_check').get();
     if (integrity.length != 1 || integrity.single.data.values.single != 'ok') return 3;
-    if ((await secrets.captureEncrypted()).isError()) return 3;
+    if ((await WindowsUpdateSecretsSnapshot.forValidation().captureEncrypted()).isError()) return 3;
     await settings.flushPendingPersistence();
     if (settings.lastPersistError != null) return 3;
     await database.checkpointAndCloseForUpdate();

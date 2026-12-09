@@ -518,6 +518,17 @@ class LocalAppDataBackupService implements ILocalAppDataBackupService {
         );
       }
 
+      Map<String, String>? stagedSecrets;
+      if (staging.stagedSecureStorageSecretsPath != null) {
+        final secretsResult = await _readSecureStorageSecretsFromStagedFile(
+          File(staging.stagedSecureStorageSecretsPath!),
+        );
+        if (secretsResult.isError()) {
+          return Failure(secretsResult.exceptionOrNull()!);
+        }
+        stagedSecrets = secretsResult.getOrThrow();
+      }
+
       await _copyToBackupSuffix(targetDb);
       await _copyToBackupSuffix(targetSettings);
 
@@ -540,10 +551,8 @@ class LocalAppDataBackupService implements ILocalAppDataBackupService {
         }
       }
 
-      if (staging.stagedSecureStorageSecretsPath != null) {
-        final restoreSecretsResult = await _restoreSecureStorageSecretsFromStagedFile(
-          File(staging.stagedSecureStorageSecretsPath!),
-        );
+      if (stagedSecrets != null) {
+        final restoreSecretsResult = await _restoreSecureStorageSecrets(stagedSecrets);
         if (restoreSecretsResult.isError()) {
           return restoreSecretsResult;
         }
@@ -666,7 +675,7 @@ class LocalAppDataBackupService implements ILocalAppDataBackupService {
     return "'${normalized.replaceAll("'", "''")}'";
   }
 
-  Future<Result<void>> _restoreSecureStorageSecretsFromStagedFile(File stagedSecretsFile) async {
+  Future<Result<Map<String, String>>> _readSecureStorageSecretsFromStagedFile(File stagedSecretsFile) async {
     if (!_secureStorageSecretsPort.isAvailable) {
       return Failure(
         domain.ConfigurationFailure.withContext(
@@ -682,21 +691,7 @@ class LocalAppDataBackupService implements ILocalAppDataBackupService {
     try {
       final envelopeBytes = await stagedSecretsFile.readAsBytes();
       final entries = await BackupSecureStorageSecretsCipher.decryptEntries(envelopeBytes);
-      final restoreResult = await _secureStorageSecretsPort.restoreBackupEligibleEntries(entries);
-      if (restoreResult.isError()) {
-        final failure = restoreResult.exceptionOrNull()!;
-        return Failure(
-          domain.ConfigurationFailure.withContext(
-            message: 'Could not apply secure storage secrets from backup',
-            cause: failure is domain.Failure ? failure.cause : failure,
-            context: {
-              'operation': 'applyRestore',
-              ..._backupErr(LocalBackupErrorCodes.restoreSecretsApply),
-            },
-          ),
-        );
-      }
-      return const Success(unit);
+      return Success(entries);
     } on FormatException catch (error, stackTrace) {
       developer.log(
         'operation=applyRestore outcome=failure backupError=${LocalBackupErrorCodes.restoreSecretsDecrypt}',
@@ -728,6 +723,43 @@ class LocalAppDataBackupService implements ILocalAppDataBackupService {
           context: {
             'operation': 'applyRestore',
             ..._backupErr(LocalBackupErrorCodes.restoreSecretsDecrypt),
+          },
+        ),
+      );
+    }
+  }
+
+  Future<Result<void>> _restoreSecureStorageSecrets(Map<String, String> entries) async {
+    try {
+      final restoreResult = await _secureStorageSecretsPort.restoreBackupEligibleEntries(entries);
+      if (restoreResult.isSuccess()) {
+        return const Success(unit);
+      }
+      final failure = restoreResult.exceptionOrNull()!;
+      return Failure(
+        domain.ConfigurationFailure.withContext(
+          message: 'Could not apply secure storage secrets from backup',
+          cause: failure is domain.Failure ? failure.cause : failure,
+          context: {
+            'operation': 'applyRestore',
+            ..._backupErr(LocalBackupErrorCodes.restoreSecretsApply),
+          },
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      developer.log(
+        'operation=applyRestore outcome=failure backupError=${LocalBackupErrorCodes.restoreSecretsApply}',
+        name: 'local_app_data_backup',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return Failure(
+        domain.ConfigurationFailure.withContext(
+          message: 'Failed to restore secure storage secrets from backup',
+          cause: error,
+          context: {
+            'operation': 'applyRestore',
+            ..._backupErr(LocalBackupErrorCodes.restoreSecretsApply),
           },
         ),
       );

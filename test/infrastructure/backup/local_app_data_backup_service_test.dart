@@ -584,6 +584,64 @@ void main() {
       expect(row.connectionString, isNot(contains('PWD=')));
     });
 
+    for (final problem in ['malformed', 'missing', 'unavailable']) {
+      test('applyRestore preserves live files and secrets when staged secrets are $problem', () async {
+        const originalSecrets = {'hub_auth_secret_fixture': 'original-secret'};
+        fakeSecretsPort = _FakeBackupSecureStorageSecretsPort(
+          isAvailable: problem != 'unavailable',
+          entries: originalSecrets,
+        );
+        service = LocalAppDataBackupService(
+          database: mockDb,
+          storageContext: GlobalStorageContext(appDirectoryPath: tempRoot.path),
+          settingsStore: settingsStore,
+          authClient: mockAuth,
+          connectedAgentsGateway: mockGateway,
+          secureStorageSecretsPort: fakeSecretsPort,
+        );
+        final originalFiles = <String, String>{
+          'agent_config.db': 'original-db',
+          'settings.json': '{"original":true}',
+          'agent_config.db-wal': 'original-wal',
+          'agent_config.db-shm': 'original-shm',
+          'settings.json.tmp': 'original-tmp',
+          'agent_config.db.bak': 'previous-db-backup',
+          'settings.json.bak': 'previous-settings-backup',
+        };
+        for (final entry in originalFiles.entries) {
+          await File(p.join(tempRoot.path, entry.key)).writeAsString(entry.value);
+        }
+        final stageDir = await Directory(p.join(tempRoot.path, 'staged')).create();
+        final stagedDb = await File(p.join(stageDir.path, 'agent_config.db')).writeAsString('replacement-db');
+        final stagedSettings = await File(p.join(stageDir.path, 'settings.json')).writeAsString('{"replacement":true}');
+        final stagedSecrets = File(p.join(stageDir.path, BackupSecureStorageSecretsConstants.zipEntryFileName));
+        if (problem == 'unavailable') {
+          await stagedSecrets.writeAsBytes(await BackupSecureStorageSecretsCipher.encryptEntries(originalSecrets));
+        } else if (problem != 'missing') {
+          await stagedSecrets.writeAsString('{}');
+        }
+
+        final result = await service.applyRestore(
+          RestoreStagingSnapshot(
+            tempDirectoryPath: stageDir.path,
+            stagedDatabasePath: stagedDb.path,
+            stagedSettingsPath: stagedSettings.path,
+            stagedSecureStorageSecretsPath: stagedSecrets.path,
+            backupUserVersion: 8,
+            duplicateRisk: DuplicateRiskLevel.none,
+            manifestSecureStorageSecretsIncluded: true,
+            manifestSecureStorageSecretsEntryCount: 1,
+          ),
+        );
+
+        expect(result.isError(), isTrue);
+        for (final entry in originalFiles.entries) {
+          expect(await File(p.join(tempRoot.path, entry.key)).readAsString(), entry.value, reason: entry.key);
+        }
+        expect(fakeSecretsPort.restoredEntries, isEmpty);
+      });
+    }
+
     test('applyRestore restores encrypted secure storage secrets when blob is staged', () async {
       final secretsEntries = <String, String>{
         'odbc_credential_secret_cfg-restored_password': 'restored-secret',

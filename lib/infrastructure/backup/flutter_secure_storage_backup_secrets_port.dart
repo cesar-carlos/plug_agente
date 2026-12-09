@@ -23,11 +23,7 @@ class FlutterSecureStorageBackupSecretsPort implements IBackupSecureStorageSecre
         if (!_isEligibleKey(entry.key)) {
           continue;
         }
-        final value = entry.value.trim();
-        if (value.isEmpty) {
-          continue;
-        }
-        filtered[entry.key] = value;
+        filtered[entry.key] = entry.value;
       }
       return Success(filtered);
     } on Exception catch (error) {
@@ -48,11 +44,7 @@ class FlutterSecureStorageBackupSecretsPort implements IBackupSecureStorageSecre
         if (!_isEligibleKey(entry.key)) {
           continue;
         }
-        final value = entry.value.trim();
-        if (value.isEmpty) {
-          continue;
-        }
-        await _secureStorage.write(key: entry.key, value: value);
+        await _secureStorage.write(key: entry.key, value: entry.value);
       }
       return const Success(unit);
     } on Exception catch (error) {

@@ -1,27 +1,26 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, visibleForTesting;
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
+import 'package:flutter_secure_storage_windows/src/windows_vault_codec.dart';
+import 'package:flutter_secure_storage_windows/src/windows_vault_files.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
-import 'package:win32/win32.dart';
 
 /// An extension on `Map<String, String>` to add support for specific
 /// configuration options related to backward compatibility.
 @visibleForTesting
 extension OptionsExtension on Map<String, String> {
   /// Checks whether the `useBackwardCompatibility` flag is enabled in the map.
+  /// Read-only validation always disables legacy writes and cleanup.
   ///
   /// Returns:
   /// - `true` if the value associated with the `useBackwardCompatibility` key
   ///   is not `'false'`.
   /// - `false` otherwise.
-  bool get useBackwardCompatibility => this['useBackwardCompatibility'] != 'false';
+  bool get useBackwardCompatibility => this['readOnly'] != 'true' && this['useBackwardCompatibility'] != 'false';
 }
 
 /// Serialises async critical sections without external dependencies.
@@ -282,199 +281,96 @@ abstract class MapStorage {
 @visibleForTesting
 const String encryptedJsonFileName = 'flutter_secure_storage.dat';
 
-/// A `MapStorage` implementation that uses DPAPI (Data Protection API) for
-/// encryption and stores data in a JSON file on disk.
-///
-/// This implementation is specific to Windows platforms.
+/// Uses a machine-bound vault with a mandatory private file DACL. Existing
+/// user-bound data is migrated only after successful decryption and validation.
 @visibleForTesting
 class DpapiJsonFileMapStorage extends MapStorage {
-  /// Creates an instance of `DpapiJsonFileMapStorage`.
   DpapiJsonFileMapStorage();
 
-  /// Retrieves the canonical path to the encrypted JSON file used for storage.
-  ///
-  /// This method constructs the file path based on the application's support
-  /// directory.
-  ///
-  /// Returns:
-  /// - A [FutureOr] resolving to the canonical file path as a string.
-  FutureOr<String> _getJsonFilePath() async {
-    final appDataDirectory = await getApplicationSupportDirectory();
-
-    return path.canonicalize(
-      path.join(
-        appDataDirectory.path,
+  Future<String> _getJsonFilePath() async => path.join(
+        (await getApplicationSupportDirectory()).path,
         encryptedJsonFileName,
-      ),
-    );
-  }
-
-  @override
-  FutureOr<Map<String, String>> load(Map<String, String> options) async {
-    final file = File(await _getJsonFilePath());
-    if (!file.existsSync()) {
-      return {};
-    }
-
-    final encryptedText = await file.readAsBytes();
-
-    late final String plainText;
-    try {
-      plainText = using((alloc) {
-        final pEncryptedText = alloc<Uint8>(encryptedText.length);
-        pEncryptedText.asTypedList(encryptedText.length).setAll(0, encryptedText);
-
-        // Specify size of the struct explicitly.
-        final encryptedTextBlob = alloc.allocate<CRYPT_INTEGER_BLOB>(sizeOf<CRYPT_INTEGER_BLOB>());
-        encryptedTextBlob.ref.cbData = encryptedText.length;
-        encryptedTextBlob.ref.pbData = pEncryptedText;
-
-        // Specify size of the struct explicitly.
-        final plainTextBlob = alloc.allocate<CRYPT_INTEGER_BLOB>(sizeOf<CRYPT_INTEGER_BLOB>());
-        final Win32Result(value: isUnprotected, error: unprotectError) = CryptUnprotectData(
-          encryptedTextBlob,
-          null,
-          null,
-          null,
-          0,
-          plainTextBlob,
-        );
-        if (!isUnprotected) {
-          throw WindowsException(
-            unprotectError.toHRESULT(),
-            message: 'Failure on CryptUnprotectData()',
-          );
-        }
-
-        if (plainTextBlob.ref.pbData.address == NULL) {
-          throw WindowsException(
-            ERROR_OUTOFMEMORY.toHRESULT(),
-            message: 'Failure on CryptUnprotectData()',
-          );
-        }
-
-        try {
-          return utf8.decoder.convert(
-            plainTextBlob.ref.pbData.asTypedList(plainTextBlob.ref.cbData),
-          );
-        } finally {
-          if (plainTextBlob.ref.pbData.address != NULL) {
-            final Win32Result(value: localFreeResult, error: localFreeError) =
-                LocalFree(HLOCAL(plainTextBlob.ref.pbData.cast()));
-            if (!localFreeResult.isNull) {
-              debugPrint(
-                'load: Failed to LocalFree with: '
-                '${localFreeError.toHRESULT().toHexString()}',
-              );
-            }
-          }
-        }
-      });
-    } on FormatException {
-      throw const FormatException('Secure storage plaintext is invalid.');
-    } on WindowsException {
-      rethrow;
-    }
-
-    final dynamic decoded;
-    try {
-      decoded = jsonDecode(plainText);
-    } on FormatException {
-      throw const FormatException('Secure storage JSON is invalid.');
-    }
-
-    if (decoded is! Map) {
-      throw const FormatException('JSON is not an object.');
-    }
-
-    if (decoded.entries.any((e) => e.key is! String || e.value is! String)) {
-      throw const FormatException('Secure storage entries are invalid.');
-    }
-    return Map<String, String>.from(decoded);
-  }
-
-  @override
-  FutureOr<void> save(
-    Map<String, String> data,
-    Map<String, String> options,
-  ) async {
-    final file = File(await _getJsonFilePath());
-    final json = jsonEncode(data);
-    final plainText = utf8.encode(json);
-
-    await using<FutureOr<void>>((alloc) async {
-      final pPlainText = alloc<Uint8>(plainText.length);
-      pPlainText.asTypedList(plainText.length).setAll(0, plainText);
-
-      // Specify size of the struct explicitly.
-      final plainTextBlob = alloc.allocate<CRYPT_INTEGER_BLOB>(sizeOf<CRYPT_INTEGER_BLOB>());
-      plainTextBlob.ref.cbData = plainText.length;
-      plainTextBlob.ref.pbData = pPlainText;
-
-      // Specify size of the struct explicitly.
-      final encryptedTextBlob = alloc.allocate<CRYPT_INTEGER_BLOB>(sizeOf<CRYPT_INTEGER_BLOB>());
-      final Win32Result(value: isProtected, error: protectError) = CryptProtectData(
-        plainTextBlob,
-        null,
-        null,
-        null,
-        0,
-        encryptedTextBlob,
       );
-      if (!isProtected) {
-        throw WindowsException(
-          protectError.toHRESULT(),
-          message: 'Failure on CryptProtectData()',
-        );
-      }
 
-      if (encryptedTextBlob.ref.pbData.address == NULL) {
-        throw WindowsException(
-          ERROR_OUTOFMEMORY.toHRESULT(),
-          message: 'Failure on CryptProtectData()',
-        );
+  @override
+  Future<Map<String, String>> load(Map<String, String> options) async {
+    final filePath = await _getJsonFilePath();
+    return WindowsVaultFiles.withStableParents(filePath, () {
+      final bytes = WindowsVaultFiles.readActive(filePath);
+      if (bytes == null) {
+        return <String, String>{};
       }
-
-      try {
-        final encryptedText = encryptedTextBlob.ref.pbData.asTypedList(encryptedTextBlob.ref.cbData);
-
-        final nonce = List.generate(16, (_) => Random.secure().nextInt(256))
-            .map((v) => v.toRadixString(16).padLeft(2, '0'))
-            .join();
-        final temporary = File('${file.path}.next.$pid.$nonce');
-        try {
-          await temporary.writeAsBytes(encryptedText, flush: true);
-          final replaced = MoveFileEx(
-            temporary.path.toPcwstr(allocator: alloc),
-            file.path.toPcwstr(allocator: alloc),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-          );
-          if (!replaced.value) {
-            throw WindowsException(replaced.error.toHRESULT(), message: 'Secure storage atomic replacement failed.');
-          }
-        } finally {
-          if (temporary.existsSync()) await temporary.delete();
-        }
-      } finally {
-        if (encryptedTextBlob.ref.pbData.address != NULL) {
-          final Win32Result(value: localFreeResult, error: localFreeError) =
-              LocalFree(HLOCAL(encryptedTextBlob.ref.pbData.cast()));
-          if (!localFreeResult.isNull) {
-            debugPrint(
-              'save: Failed to LocalFree with: '
-              '${localFreeError.toHRESULT().toHexString()}',
-            );
-          }
-        }
+      final entries = WindowsVaultCodec.decode(bytes);
+      // Update probation must leave the previous binary's vault readable if
+      // validation fails and the installer rolls back the application bundle.
+      if (options['readOnly'] == 'true') return entries;
+      if (!WindowsVaultCodec.isMachineVault(bytes)) {
+        _retainOriginal(filePath, bytes);
+        _writeVerified(filePath, entries);
+      } else {
+        WindowsVaultFiles.markMachineCommitted(filePath);
       }
+      return entries;
+    });
+  }
+
+  void _retainOriginal(String filePath, List<int> original) {
+    final backupPath = '$filePath.user-v1.bak';
+    final previous = WindowsVaultFiles.read(backupPath, requirePrivate: true);
+    if (previous == null) {
+      WindowsVaultFiles.createAtomic(backupPath, original);
+    } else if (!listEquals(previous, original)) {
+      throw const FileSystemException('Legacy vault differs from retained migration evidence.');
+    }
+    if (!listEquals(WindowsVaultFiles.read(backupPath, requirePrivate: true), original)) {
+      throw const FileSystemException('Legacy vault backup verification failed.');
+    }
+  }
+
+  void _writeVerified(String filePath, Map<String, String> entries) {
+    final encoded = WindowsVaultCodec.encode(entries);
+    final nonce =
+        List.generate(16, (_) => Random.secure().nextInt(256)).map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    final temporary = File('$filePath.next.$pid.$nonce');
+    var created = false;
+    try {
+      WindowsVaultFiles.create(temporary.path, encoded);
+      created = true;
+      final verified = WindowsVaultFiles.read(temporary.path, requirePrivate: true);
+      if (verified == null || !mapEquals(WindowsVaultCodec.decode(verified), entries)) {
+        throw const FileSystemException('Secure storage readback verification failed.');
+      }
+      // Publish evidence before the active file. A crash in between requires
+      // explicit recovery; it must not authorize creating a different key.
+      WindowsVaultFiles.ensureInitialized(filePath);
+      WindowsVaultFiles.replace(temporary.path, filePath);
+      WindowsVaultFiles.markMachineCommitted(filePath);
+    } finally {
+      if (created && temporary.existsSync()) temporary.deleteSync();
+    }
+  }
+
+  @override
+  Future<void> save(Map<String, String> data, Map<String, String> options) async {
+    if (options['readOnly'] == 'true') {
+      throw StateError('Secure storage is read-only during update validation.');
+    }
+    final filePath = await _getJsonFilePath();
+    WindowsVaultFiles.withStableParents(filePath, () {
+      final existing = WindowsVaultFiles.readActive(filePath);
+      if (existing != null) {
+        // Refuse corrupt/unreadable originals even for a direct save call.
+        WindowsVaultCodec.decode(existing);
+        if (!WindowsVaultCodec.isMachineVault(existing)) _retainOriginal(filePath, existing);
+      }
+      _writeVerified(filePath, data);
     });
   }
 
   @override
-  FutureOr<void> clear(Map<String, String> options) async {
-    final file = File(await _getJsonFilePath());
-    if (file.existsSync()) {
-      await file.delete();
-    }
+  Future<void> clear(Map<String, String> options) async {
+    // Keep a versioned empty vault: cleared secrets must not reappear from the
+    // pre-migration backup on a later read.
+    await save(<String, String>{}, options);
   }
 }

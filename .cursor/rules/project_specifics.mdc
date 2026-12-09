@@ -443,6 +443,17 @@ upgrade. Multiple keys are still separate operations, not a transaction.
 Validate only private DPAPI fixtures with the MCP vault-concurrency runner;
 operational vaults, configured credentials and production release remain excluded.
 
+The Windows vault now uses versioned machine DPAPI with a protected file DACL
+for the owning SID and SYSTEM. Keep native creation-time ACLs and fail-closed
+owner/link/reparse validation; never publish machine ciphertext with inherited
+permissions. Migrate only readable user-DPAPI maps, retain original ciphertext,
+verify the complete replacement before atomic publication and never silently
+restore stale backups. Old binaries cannot read this format.
+Update probation must read without migrating or publishing vault markers; migrate
+only on normal startup after confirmation so failed probation can roll back.
+Coordinated upgrade, rollback and real password-reset acceptance remain required before release.
+Scope and recovery limits: third_party/flutter_secure_storage_windows/README.md.
+
 ## Isolated Windows installer acceptance
 
 The namespaced lifecycle runner must work without an operational installation.
