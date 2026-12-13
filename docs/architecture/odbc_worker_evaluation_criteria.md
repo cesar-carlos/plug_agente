@@ -1,23 +1,16 @@
 # ODBC Worker Evaluation Criteria
 
-Este documento separa dois assuntos que nao devem ser misturados:
-
-- **Worker pool interno do `odbc_fast`**: suporte oficial do pacote
-  **5.0.1** (async workers desde 3.8.x). Agora e o default do app,
-  configurado por `ODBC_ASYNC_WORKER_COUNT` e
-  `ODBC_ASYNC_MAX_PENDING_REQUESTS`.
-- **Arquitetura customizada multi-`ServiceLocator`/multi-pool**: continuamos
-  fora de escopo. Ela cria roteamento, cancelamento, lifecycle e metricas por
-  pool que o app ainda nao precisa manter.
+Measure the internal `odbc_fast` worker pool before changing application
+concurrency. A custom multi-`ServiceLocator` design would add separate routing,
+cancellation, lifecycle and metrics for each pool.
 
 ## Runtime Atual
 
-- `odbc.ServiceLocator.initialize(useAsync: true, asyncWorkerCount: ..., asyncMaxPendingRequests: ..., asyncBackpressureMode: failFast)`
-- `asyncWorkerCount` default: `min(poolSize persistido, CPU cores)`, minimo 1
-- `asyncMaxPendingRequests` default: `poolSize * 4`
-- Pool adaptativo fica habilitado por default para drivers elegiveis
-- `OdbcConnectionPool` lease-based continua sendo fallback seguro
-- SQL Anywhere permanece fora do native pool
+[Bootstrap](../../lib/bootstrap/bootstrap_service_locator.dart) enables async
+workers with `waitForSlot`. The [runtime guide](../runtime/odbc_pool_and_transactions.md#runtime-mode)
+defines worker and pending-request limits. Check the effective settings in
+the diagnostic snapshot before changing `ODBC_ASYNC_WORKER_COUNT` or
+`ODBC_ASYNC_MAX_PENDING_REQUESTS`.
 
 ## Quando Ajustar o Worker Pool Interno
 
@@ -26,7 +19,7 @@ Ajuste apenas depois de medir:
 | Sinal | Acao sugerida |
 | --- | --- |
 | `pending_requests` cresce e CPU/driver ainda tem folga | Aumentar `ODBC_ASYNC_WORKER_COUNT`, respeitando o teto `min(poolSize, CPU cores)`. |
-| Rejeicoes `failFast` aparecem em bursts esperados | Aumentar `ODBC_ASYNC_MAX_PENDING_REQUESTS` ou reduzir concorrencia upstream. |
+| Native slot waits increase during bursts | Compare the pending limit with SQL dispatch concurrency. Check for a low override before increasing capacity. |
 | Timeouts crescem junto com `active_requests` alto | Verificar query, driver e banco antes de aumentar workers. |
 | Queue wait do app cresce mas workers ficam ociosos | Ajustar `SqlExecutionQueue` e pool lease-based, nao o worker pool interno. |
 
@@ -80,7 +73,7 @@ latencia p95/p99 e rejeicoes antes de aumentar limites.
 
 | Driver family | Recomendacao |
 | --- | --- |
-| SQL Anywhere | Lease-based pool como default. Nao usar native pool global. Sem reuse de sessao de streaming (`odbc_fast` 5.0.1). Validar qualquer aumento de concorrencia com burst e soak test. |
+| SQL Anywhere | Lease-based pool como default. Nao usar native pool global. Sem reuse de sessao de streaming. Validar qualquer aumento de concorrencia com burst e soak test. |
 | SQL Server | Bom candidato para benchmarks de throughput, mantendo rollback por env/config. Sem reuse de sessao de streaming. |
 | PostgreSQL | Validar streaming, paginacao, lock timeout e cancelamento antes de aumentar agressivamente. Pode reutilizar sessoes de streaming idle (TTL curto). |
 
@@ -126,7 +119,7 @@ python tool/odbc/run_odbc_operational_validation.py
 python tool/odbc/run_odbc_operational_validation.py --all
 ```
 
-O modo `-All` grava snapshots `health_burst_*_before/after.json` e logs
+O modo `--all` grava snapshots `health_burst_*_before/after.json` e logs
 `driver_matrix_*`. Use esses artefatos antes de aumentar workers/pool e antes
 de aceitar o pool nativo em SQL Server/PostgreSQL.
 

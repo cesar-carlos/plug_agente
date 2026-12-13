@@ -1,12 +1,22 @@
 # plug_agente
 
-Windows agent for Socket.IO requests, ODBC SQL execution and approved local actions.
+Plug Agente connects a Windows machine to `plug_server` over outbound
+Socket.IO. It runs SQL through ODBC and executes approved local actions.
+The supported databases are SQL Server, PostgreSQL and SQL Anywhere.
 
-[Documentation](docs/readme.md) | [Project overview](docs/project_overview.md) | [Installation](docs/install/readme.md)
+## Getting started
 
-Production installer/appcast publication remains blocked by the
-[persona-v2 release manifest](contracts/persona-v2-release.json).
-See the [implementation plans](docs/implemente/readme.md) for current acceptance.
+| Goal | Where to start |
+| --- | --- |
+| Install or upgrade | [Windows requirements](docs/install/requirements.md) and [installation guide](docs/install/installation_guide.md) |
+| Connect a database | [ODBC settings and driver examples](docs/database/readme.md) |
+| Integrate a hub | [Socket.IO and JSON-RPC contracts](docs/communication/readme.md) |
+| Develop and test | [Project overview](docs/project_overview.md) and [local checks](docs/testing/readme.md#local-checks) |
+| Review a release | [Changelog](CHANGELOG.md) and [publication criteria](docs/install/release_guide.md#release-eligibility) |
+
+The [documentation index](docs/readme.md) also covers troubleshooting,
+security, backup and acceptance evidence. Contributors can start with
+[AGENTS.md](AGENTS.md).
 
 ## License
 
@@ -18,18 +28,17 @@ from the Google Fonts repository at commit
 
 ## Code signing policy
 
-Releases support an Ed25519 signed feed and manifest without a commercial
-Authenticode certificate (`signing_provider=manifest`). Windows executables in
-this mode have no verified Authenticode publisher. PFX and SignPath remain
-optional signing providers. The SignPath Foundation application was declined on
-2026-10-06 because the project did not yet meet its public visibility criteria.
+The [Windows release workflow](.github/workflows/release.yml) uses
+`signing_provider=manifest`. Ed25519 signatures protect the feed and manifest.
+The Windows executables have no verified Authenticode publisher. The official
+build rejects PFX and SignPath settings. See the [installer notes](installer/readme.md)
+for the historical signing options.
 
 The repository maintainer is [cesar-carlos](https://github.com/cesar-carlos).
-Private signing keys stay in release secrets; clients receive public keys only.
-Automatic application through the Windows service remains disabled pending
-completion and validation of the transition, maintenance and recovery contract.
-See [installer status](installer/readme.md) and the
-[implementation plan](docs/implemente/plano_auto_update_evolution.md).
+Private signing keys stay in release secrets. Clients receive public keys only.
+[Version-specific exceptions](docs/install/release_guide.md#stable-release-exceptions)
+leave persona-v2 acceptance pending. [Automatic installation by the Windows
+service](docs/implemente/plano_auto_update_evolution.md) remains disabled.
 
 ## Privacy policy
 

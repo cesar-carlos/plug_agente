@@ -36,7 +36,7 @@ calculos do runtime da app:
 | -------- | ----------- | --------- |
 | `ODBC_POOL_SIZE` | Nao | Tamanho do pool nos harnesses E2E (default `ConnectionConstants.defaultPoolSize`, limite 1-20) |
 | `ODBC_ASYNC_WORKER_COUNT` | Nao | Override positivo para workers assincronos; limitado a `min(poolSize, CPU cores)` |
-| `ODBC_ASYNC_MAX_PENDING_REQUESTS` | Nao | Override positivo para requests pendentes no worker pool interno; default `poolSize * 4` |
+| `ODBC_ASYNC_MAX_PENDING_REQUESTS` | Nao | Override positivo para requests pendentes no worker pool interno; default `max(poolSize * 4, sqlQueueMaxWorkers)` |
 | `ODBC_RESULT_ENCODING` | Nao | Opt-in para `rowMajor`, `columnar` ou `columnarCompressed` em queries parametrizadas; default `rowMajor` |
 
 The agent explicitly uses `asyncBackpressureMode=waitForSlot`. A request's
@@ -49,7 +49,7 @@ persistido `feature_enable_odbc_experimental_driver_adaptive_pooling=false`
 funciona como opt-out operacional.
 
 Streaming session reuse: PostgreSQL pode reutilizar conexoes idle; SQL
-Server e SQL Anywhere **nao** (`odbc_fast` 5.0.1). Cancel no ultimo chunk
+Server e SQL Anywhere **nao**. Cancel no ultimo chunk
 nao reutiliza sessao dirty. `blockFetchBatchSize` default **256** em lease
 e streaming connect sem profile.
 

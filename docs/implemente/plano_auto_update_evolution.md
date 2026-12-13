@@ -1,5 +1,20 @@
 # Plano de Evolucao do Auto-Update
 
+## Current acceptance
+
+The [native service contract](../../windows/updater/contract.h) keeps
+`kApplicationContractImplemented=false`. Enrollment and successful update
+checks do not enable automatic application. The [release exceptions](../install/release_guide.md#stable-release-exceptions)
+apply to distribution only.
+
+- [Remaining installed scenarios](#trabalho-restante--homologação-e-liberação) and [completion criteria](#homologacao-e-criterios-de-conclusao)
+- [Windows lifecycle and IPC evidence](#qualified-windows-lifecycle-and-ipc-delivery-2026-10-15)
+- [Vault migration and rollback constraints](../../third_party/flutter_secure_storage_windows/README.md)
+- [Installer and updater regression checks](../testing/readme.md#installer-and-updater-checks)
+
+The dated reviews below record the candidates tested at the time. Use
+[the changelog](../../CHANGELOG.md) for subsequent application changes.
+
 ## Installation channel review — 2026-10-25
 
 Channel enable now waits for actual named-pipe creation and returns false on

@@ -6,18 +6,15 @@ dedicados; este arquivo concentra pre-requisitos, preflight e como rodar.
 
 ## Pre-requisitos
 
-1. Copie `.env.example` para `.env`:
+For opt-in suites, start from [.env.example](../../.env.example) only when
+`.env` is absent. Keep existing local settings and credentials private.
 
-   ```bash
-   # Windows
-   copy .env.example .env
+```powershell
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
+```
 
-   # Linux / macOS
-   cp .env.example .env
-   ```
-
-2. Edite `.env` com as variaveis das familias que voce vai rodar. Cada
-   subdoc abaixo lista as variaveis especificas.
+Configure only the test families you intend to run. For local checks without
+a live service, go straight to [native preparation](#executar).
 
 ## Subdocs por familia
 
@@ -97,28 +94,41 @@ flutter test test/integration/windows_startup_registry_live_e2e_test.dart
 
 ## Executar
 
-Use o pacote publicado no pub.dev e a biblioteca nativa da mesma versao
-fixada no `pubspec.lock`. A preparacao baixa a release oficial e verifica
-o SHA-256, sem compilar Rust ou alterar o cache global do Pub:
+From the repository root, resolve dependencies and prepare the native library
+for the exact package in [pubspec.lock](../../pubspec.lock). The [preparation
+script](../../tool/odbc/prepare_package_native.py) verifies the release checksum
+and stores the library under `build/odbc-native/packages/`. Repeat these steps
+after changing the lockfile or opening a new shell.
 
-```bash
-flutter pub get
-python tool/odbc/prepare_package_native.py
-```
-
-O artefato e seu manifesto ficam em `build/odbc-native/packages/<versao>/<plataforma>/`.
-Defina `ODBC_FAST_NATIVE_LIBRARY` com o caminho absoluto do artefato exibido
-pelo comando para que Flutter/Dart usem a copia verificada. No PowerShell,
-por exemplo, para o lock atual:
+### Windows PowerShell
 
 ```powershell
-$env:ODBC_FAST_NATIVE_LIBRARY = (Resolve-Path 'build/odbc-native/packages/5.0.1/windows_x64/odbc_engine.dll').Path
+flutter pub get
+if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed' }
+$native = python tool/odbc/prepare_package_native.py
+if ($LASTEXITCODE -ne 0 -or $native -notmatch '^Published odbc_fast native asset: (.+)$') {
+    throw 'Native ODBC preparation failed'
+}
+$env:ODBC_FAST_NATIVE_LIBRARY = (Resolve-Path -LiteralPath $Matches[1] -ErrorAction Stop).Path
 ```
 
-No Linux, use `export ODBC_FAST_NATIVE_LIBRARY="$PWD/build/odbc-native/packages/5.0.1/linux_x64/libodbc_engine.so"`
-e instale `unixodbc-dev`. Reexecute a preparacao e atualize o caminho ao trocar
-a versao. O gate de release e o build do instalador fazem isso automaticamente;
-o CI usa `--github-env` para exportar o caminho aos passos seguintes.
+### Linux
+
+Install `unixodbc-dev` first. In Bash, use the absolute path printed by the
+same script.
+
+```bash
+flutter pub get &&
+  native=$(python3 tool/odbc/prepare_package_native.py) &&
+  library=$(printf '%s\n' "$native" | sed -n 's/^Published odbc_fast native asset: //p') &&
+  test -f "$library" &&
+  export ODBC_FAST_NATIVE_LIBRARY="$library"
+```
+
+The installer build prepares the library automatically. CI uses `--github-env`
+to pass its path to later steps.
+
+### Flutter suites
 
 ```bash
 # Suite rapida: exclui testes marcados como live/slow/perf
@@ -172,7 +182,7 @@ SQL Anywhere. Its four-engine filename is historical; Firebird is unsupported. U
 optional legacy E2E tests, a missing environment is a failure, not a skip.
 It never reads .env or registered user sources. Run through the MCP
 scripts/run-four-engine-homologation.ps1 after creating dedicated databases;
-see docs/communication/sql_operations.md for scope and restrictions.
+see [SQL operations](../communication/sql_operations.md) for scope and restrictions.
 
 SQL Anywhere fixtures must first be provisioned explicitly by the fixture DBA
 with tool/sql_anywhere_source_identity.sql. The matrix never creates/repairs

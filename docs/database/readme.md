@@ -1,43 +1,51 @@
-# Database
+# ODBC connections
 
-Guias de connection string ODBC por driver suportado pelo agente. Todos os
-drivers passam pela mesma camada (`odbc_fast` -> `OdbcDatabaseGateway` ->
-`OdbcConnectionPool`); o que muda e o formato do DSN.
+[Documentation](../readme.md) · [Windows requirements](../install/requirements.md#odbc) · [Runtime policy](../runtime/odbc_pool_and_transactions.md)
 
-| Driver | Doc | Pool nativo |
+## Configure the desktop agent
+
+1. Confirm the **64-bit** ODBC driver is installed on the agent machine.
+2. In the agent configuration, select the driver and enter the host, port,
+   database and credentials. Use the exact installed driver name.
+3. Test the connection before saving. If it fails, check the driver-specific
+   address syntax and troubleshooting steps below.
+
+| Driver guide | Address format | Native adaptive pool | Idle streaming session reuse |
+| --- | --- | --- | --- |
+| [SQL Server](sql_server_connection.md) | `SERVER=host,1433` | Eligible | No |
+| [PostgreSQL](postgresql_connection.md) | `SERVER=host;PORT=5432` | Eligible | Short-lived, clean sessions only |
+| [SQL Anywhere](sql_anywhere_connection.md) | `HOST=host:2638` | Lease/direct only | No |
+
+[ConfigService](../../lib/application/services/config_service.dart) prefers
+a saved connection string when present. Otherwise it builds one from the
+driver fields. It strips passwords from generated strings before persistence.
+Keep credentials out of shared examples, screenshots and logs.
+
+<a id="variaveis-de-ambiente-equivalentes"></a>
+
+## Configure integration tests
+
+The variables below feed [E2EEnv](../../test/helpers/e2e_env.dart). They do
+not configure the desktop connection. Use an isolated test database and
+check both columns before enabling tests that write data.
+
+| Engine | Preferred test variable | Fallback |
 | --- | --- | --- |
-| SQL Anywhere / Sybase | [sql_anywhere_connection.md](sql_anywhere_connection.md) | nao (lease-based obrigatorio) |
-| SQL Server | [sql_server_connection.md](sql_server_connection.md) | sim (adaptativo por default) |
-| PostgreSQL | [postgresql_connection.md](postgresql_connection.md) | sim (adaptativo por default) |
+| SQL Anywhere | `ODBC_TEST_DSN` | `ODBC_DSN` |
+| SQL Server | `ODBC_TEST_DSN_SQL_SERVER` | `ODBC_DSN_SQL_SERVER` |
+| PostgreSQL | `ODBC_TEST_DSN_POSTGRESQL` | `ODBC_DSN_POSTGRESQL` |
 
-## Variaveis de ambiente equivalentes
+Generic tests select the first configured engine in table order, including
+each engine's fallback. The RPC coverage test checks `ODBC_E2E_RPC_DSN` first.
+See [test setup](../testing/e2e_setup.md) and [ODBC scenarios](../testing/e2e_odbc.md).
 
-O mesmo DSN pode ser configurado para producao e/ou para testes E2E:
+<a id="tuning-compartilhado"></a>
+<a id="pool-adaptativo"></a>
 
-| Driver | Producao (`OdbcConnectionSettings`) | Testes E2E |
-| --- | --- | --- |
-| SQL Anywhere | `ODBC_DSN` | `ODBC_TEST_DSN` |
-| SQL Server | `ODBC_DSN_SQL_SERVER` | `ODBC_TEST_DSN_SQL_SERVER` |
-| PostgreSQL | `ODBC_DSN_POSTGRESQL` | `ODBC_TEST_DSN_POSTGRESQL` |
+## Tune an existing connection
 
-Detalhes E2E e prioridade entre DSNs: `docs/testing/e2e_odbc.md`
-(indice geral: `docs/testing/e2e_setup.md`).
-
-## Tuning compartilhado
-
-Defaults e regras de `ODBC_POOL_SIZE`, `ODBC_ASYNC_*` e
-`ODBC_RESULT_ENCODING`: `docs/runtime/odbc_pool_and_transactions.md`.
-Tuning operacional: `docs/architecture/QUICKSTART.md`.
-
-## Pool adaptativo
-
-O pool adaptativo do `odbc_fast` fica habilitado por default para drivers
-elegiveis (SQL Server, PostgreSQL). SQL Anywhere permanece no caminho
-lease/direct.
-
-Reuse de sessao de streaming: **PostgreSQL pode reutilizar** conexoes
-idle (TTL curto). **SQL Server e SQL Anywhere nao** — `odbc_fast` 5.0.1
-nao documenta reuse apos um stream como seguro.
-
-Para desligar o pool adaptativo como opt-out operacional, persista
-`feature_enable_odbc_experimental_driver_adaptive_pooling=false`.
+Adaptive pooling is enabled by default for eligible drivers. The persisted
+`feature_enable_odbc_experimental_driver_adaptive_pooling=false` setting opts
+out. See [pool behavior](../runtime/odbc_pool_and_transactions.md#native-pool),
+[streaming](../runtime/odbc_pool_and_transactions.md#streaming) and
+[queue diagnostics](../architecture/QUICKSTART.md) before changing limits.

@@ -1,49 +1,52 @@
 # Plug Agente documentation
 
-Start with the [project overview](project_overview.md). Use the topic indexes
-below for detailed procedures and contracts.
+[Repository](../readme.md) · [Project overview](project_overview.md) · [Changelog](../CHANGELOG.md)
 
-## Find the right document
+## Install and operate
 
-| Task | Entry point |
+| Task | Guide |
 | --- | --- |
-| Understand the agent, layers and local storage | [Project overview](project_overview.md) |
-| Integrate Socket.IO / JSON-RPC | [Communication](communication/readme.md) |
-| Verify database identity and structural dependencies | [Source discovery](communication/source_discovery.md) |
-| Understand durable SQL operations and reconciliation | [SQL operations](communication/sql_operations.md) |
-| Configure an ODBC connection | [Database guides](database/readme.md) |
-| Tune ODBC or investigate queue/pool behavior | [Architecture and operations](architecture/readme.md) |
-| Check runtime defaults and transaction behavior | [ODBC runtime](runtime/odbc_pool_and_transactions.md) |
-| Install or uninstall on Windows | [Installation](install/readme.md) |
-| Build, sign or prepare a release | [Release guide](install/release_guide.md) |
-| Configure and diagnose updates | [Auto-update](install/auto_update_setup.md) |
-| Review update security assumptions | [Auto-update threat model](security/auto_update_threat_model.md) |
-| Run local, integration or live tests | [Testing](testing/readme.md) |
-| Check implementation status and remaining acceptance | [Implementation plans](implemente/readme.md) |
-| Validate a local backup manifest | [Backup schema](backup/local_backup_manifest.schema.json) |
+| Check Windows support, install, repair or uninstall | [Windows installation](install/readme.md) |
+| Configure a 64-bit ODBC driver | [SQL Server](database/sql_server_connection.md), [PostgreSQL](database/postgresql_connection.md) or [SQL Anywhere](database/sql_anywhere_connection.md) |
+| Diagnose timeouts, queue saturation or pooling | [Tuning and diagnostics](architecture/QUICKSTART.md) and [runtime defaults](runtime/odbc_pool_and_transactions.md) |
+| Review stored data and backup scope | [Local persistence](project_overview.md#local-persistence), [vault migration](../third_party/flutter_secure_storage_windows/README.md) and [backup manifest schema](backup/local_backup_manifest.schema.json) |
+| Diagnose updates and review trust assumptions | [Update setup](install/auto_update_setup.md) and [threat model](security/auto_update_threat_model.md) |
+
+## Integrate the hub
+
+Start with the [communication index](communication/readme.md) for the
+handshake, binary transport and contract tests. A method listed in
+[OpenRPC](communication/openrpc.json) still requires the applicable session
+capabilities, feature flags and authorization.
+
+- [Source discovery](communication/source_discovery.md) covers database identity and structural checks.
+- [Durable SQL operations](communication/sql_operations.md) covers transactions, cancellation and reconciliation. Never retry an operation with an unknown outcome.
+- [Remote actions](communication/socket_agent_actions.md) covers saved actions and execution status. [Process I/O](communication/action_io.md) covers the separately negotiated byte streams.
+
+## Develop, test and release
+
+| Task | Guide |
+| --- | --- |
+| Find a layer or follow a SQL request | [Code layout](project_overview.md#layers) and [architecture](architecture/readme.md) |
+| Prepare local checks, integration tests or benchmarks | [Testing](testing/readme.md) and [ODBC validation](architecture/odbc_operational_validation_runbook.md) |
+| Check feature status and outstanding work | [Implementation plans](implemente/readme.md) and [SQL acceptance matrix](communication/sql_operations.md#mandatory-real-engine-matrix) |
+| Prepare a build, review exceptions or validate a feed | [Release guide](install/release_guide.md) and [installer build](../installer/readme.md) |
 
 ## Current release boundary
 
-Production installer/appcast publication remains blocked by the
-[persona-v2 release manifest](../contracts/persona-v2-release.json).
-Windows automatic update application also remains disabled; its acceptance
-criteria and evidence belong to the [updater plan](implemente/plano_auto_update_evolution.md).
-Local or isolated test results do not remove these gates.
+The [persona-v2 manifest](../contracts/persona-v2-release.json) still has
+`ready: false`. Only the [listed stable builds](install/release_guide.md#stable-release-exceptions)
+have individual exceptions. Each covers its exact build and stable appcast.
+[Automatic application by the Windows service](implemente/plano_auto_update_evolution.md)
+has separate acceptance criteria and remains disabled.
 
 The current database scope is PostgreSQL, SQL Server and SQL Anywhere.
-Historical Firebird evidence does not establish current support.
+Dated Firebird results are historical evidence only.
 
 ## Documentation ownership
 
-- [Repository rules](../.cursor/rules/rules_index.mdc) own development conventions.
-- [OpenRPC](communication/openrpc.json) and [JSON schemas](communication/schemas/)
-  own the machine-readable wire contract. The communication guides explain it.
-- Topic guides own operating procedures; indexes link to them instead of copying them.
-- Implementation plans own feature status and acceptance. The communication
-  [roadmap](communication/socket_communication_roadmap.md) records deliveries;
-  the [backlog](communication/socket_communication_backlog.md) tracks remaining work.
-- Dated reports and changelogs are historical evidence, not current acceptance.
-  Preserve their scope and dates when referencing them.
-
-Use relative links and section anchors. Keep existing document paths stable
-when consolidating content so external references continue to work.
+- [Repository rules](../.cursor/rules/rules_index.mdc) define development conventions.
+- OpenRPC and [JSON schemas](communication/schemas/) define the wire format. The [communication standard](communication/socket_communication_standard.md) explains the implementation.
+- Topic guides own procedures. Link to them from indexes using relative paths and stable section anchors.
+- Update feature status in the relevant plan. Keep [pending protocol work](communication/socket_communication_backlog.md) separate from [delivered changes](communication/socket_communication_roadmap.md).
+- Preserve dates, versions and limitations in historical reports. Refer to the release guide for current publication criteria.

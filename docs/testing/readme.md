@@ -1,5 +1,74 @@
 # Testing
 
+[Documentation](../readme.md) · [Flutter CI](../../.github/workflows/flutter_ci.yml) · [Integration setup](e2e_setup.md)
+
+## Local checks
+
+Run commands from the repository root. First [prepare the locked native
+ODBC library](e2e_setup.md#executar) in the same shell. The standard
+Flutter checks exclude the `live`, `slow` and `perf` tags.
+
+```powershell
+flutter analyze --no-pub
+flutter test --no-pub --exclude-tags "live || slow || perf"
+```
+
+<a id="e2e"></a>
+<a id="outros"></a>
+
+## Select a test family
+
+| Scope | Guide |
+| --- | --- |
+| OpenRPC, schemas, framing and hub fixtures | [Communication checks](../communication/readme.md#contract-validation) |
+| API or Socket.IO against a test hub | [HTTP authentication](e2e_api.md) and [hub scenarios](e2e_hub.md) |
+| Scheduled actions, COM and elevated runner | [Action tests](e2e_actions.md) and [operational gate](e2e_setup.md#agent-actions-operational-gate-local--ci) |
+| Manual remote process I/O | [Saved action and echo test](../testes_acao_remota/LEIA-ME.md) and [I/O acceptance](../communication/action_io.md#acceptance-evidence) |
+| Database drivers and workload | [ODBC integration](e2e_odbc.md) and [SQL queue concurrency](sql_queue_concurrency_tests.md) |
+| Windows desktop behavior | [Multi-user single instance](single_instance_multiuser.md) and [startup registry](e2e_setup.md#auto-start-windows-registro-real) |
+| Persona SQL | [Private fixture setup](e2e_setup.md#persona-sql-mandatory-homologation) and [required engine matrix](../communication/sql_operations.md#mandatory-real-engine-matrix) |
+
+<a id="opt-in"></a>
+
+## Live and isolated tests
+
+Check [E2E setup](e2e_setup.md) before enabling `RUN_LIVE_*`, `RUN_ODBC_*`,
+`ODBC_E2E_*` or `RUN_LIVE_STARTUP_REGISTRY_TESTS`. Run
+`dart run tool/e2e/check_e2e_env.dart` to identify missing settings.
+Optional suites can skip when prerequisites are absent. The mandatory persona
+matrix requires its own private manifest and fails if it is missing.
+
+For targeted validation, use [the actions runner](../../tool/agent_actions/run_agent_actions_operational_gate.py)
+or [the ODBC runner](../../tool/odbc/run_odbc_operational_validation.py).
+The [2026-10-24 report](homologation_2026-10-24.md) records the revisions,
+engines and limitations of that run.
+
+## Installer and updater checks
+
+The following checks cover cooperative shutdown, installer scripts, feed
+validation and update orchestration. The Python suites require their build
+dependencies, including `cryptography`. The Inno syntax check needs ISCC.
+Run CTest after building the Windows Debug targets.
+
+```powershell
+flutter test --no-pub test/application/services/installation_preparation_service_test.dart test/infrastructure/services/windows_installation_preparation_monitor_test.dart test/installer/setup_script_test.dart
+flutter test --no-pub test/infrastructure/services/appcast_transport_test.dart
+dart analyze lib test
+python -m unittest discover -s tool/updater -p "test_*.py"
+python -m unittest discover -s tool/release -p "test_*.py"
+python -m unittest tool.appcast.test_appcast_manager tool.appcast.test_validate_release tool.appcast.test_appcast_signing tool.release.test_publish_release -v
+python tool/release/release_preflight.py --compile-iss
+flutter build windows --debug --no-pub
+ctest --test-dir build/windows/x64/updater -C Debug --output-on-failure --no-tests=error
+```
+
+Installed acceptance requires a fresh private fixture tied to the final
+revision, separate administrative authorization and the full
+[Windows matrix](../implemente/plano_auto_update_evolution.md#trabalho-restante--homologação-e-liberação).
+Check [vault compatibility](../../third_party/flutter_secure_storage_windows/README.md)
+before testing upgrade and rollback. A Debug build, a skipped case or a
+prepare/cancel cycle cannot certify the installed lifecycle.
+
 ## Evidence for reviews and improvements
 
 The canonical requirements live in
@@ -21,98 +90,13 @@ The latest ODBC review evidence and rejected experiments are documented in the
 [runtime guide](../runtime/odbc_pool_and_transactions.md#odbc-flow-review-evidence).
 Its microbenchmarks do not establish database throughput or production latency.
 
-## Instalação manifest e encerramento cooperativo — 2026-10-25
+## Regression history for 2026-10-25
 
-Regressões novas cobrem preparação concorrente, fechamento único, cancelamento,
-falha de manutenção, resposta de fechamento perdida e descarte durante consulta.
-O contrato nativo executa cliente/servidor próprios do teste, valida namespace,
-operação, consulta sem efeitos, cancelamento e recuperação. A persistência nativa
-confere DACL preservada, falha de escrita e falha de substituição com evidência.
-Fixtures Pascal verificam a proibição de migração silenciosa/sem administrador ou
-com tentativa anterior. Tooling verifica padrão manifest e opções conflitantes.
-
-Comandos locais (sem instalação):
-
-```text
-flutter test --exclude-tags "live || slow || perf"
-flutter test test/application/services/installation_preparation_service_test.dart test/infrastructure/services/windows_installation_preparation_monitor_test.dart test/installer/setup_script_test.dart
-dart analyze lib test
-python -m unittest discover -s tool/updater -p "test_*.py"
-python -m unittest discover -s tool/release -p "test_*.py"
-python tool/release/release_preflight.py --early --allow-dirty --allow-existing-tag --compile-iss
-ctest --test-dir build/windows/x64/updater -C Debug --output-on-failure --no-tests=error
-flutter build windows --debug --no-pub
-```
-
-A homologação instalada exige fixture privada nova vinculada à revisão final,
-conferida antes/depois de cada fase e autorização administrativa própria. Cobrir
-Windows 10/11/Server, usuário padrão/administrador distinto, UAC cancelado,
-versões antigas abertas, PID reutilizado, acesso remoto/negado, múltiplas sessões
-e instalações, falhas de SQLite/ODBC, resposta perdida, reboot, logout/RDP,
-apply/probation/rollback e restauração de binários/WAL/schema/segredos na conta
-original. Medir 20 updates completos (processos, handles, locks, snapshots);
-prepare/cancel não substitui essa prova. Consulte a
-[evolução](../implemente/plano_auto_update_evolution.md) para evidências e pendências.
-Rules canônicas: [índice](../../.cursor/rules/rules_index.mdc) e
-[contratos locais](../../.cursor/rules/project_specifics.mdc).
-
-Guias de configuracao e estrategia para testes E2E, integracao e
-concorrencia. Unitarios e widget tests: `.cursor/rules/testing.mdc` e
-`.cursor/rules/testing_dart_flutter.mdc`.
-
-## E2E
-
-Indice central (pre-requisitos, preflight, como rodar, familias):
-[e2e_setup.md](e2e_setup.md).
-
-## Outros
-
-| Arquivo | Quando consultar |
-| --- | --- |
-| [sql_queue_concurrency_tests.md](sql_queue_concurrency_tests.md) | Estrategia de testes para `SqlExecutionQueue` + `QueuedDatabaseGateway` |
-| [single_instance_multiuser.md](single_instance_multiuser.md) | Cenarios manuais de instancia unica em multi-usuario Windows |
-
-## Opt-in
-
-Testes com API/ODBC/Hub reais sao opt-in via `RUN_LIVE_*` / `RUN_ODBC_*` /
-`ODBC_E2E_*`. Registro Windows real:
-`RUN_LIVE_STARTUP_REGISTRY_TESTS` (secao em [e2e_setup.md](e2e_setup.md)).
-Helper: `test/helpers/e2e_env.dart` (`E2EEnv`). Sem variaveis → `skip` com
-mensagem clara.
-
-Atalhos: `dart run tool/e2e/check_e2e_env.dart`,
-`python tool/agent_actions/run_agent_actions_operational_gate.py`,
-`python tool/odbc/run_odbc_operational_validation.py`.
-
-## Regressao do auto-update — 2026-10-25
-
-As suites de scheduler, instalador privilegiado, service pending, download/apply,
-probe e manutencao cobrem timers obsoletos, cancelamento, falha de persistencia com
-cache atualizado, reconciliacao sem novo despacho e timeout de snapshot. A suite
-`test/infrastructure/services/appcast_transport_test.dart` cobre limite exato,
-excesso em streaming, redirects, cancelamento, prazo total e XML invalido. Testes
-de provider e diagnosticos cobrem resposta tardia e rotulo localizado de recuperacao.
-
-Validacao integrada:
-
-```powershell
-flutter test --no-pub --exclude-tags 'live || slow || perf'
-flutter analyze --no-pub
-python -m unittest tool.appcast.test_appcast_manager tool.appcast.test_validate_release tool.appcast.test_appcast_signing tool.release.test_publish_release -v
-flutter build windows --debug --no-pub
-```
-
-Use Python com `cryptography` instalado. Build Debug nao e instalador de release.
-Resultados desta revisao e limites de homologacao ficam no
-[documento de evolucao](../implemente/plano_auto_update_evolution.md).
-
-A rodada de fechamento das cinco lacunas acrescenta regressao de corrupcao do
-arquivo global e tipo do pending, reinicio sem perder evidencia, apply/cancel do
-helper concorrentes, status legado sem timestamp, preparacao com resposta perdida,
-metricas/callbacks que lancam excecoes e recuperacao no boot. Os testes de settings
-agora exigem preservar arquivos invalidos e recusar sobrescrita. Evidencias da
-rodada: `build/update-five-gaps-red.log`, `build/update-five-gaps-green.log`,
+The [updater plan](../implemente/plano_auto_update_evolution.md) records
+shutdown, cancellation, lost replies, native IPC and persistence checks,
+Pascal migration fixtures, scheduler timing, downloads and startup recovery.
+The five-gap review also covered corrupted settings, concurrent helper
+operations, legacy pending state and exceptions from metrics and callbacks.
+Its local logs were `build/update-five-gaps-red.log`, `build/update-five-gaps-green.log`,
 `build/update-five-gaps-suite-final.log`, `build/update-five-gaps-analysis-final.log`
-e `build/update-five-gaps-windows.log`.
-A matriz instalada pendente permanece no documento de evolucao; skips e build
-Debug nao aprovam nenhum dos seus itens.
+and `build/update-five-gaps-windows.log`.

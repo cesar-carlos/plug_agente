@@ -394,7 +394,7 @@ commit remain uncertified. Keep production opt-in blocked.
 ## Inspeção estrutural em desenvolvimento
 
 O contrato `sourceSchema` v1 está em
-[Communication](../../docs/communication/README.md#inspeção-estrutural-sourceschema-v1).
+[Communication](../../docs/communication/source_discovery.md#structural-inspection-sourceschema-v1).
 Manter consultas de metadados fixas por motor, recursos autorizados e prova na
 conexão executora; não usar helpers genéricos como prova física dos três motores.
 Nulos obrigatórios não podem ser removidos pelo saneamento do wire. Constraints

@@ -202,7 +202,7 @@ During burst tests, monitor these metrics via `MetricsCollector`:
 
 ## Runtime Tuning Follow-up
 
-The app now uses the internal async worker pool from `odbc_fast` **5.0.1**
+The app now uses the internal async worker pool from `odbc_fast`
 by default. Burst test analysis should use the ODBC diagnostic payload before
 changing concurrency limits:
 
@@ -219,8 +219,8 @@ If E2E tests show the internal ODBC worker pool is saturated while the database
 and driver still have headroom, tune:
 
 - `ODBC_ASYNC_WORKER_COUNT`, capped by `min(ODBC_POOL_SIZE, CPU cores)`
-- `ODBC_ASYNC_MAX_PENDING_REQUESTS`, for expected bursts that should wait
-  inside the package instead of failing fast immediately
+- `ODBC_ASYNC_MAX_PENDING_REQUESTS`, after comparing the pending limit with
+  the number of SQL dispatch workers
 - `SQL_QUEUE_MAX_SIZE` and SQL queue worker limits, when app queue wait grows
   but ODBC workers are idle
 
@@ -229,10 +229,10 @@ for normal tuning. That architecture remains outside the default runtime path
 and should only be reconsidered after the supported package worker pool has
 been measured and exhausted.
 
-The app intentionally keeps `asyncBackpressureMode=failFast` because
-`SqlExecutionQueue` is the visible backpressure boundary. Adaptive ODBC pooling
-is enabled by default for eligible SQL Server/PostgreSQL drivers, while SQL
-Anywhere stays on the lease/direct path.
+The [ODBC runtime](../runtime/odbc_pool_and_transactions.md#runtime-mode)
+uses `asyncBackpressureMode=waitForSlot`. Measure application queue time and
+native capacity waits separately. A request can time out after admission.
+See the [driver matrix](../database/readme.md) for pooling and streaming rules.
 
 For operational runs, prefer `python tool/odbc/run_odbc_operational_validation.py --all`.
 It now writes burst health snapshots automatically and runs the driver matrix
@@ -242,10 +242,10 @@ move to `sql.bulkInsert` instead of increasing queue concurrency.
 
 ## References
 
-- Main plan: `Plano Para Concorrência ODBC` (plan file)
-- E2E setup: `docs/testing/e2e_setup.md`
-- Operational validation runbook: `docs/architecture/odbc_operational_validation_runbook.md`
-- Project specifics: `.cursor/rules/project_specifics.mdc`
+- [Worker evaluation criteria](../architecture/odbc_worker_evaluation_criteria.md)
+- [E2E setup](e2e_setup.md)
+- [Operational validation runbook](../architecture/odbc_operational_validation_runbook.md)
+- [Project specifics](../../.cursor/rules/project_specifics.mdc)
 
 ## Related safety review — 2026-10-25
 

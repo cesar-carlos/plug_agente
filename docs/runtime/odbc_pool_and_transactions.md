@@ -1,13 +1,18 @@
 # ODBC Pool, Transactions and Runtime Tuning
 
-This document is the source of truth for how `plug_agente` uses
-`odbc_fast` **5.0.4** from pub.dev, as resolved in
-[`pubspec.lock`](../../pubspec.lock) (`^5.0.4` in `pubspec.yaml`). It
-covers pool sizing and lifecycle, transaction control, async backpressure,
-lock-safety, streaming session reuse, bulk insert atomicity, and
-observability hooks. Defaults, decisions and trade-offs are documented
-here so the runtime behavior of the agent stays consistent across
-releases.
+[ODBC connections](../database/readme.md) · [Troubleshooting](../architecture/QUICKSTART.md) · [Validation](../architecture/odbc_operational_validation_runbook.md)
+
+The agent pins `odbc_fast` **5.0.6** in [pubspec.yaml](../../pubspec.yaml).
+The [lockfile](../../pubspec.lock) records the resolved version and package
+hash. [Native setup](../testing/e2e_setup.md#executar) prepares the matching
+library. Earlier versions below identify specific changes or benchmark runs.
+
+- [Runtime mode](#runtime-mode) and [native pool](#native-pool)
+- [Transaction control](#transaction-control) and [connection options](#connection-options-per-call-path)
+- [Streaming](#streaming) and [bulk insert](#bulk-insert)
+- [Diagnostics](#diagnostics-snapshot), [counters](#counters-and-metric-keys) and [benchmarks](#benchmarks)
+
+## Dependency history
 
 The 5.0.4 upgrade includes the 5.0.3 pool validation, transaction exception
 handling and worker percentile-cache fixes. Its metadata cleanup, indexed
@@ -69,14 +74,13 @@ odbcWorkerLocator.initialize(
   override capped by the same ceiling. The package serializes operations
   on a single connection by the native mutex, so workers only help when
   there are multiple connections or pool checkouts.
-- `asyncMaxPendingRequests` — `poolSize * 4` (or aligned to the SQL
-  queue worker count, whichever is larger) so the async pool never
-  bottlenecks behind the application-level queue.
-- `asyncBackpressureMode: waitForSlot` — `SqlExecutionQueue` still owns
-  admission (fairness, queue-wait timeout, observability); once a request
-  is admitted, the native side waits for a worker slot instead of failing
-  fast. The pending cap tracks the SQL queue worker count so admitted work
-  does not sit on the backpressure timeout.
+- `asyncMaxPendingRequests` defaults to `max(poolSize * 4, sqlQueueMaxWorkers)`.
+  A positive `ODBC_ASYNC_MAX_PENDING_REQUESTS` overrides that calculation.
+  See [SqlQueueConstants](../../lib/core/constants/sql_queue_constants.dart).
+- `asyncBackpressureMode: waitForSlot` lets admitted work wait for native
+  capacity. `SqlExecutionQueue` controls admission, fairness and queue timeouts.
+  An override below the number of dispatch workers can increase waiting time
+  and cause timeouts after dispatch.
 
 The `OdbcRuntimeTuning` class is recomputed on every reload
 (`reloadOdbcRuntimeDependencies`) so changes to `IOdbcConnectionSettings`
@@ -611,9 +615,8 @@ checks. No benchmark or isolated regression suite closes live-engine acceptance.
 
 ## Historical 5.0.0 migration implementation and validation
 
-This section records the original migration evidence. The current resolved
-package is 5.0.2; historical test counts and driver results below are not a fresh
-qualification of that version. Current release constraints remain owned by the
+This section records the original migration evidence. The test counts and driver
+results below apply only to the versions exercised at the time. Current release constraints remain owned by the
 [SQL operations acceptance scope](../communication/sql_operations.md#mandatory-real-engine-matrix)
 and the [release manifest](../../contracts/persona-v2-release.json).
 

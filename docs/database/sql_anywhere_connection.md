@@ -1,5 +1,7 @@
 # SQL Anywhere Connection
 
+[ODBC connections](readme.md) · [Test variables](readme.md#configure-integration-tests)
+
 ## Connection String Format
 
 SQL Anywhere ODBC expects **HOST** as `host:port` (combined), not separate parameters. This matches the format used by `dbping` and `dbisql`.
@@ -23,7 +25,7 @@ DRIVER={SQL Anywhere 16};UID=user;PWD=password;DBN=database;HOST=host:port
 ### Example
 
 ```
-DRIVER={SQL Anywhere 16};UID=dba;PWD=sql;DBN=VL;HOST=localhost:2650
+DRIVER={SQL Anywhere 16};UID=app_reader;PWD=<password>;DBN=example;HOST=localhost:2650
 ```
 
 ## Common Ports
@@ -52,7 +54,7 @@ Streaming sessions are **not** reused. See the
 
 Use the scripts in `tool/`:
 
-- `tool/fixtures/test_db_cmd.bat` – connectivity test (dbping)
-- `tool/fixtures/test_select1_cmd.bat` – run `SELECT 1` (dbisql)
+- [test_db_cmd.bat](../../tool/fixtures/test_db_cmd.bat) – connectivity test (dbping)
+- [test_select1_cmd.bat](../../tool/fixtures/test_select1_cmd.bat) – run `SELECT 1` (dbisql)
 
-Edit the variables at the top of each script to match your environment.
+Review the scripts before running them. Keep any local credentials out of Git.

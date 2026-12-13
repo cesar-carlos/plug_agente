@@ -1,12 +1,10 @@
 # Windows installation and releases
 
-## Current status
+[Documentation](../readme.md) · [Release eligibility](release_guide.md#release-eligibility) · [Stable build exceptions](release_guide.md#stable-release-exceptions)
 
-Production installer/appcast publication is blocked by the
-[persona-v2 release manifest](../../contracts/persona-v2-release.json).
-Windows automatic application is also disabled pending the
-[updater acceptance plan](../implemente/plano_auto_update_evolution.md).
-The procedures below do not override either gate.
+For an existing installation, review [vault migration and compatibility](installation_guide.md#before-upgrading)
+before running Setup. The Windows service still cannot apply automatic updates.
+See the [remaining acceptance work](../implemente/plano_auto_update_evolution.md#trabalho-restante--homologação-e-liberação).
 
 ## Guides
 
@@ -16,7 +14,7 @@ The procedures below do not override either gate.
 | Install, uninstall and verify the application | [Installation guide](installation_guide.md) |
 | Prepare versions, signing, builds and release publication | [Release guide](release_guide.md) |
 | Configure feeds and diagnose the updater | [Auto-update guide](auto_update_setup.md) |
-| Inspect local installer build details and optional SignPath setup | [Installer directory](../../installer/readme.md) |
+| Inspect local installer build details and historical signing options | [Installer directory](../../installer/readme.md) |
 | Review update threats and accepted limitations | [Threat model](../security/auto_update_threat_model.md) |
 
 For a client installation, read requirements before following the installation

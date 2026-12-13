@@ -8,8 +8,8 @@ Reviewed against the local agent implementation at `eb1888b4`, the bundled
 This review covers registration/readiness, framing/signing, RPC routing and
 schemas, authentication, streaming, delivery, errors, quotas and cancellation.
 It does not certify a deployed hub or real-engine/installed-lifecycle acceptance.
-Production publication remains blocked by the
-[release manifest](../../contracts/persona-v2-release.json).
+For coordinated acceptance and build-specific exceptions, see the
+[release guide](../install/release_guide.md#release-eligibility).
 
 The catalog includes development methods whose execution is gated. `rpc.discover`
 is a static contract catalog, not the session's enabled-method list. Known
@@ -52,6 +52,7 @@ Visao geral por tema (links externos para subdocs e ancoras internas):
   [`agent.getHealth`](#metodo-agentgethealth)
 - **Metodos `agent.action.*` -> [socket_agent_actions.md](socket_agent_actions.md)**
   (run, validateRun, getExecution, cancel, policy metadata, auditoria remota)
+- [Remote process I/O](action_io.md) and [read cancellation](#faithful-action-read-cancellation-development-io-v1)
 - [`client_token.getPolicy`](#metodo-client_tokengetpolicy),
   [`rpc.discover`](#metodo-rpcdiscover)
 - [Contrato obrigatorio de erro](#contrato-obrigatorio-de-erro-errordata),
@@ -90,10 +91,11 @@ Cross-references:
   - `agent.action.validateRun` (feature flag `enableRemoteAgentActions`)
   - `agent.action.cancel` (feature flag `enableRemoteAgentActions`)
   - `agent.action.getExecution` (feature flag `enableRemoteAgentActions`)
-  - `agent.action.sendInput`, `agent.action.closeInput`
-  - `agent.action.getInputStatus`, `agent.action.readIo`, `agent.action.findExecution`
-  - `agent.action.listAvailable` consulta uma página de ações autorizadas e requer `agentActions.catalogVersion: 1`.
-    (`agentActions.io` v1; opt-in `enableActionIo` default **off**; autorização local obrigatória)
+  - `agent.action.sendInput`, `agent.action.closeInput`, `agent.action.getInputStatus`,
+    `agent.action.readIo` and `agent.action.findExecution` require negotiated
+    `agentActions.io` v1, local authorization and `enableActionIo` (default off).
+  - `agent.action.listAvailable` also requires `agentActions.catalogVersion: 1`
+    to page through authorized actions.
   - `client_token.getPolicy`
   - `rpc.discover`
   - `sql.describeSource` (`sourceDiscovery: 1`, live database-bound token)
@@ -2668,7 +2670,8 @@ Pendencias: [`socket_communication_backlog.md`](socket_communication_backlog.md)
 - Guia de cliente: `docs/communication/socketio_client_binary_transport.md`
 - Evolucao pendente: `docs/communication/socket_communication_backlog.md`
 - Changelog historico: `docs/communication/socket_communication_roadmap.md`
-# Faithful action read cancellation (development I/O v1)
+
+## Faithful action read cancellation (development I/O v1)
 
 The complete byte-bridge contract and executed development acceptance are
 recorded in [Remote action I/O reference](action_io.md).

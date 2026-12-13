@@ -1,47 +1,45 @@
 # PostgreSQL Connection
 
+[ODBC connections](readme.md) · [Test variables](readme.md#configure-integration-tests)
+
 ## Connection string format
 
-ODBC para PostgreSQL espera `Server=`, `Port=` e `Database=` separados.
+The [agent connection builder](../../lib/application/services/config_service.dart)
+uses separate server and port fields. Select the 64-bit driver name exactly
+as installed. Use the Unicode driver when available.
 
 ### Format
 
 ```text
-DRIVER={PostgreSQL Unicode};Server=host;Port=5432;Database=name;UID=user;PWD=password
+DRIVER={PostgreSQL Unicode};SERVER=host;PORT=5432;DATABASE=name;UID=user;PWD=<password>
 ```
 
 ### Parameters
 
-| Parameter | Description |
-| --------- | ----------- |
-| DRIVER | ODBC driver name (ex.: `PostgreSQL Unicode`, `PostgreSQL ANSI`) |
-| Server | Hostname ou IP do servidor |
-| Port | Porta TCP (default `5432`) |
-| Database | Nome da database inicial |
-| UID | Usuario |
-| PWD | Senha |
-
-Drivers comuns:
-
-- `PostgreSQL Unicode` (recomendado em Windows 64-bit)
-- `PostgreSQL ANSI`
+| Field | Value |
+| --- | --- |
+| `DRIVER` | Installed driver name, such as `PostgreSQL Unicode` or `PostgreSQL ANSI` |
+| `SERVER` and `PORT` | Hostname or IP address and TCP port |
+| `DATABASE` | Target database |
+| `UID` and `PWD` | Login and password for the target environment |
 
 ### Example
 
 ```text
-DRIVER={PostgreSQL Unicode};Server=localhost;Port=5432;Database=postgres;UID=postgres;PWD=YourPassword
+DRIVER={PostgreSQL Unicode};SERVER=localhost;PORT=5432;DATABASE=example;UID=app_reader;PWD=<password>
 ```
 
 ## Common ports
 
-- **5432** — porta padrao do PostgreSQL
+PostgreSQL commonly listens on TCP port `5432`.
 
-## Pool adaptativo
+<a id="pool-adaptativo"></a>
 
-PostgreSQL e elegivel para o pool adaptativo nativo do `odbc_fast`. Antes de
-aumentar concorrencia em producao, valide cancelamento, lock timeout e
-streaming com benchmark representativo (ver
-`docs/architecture/odbc_worker_evaluation_criteria.md`).
+## Adaptive pool
+
+PostgreSQL is eligible for native adaptive pooling. Before increasing
+concurrency, measure cancellation, lock timeouts and streaming under
+representative load. See [worker evaluation criteria](../architecture/odbc_worker_evaluation_criteria.md).
 
 PostgreSQL **may reuse** idle streaming connections (short TTL cache in
 `OdbcStreamingSessionCache`). Evicted sessions are disconnected; a
@@ -52,29 +50,21 @@ chunk does not reuse a dirty session.
 
 ### "Connection refused" / "could not translate host name"
 
-- Confirmar que o `postgresql.conf` aceita conexoes TCP (`listen_addresses`).
-- Verificar `pg_hba.conf` para permitir o usuario/IP.
-- Confirmar que a porta 5432 esta aberta no firewall.
-- Confirmar driver ODBC instalado (32-bit vs 64-bit precisa casar com o app).
+- Check the host name and the server's `listen_addresses` setting.
+- Confirm the configured port is reachable from the agent machine.
+- Check that the installed ODBC driver is 64-bit.
 
 ### "FATAL: password authentication failed"
 
-- Conferir credenciais e metodo de autenticacao em `pg_hba.conf` (md5/scram).
-- Em produccao, prefira SSL com `SSLmode=require` na connection string.
+Check the credentials and the matching `pg_hba.conf` rule for the database,
+login and client address. Confirm that the driver uses the TLS and
+authentication settings required by the server.
 
 ### Testing via CMD
 
-1. Instalar `psql` (incluido no PostgreSQL ou via
-   [EDB](https://www.enterprisedb.com/downloads/postgres-postgresql-downloads)).
-2. Testar:
+If `psql` is available, run a read-only probe with your test credentials.
+Then verify the ODBC connection in the desktop agent.
 
-   ```bash
-   psql -h localhost -p 5432 -U postgres -d postgres -c "SELECT 1"
-   ```
-
-## Variaveis de ambiente
-
-- Producao: `ODBC_DSN_POSTGRESQL`
-- Testes E2E: `ODBC_TEST_DSN_POSTGRESQL`
-
-Ver `.env.example` e `docs/testing/e2e_odbc.md` para mais detalhes.
+```powershell
+psql -h localhost -p 5432 -U app_reader -d example -c "SELECT 1"
+```

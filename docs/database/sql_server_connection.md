@@ -1,76 +1,43 @@
-# SQL Server Connection
+# SQL Server connection
+
+[ODBC connections](readme.md) · [Test variables](readme.md#configure-integration-tests)
 
 ## Connection string format
 
-ODBC para SQL Server espera `Server=`, `Port=` e `Database=` separados.
-
-### Format
-
-```text
-DRIVER={ODBC Driver 17 for SQL Server};Server=host;Port=1433;Database=name;UID=user;PWD=password
-```
-
-### Parameters
-
-| Parameter | Description |
-| --------- | ----------- |
-| DRIVER | ODBC driver name (ex.: `ODBC Driver 17 for SQL Server`, `ODBC Driver 18 for SQL Server`) |
-| Server | Hostname ou IP do servidor SQL Server |
-| Port | Porta TCP do listener (default `1433`) |
-| Database | Nome da database inicial |
-| UID | Usuario |
-| PWD | Senha |
-
-Drivers comuns:
-
-- `ODBC Driver 17 for SQL Server`
-- `ODBC Driver 18 for SQL Server`
-
-### Example
+The [agent connection builder](../../lib/application/services/config_service.dart)
+joins the server and TCP port with a comma. In the desktop form, enter the host
+and port in their respective fields. For a complete connection string, use
+the following format with your installed driver name.
 
 ```text
-DRIVER={ODBC Driver 17 for SQL Server};Server=localhost;Port=1433;Database=master;UID=sa;PWD=YourPassword
+DRIVER={ODBC Driver 17 for SQL Server};SERVER=db.example.test,1433;DATABASE=example;UID=app_reader;PWD=<password>
 ```
 
-## Common ports
-
-- **1433** — porta padrao do listener SQL Server
-- **1434** — SQL Browser (UDP)
-
-## Pool adaptativo
-
-SQL Server e elegivel para o pool adaptativo nativo do `odbc_fast`. Por
-default o agente usa o caminho native-compatible quando aplicavel; o pool
-lease-based continua disponivel como fallback.
-
-Streaming sessions are **not** reused for SQL Server; each stream connects
-and disconnects. See the [runtime policy](../runtime/odbc_pool_and_transactions.md). Lease and streaming connect without a
-profile use `blockFetchBatchSize: 256`.
+| Field | Value |
+| --- | --- |
+| `DRIVER` | Exact 64-bit driver name, such as `ODBC Driver 17 for SQL Server` or `ODBC Driver 18 for SQL Server` |
+| `SERVER` | Host and listener port, commonly `1433`. For a custom listener use, for example, `db.example.test,1435`. |
+| `DATABASE` | Database accessible to the configured login |
+| `UID` and `PWD` | SQL login and password for the intended environment |
 
 ## Troubleshooting
 
-### "Login failed" / "Login timeout expired"
+- **Login timeout**. Check TCP/IP in SQL Server Configuration Manager, the
+  instance's actual listener port and firewall access from the agent machine.
+- **Login failed**. Check the login, authentication mode and access to the
+  selected database.
+- **Certificate error**. Verify the server name, certificate chain and client
+  trust configuration for the installed driver.
 
-- Verificar se o SQL Server permite TCP/IP (SQL Server Configuration Manager).
-- Confirmar credenciais e que o usuario tem permissao na database.
-- Verificar firewall (porta 1433 aberta).
-- Em `ODBC Driver 18`, certificate validation e estrita por default; usar
-  `Encrypt=yes;TrustServerCertificate=yes` em ambientes de teste sem
-  certificado valido.
+To isolate a connectivity problem with `sqlcmd` installed, run a read-only
+probe from the agent machine. Substitute your test host, database and login.
+Let the client prompt for the password.
 
-### Testing via CMD
+```powershell
+sqlcmd -S db.example.test,1433 -d example -U app_reader -Q "SELECT 1"
+```
 
-1. Instalar [SQL Server Command Line Utilities](https://go.microsoft.com/fwlink/?linkid=2230791).
-2. Adicionar ao `PATH` (ex.: `C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn`).
-3. Testar:
-
-   ```bash
-   sqlcmd -S localhost,1433 -U sa -P YourPassword -Q "SELECT 1"
-   ```
-
-## Variaveis de ambiente
-
-- Producao: `ODBC_DSN_SQL_SERVER`
-- Testes E2E: `ODBC_TEST_DSN_SQL_SERVER`
-
-Ver `.env.example` e `docs/testing/e2e_odbc.md` para mais detalhes.
+Then test the saved configuration in the agent. See the [pool and streaming
+matrix](readme.md#configure-the-desktop-agent) for connection reuse and the
+[runtime options](../runtime/odbc_pool_and_transactions.md#connection-options-per-call-path)
+for fetch settings.

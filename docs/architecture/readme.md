@@ -1,30 +1,31 @@
-# Architecture
+# Architecture and ODBC operations
 
-Documentos sobre arquitetura de execucao, performance e confiabilidade do
-agente. Foco no eixo ODBC + fila SQL + circuit breaker + observabilidade.
-Comportamento e defaults: `docs/runtime/odbc_pool_and_transactions.md`.
-Tuning e troubleshooting: [QUICKSTART.md](QUICKSTART.md).
+[Documentation](../readme.md) · [Project layers](../project_overview.md#layers) · [Driver configuration](../database/readme.md)
 
-| Arquivo | Quando consultar |
+## Diagnose a running agent
+
+| Question | Start here |
 | --- | --- |
-| [QUICKSTART.md](QUICKSTART.md) | Tuning operacional rapido (`.env`), verificar logs e snapshots de health, troubleshooting de fila/pool/circuit breaker. |
-| [odbc_worker_evaluation_criteria.md](odbc_worker_evaluation_criteria.md) | Quando ajustar `ODBC_ASYNC_*`, criterios para benchmark e por que multi-`ServiceLocator` ainda esta fora de escopo. |
-| [odbc_operational_validation_runbook.md](odbc_operational_validation_runbook.md) | Validacao operacional pos-deploy: smoke, burst, benchmark e snapshots de health. |
+| Is the queue, connection pool or circuit breaker limiting work? | [Quick checks and health snapshots](QUICKSTART.md) |
+| Which defaults and transaction guarantees apply? | [ODBC runtime](../runtime/odbc_pool_and_transactions.md) |
+| Should we change worker or pending-request limits? | [Worker evaluation criteria](odbc_worker_evaluation_criteria.md) |
+| How do we verify a change under load? | [Operational validation runbook](odbc_operational_validation_runbook.md) and [queue tests](../testing/sql_queue_concurrency_tests.md) |
 
-## Cross-references
+## Trace a SQL request
 
-- Testes E2E e DSN: `docs/testing/e2e_odbc.md` (indice: `docs/testing/e2e_setup.md`).
-- Runtime ODBC (SoT): `docs/runtime/odbc_pool_and_transactions.md`.
-- Concorrencia da fila SQL: `docs/testing/sql_queue_concurrency_tests.md`.
-- Layer boundaries (CI): `test/architecture/layer_boundaries_test.dart` — garante
-  que `domain`/`application` nao importam `infrastructure` e que o dispatcher RPC
-  permanece facade fina.
-- Sql RPC modularization (maintainers): handlers em `lib/application/rpc/`
-  (`sql_execute_handler.dart`, `sql_batch_handler.dart`, etc.); ponto de entrada
-  `sql_rpc_method_handler_operations.dart`. Mapa resumido em
-  `docs/project_overview.md` (Layers).
-- Wrappers operacionais: `python tool/odbc/run_odbc_operational_validation.py`,
-  `python tool/benchmarks/run_benchmark_suite.py`,
-  `python tool/benchmarks/odbc_async_benchmark.py`,
-  `python tool/benchmarks/odbc_streaming_benchmark.py`,
-  `python tool/benchmarks/odbc_driver_matrix_benchmark.py`.
+Follow the [RPC dispatcher](../../lib/application/rpc/rpc_method_dispatcher.dart)
+to the [SQL handlers](../../lib/application/rpc/sql_rpc_method_handler_operations.dart).
+For queued work, check [queue admission](../../lib/application/queue/sql_execution_queue.dart)
+before inspecting the [ODBC gateway](../../lib/infrastructure/external_services/odbc_database_gateway.dart).
+The [layer boundary tests](../../test/architecture/layer_boundaries_test.dart)
+check dependency direction and dispatcher responsibilities.
+
+## Measure a change
+
+Follow the [ODBC test setup](../testing/e2e_odbc.md) before running a live
+scenario. The [operational runner](../../tool/odbc/run_odbc_operational_validation.py)
+collects validation evidence. Use the [benchmark suite](../../tool/benchmarks/run_benchmark_suite.py)
+or its [async](../../tool/benchmarks/odbc_async_benchmark.py),
+[streaming](../../tool/benchmarks/odbc_streaming_benchmark.py) and
+[driver matrix](../../tool/benchmarks/odbc_driver_matrix_benchmark.py) runners
+for focused comparisons.

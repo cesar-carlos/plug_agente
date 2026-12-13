@@ -1,5 +1,16 @@
 # Auto-Update
 
+[Windows guides](readme.md) · [Release criteria](release_guide.md#release-eligibility) · [Threat model](../security/auto_update_threat_model.md)
+
+- [Runtime and service readiness](#visao-geral)
+- [Official configuration](#configuracao-padrao) and [Ed25519 keys](#feed-and-manifest-signatures)
+- [Appcast tooling](#fonte-de-verdade-do-appcast) and [publication workflow](#workflow-de-publicacao)
+- [Operational checks](#teste-operacional) and [troubleshooting](#falhas-comuns)
+
+Automatic application through the Windows service remains disabled.
+Follow the [updater plan](../implemente/plano_auto_update_evolution.md#current-acceptance)
+for installed acceptance and recovery requirements.
+
 ## Modo oficial manifest e suporte — 2026-10-25
 
 O build local e os workflows oficiais usam somente `manifest`, sem Authenticode.
@@ -57,26 +68,13 @@ Desativar/reagendar verificacoes cancela tambem o atraso inicial. Os novos estad
 nao habilitam aplicacao automatica em producao; permanecem os requisitos de
 homologacao e autorizacao descritos neste guia.
 
-
-> Revisão de 2026-10-06: `signing_provider=manifest` (padrão no publish) e
-> `build_installer.py` (ou o alias `--manifest-only`) exigem Ed25519 do feed/manifesto e SHA-256,
-> sem certificado Authenticode. Exigências de certificado neste guia se aplicam
-> aos provedores opcionais `pfx`/`signpath`. As chaves do feed continuam obrigatórias.
-> O novo adaptador Windows usa o serviço sem fallback com UAC, mas a aplicação
-> automática permanece bloqueada até concluir e homologar a transição. Consulte
-> o [estado atual](../implemente/plano_auto_update_evolution.md) antes de publicar.
-
-
-Configuracao, publicacao e diagnostico do update automatico do Plug Agente no
-Windows.
-
 ## Local supervisor compatibility — 2026-10-15
 
 Recovery contract 2 fixes incomplete IPC replies and bounded partial reads.
 Existing contract-1 supervisors require an explicit administrative host transition;
 the installer still defaults to continuing manually when offering that choice.
-Dart refuses the old contract before maintenance. App version stays 1.8.7; IPC
-framing stays v1. The production automatic-apply gates remain disabled.
+Dart refuses the old contract before maintenance. This review covered application 1.8.7
+and IPC framing v1. The production automatic-apply gates remain disabled.
 
 The qualified Windows 11 lifecycle, standard-user service tests, twenty signed
 prepare/cancel cycles and temporary notification integration passed. Scope,
@@ -166,24 +164,24 @@ fica indisponivel e a UI orienta remover o override para voltar ao feed oficial.
 
 ## Configuracao Padrao
 
-O `.env.example` versionado deve refletir os defaults de producao:
+Use the [environment template](../../.env.example) for the official
+`manifest` build. Supply the public verification key through the build
+environment. Replace the placeholder with the actual public key.
 
 ```text
 AUTO_UPDATE_FEED_URL=https://cesar-carlos.github.io/plug_agente/appcast.xml
 AUTO_UPDATE_CHECK_INTERVAL_SECONDS=3600
 AUTO_UPDATE_CHANNEL=stable
-AUTO_UPDATE_REQUIRE_VALID_SIGNATURE=true
-# Opcionais (ver "Variaveis adicionais" abaixo)
-# AUTO_UPDATE_FEED_PUBLIC_KEY=<base64-32-bytes>[,<base64-32-bytes-novo>]
-# AUTO_UPDATE_REQUIRE_FEED_SIGNATURE=false
-# AUTO_UPDATE_DOWNLOAD_TIMEOUT_SECONDS=300
-# AUTO_UPDATE_DOWNLOAD_RESUME=true
-# AUTO_UPDATE_PRE_CLOSE_DELAY_SECONDS=30
-# AUTO_UPDATE_QUIET_HOURS_START=22:00
-# AUTO_UPDATE_QUIET_HOURS_END=06:00
-# AUTO_UPDATE_HELPER_WAIT_MINUTES=30
-# AUTO_UPDATE_AUTO_APPLY=true
+AUTO_UPDATE_REQUIRE_VALID_SIGNATURE=false
+WINDOWS_CODE_SIGNING_REQUIRED=false
+AUTO_UPDATE_REQUIRE_FEED_SIGNATURE=true
+AUTO_UPDATE_FEED_PUBLIC_KEY=<base64-32-byte-public-key>
 ```
+
+The [installer builder](../../installer/build_installer.py) rejects conflicting
+trust settings. `AUTO_UPDATE_REQUIRE_VALID_SIGNATURE` and `WINDOWS_CODE_SIGNING_REQUIRED`
+control Authenticode.
+Ed25519 verification of the manifest and feed remains mandatory.
 
 ### Variaveis adicionais
 
@@ -194,9 +192,11 @@ AUTO_UPDATE_REQUIRE_VALID_SIGNATURE=true
 | `AUTO_UPDATE_PRE_CLOSE_DELAY_SECONDS` | `30` | 0 desliga o aviso pre-fechamento; max 120. Tempo de espera apos a notificacao "fechando para atualizar" antes do `exit`. O helper espera o PID do app por no minimo **70 s** (`resolveAutoUpdateWaitPidTimeoutSeconds` = pre-close + 25 s de grace de exit + 15 s de buffer, teto 180 s), alinhado a essa janela. |
 | `AUTO_UPDATE_QUIET_HOURS_START` / `_END` | desligado | formato `HH:MM`; ambos obrigatorios para ativar. Janela que bloqueia novos downloads automáticos e a aplicação de updates já baixados, inclusive no shutdown; o staging é preservado. `Instalar agora` (user-initiated) nao espera essa janela. Suporta janelas que cruzam meia-noite. |
 | `AUTO_UPDATE_HELPER_WAIT_MINUTES` | `30` | min 5, max 120. Prazo de supervisão do helper. Expiração não comprova término: registros lançados e artefatos permanecem bloqueados até status terminal confirmado ou recuperação administrativa. |
-| `AUTO_UPDATE_AUTO_APPLY` | `true` | quando `false`/`0`, o fluxo silencioso faz apenas download e *staging*; o apply exige banner ou shutdown. Opt-out por deploy. |
-| `AUTO_UPDATE_FEED_PUBLIC_KEY` | nao definido | CSV base64 de chaves Ed25519 (ver secao de assinatura). |
-| `AUTO_UPDATE_REQUIRE_FEED_SIGNATURE` | `false` | quando `true`, items sem `plug:edSignature` valido sao rejeitados. |
+| `AUTO_UPDATE_AUTO_APPLY` | `true` in the Dart resolver | `false` opts out. The [effective policy](../../lib/core/config/auto_update_feed_config.dart) also checks both saved preferences. The native readiness checks still apply. |
+| `AUTO_UPDATE_FEED_PUBLIC_KEY` | Required for packaging | CSV of base64 Ed25519 public keys for verification and rotation. |
+| `AUTO_UPDATE_REQUIRE_FEED_SIGNATURE` | `true` for official builds | Reject feed items without a valid `plug:edSignature`. |
+
+### Legacy Authenticode checks
 
 O default seguro em `resolveAutoUpdateRequireValidSignature` e `true` e essa
 era a configuracao histórica. O `.env.example` e os builds oficiais agora
@@ -218,18 +218,17 @@ providers are historical tools, disabled in official workflows. See the
 [release guide](release_guide.md) for provider inputs and secrets.
 The legacy helper checks above describe that component, not a service fallback.
 
-## Assinatura Ed25519 do Feed (opt-in)
+<a id="assinatura-ed25519-do-feed-opt-in"></a>
 
-The heading describes legacy runtime configurability. Current production release
-workflows require signed feeds and manifests for every signing provider.
+## Feed and manifest signatures
 
-Alem do `plug:sha256` por asset, o feed pode trazer assinatura Ed25519 por
-item via atributo `plug:edSignature`. O cliente verifica a assinatura sobre a
-representacao canonica dos campos da enclosure (`asset_size`, `asset_url`,
-`channel`, `os`, `rollout_percentage`, `sha256`, `version`) usando a chave
-publica em `AUTO_UPDATE_FEED_PUBLIC_KEY`. Quando
-`AUTO_UPDATE_REQUIRE_FEED_SIGNATURE=true`, items sem assinatura valida sao
-rejeitados pelo fluxo silencioso.
+The release workflow signs the manifest. The appcast workflow signs each
+published feed entry. Both require Ed25519 keys.
+
+Each official feed item carries `plug:sha256` and `plug:edSignature`.
+The client verifies the [canonical payload](../../tool/appcast/appcast_signing.py)
+using the configured public keys. The signed fields are `asset_size`,
+`asset_url`, `channel`, `os`, `rollout_percentage`, `sha256` and `version`.
 
 Estado:
 
@@ -242,7 +241,7 @@ Estado:
 Geracao de keypair:
 
 ```bash
-pip install cryptography>=42.0.0
+python -m pip install "cryptography>=42.0.0"
 python tool/appcast/generate_appcast_signing_key.py
 ```
 
@@ -250,32 +249,18 @@ A saida traz `APPCAST_SIGNING_PRIVATE_KEY` (guarde em GitHub Actions
 Secrets) e `AUTO_UPDATE_FEED_PUBLIC_KEY` (distribua nos builds de release
 via `--dart-define` ou `.env`).
 
-Configuracao no GitHub Actions:
+### GitHub Actions configuration
 
-| Nome | Tipo | Consumido por |
-| --- | --- | --- |
-| `APPCAST_SIGNING_PRIVATE_KEY` | secret | `update-appcast.yml` (assina o item) |
-| `AUTO_UPDATE_FEED_PUBLIC_KEY` | secret | `release.yml` / `release-preflight.yml` (`--dart-define` + `--feed-public-key` do preflight) e `feed-smoke.yml` |
-| `AUTO_UPDATE_REQUIRE_FEED_SIGNATURE` | variable | `release.yml` / `release-preflight.yml` (default `false`) |
+| Secret | Purpose |
+| --- | --- |
+| `APPCAST_SIGNING_PRIVATE_KEY` | [Release](../../.github/workflows/release.yml) signs the manifest and [Update Appcast](../../.github/workflows/update-appcast.yml) signs the feed item. |
+| `AUTO_UPDATE_FEED_PUBLIC_KEY` | [Preflight](../../.github/workflows/release-preflight.yml) and release builds embed and verify the keys. The appcast, [smoke](../../.github/workflows/feed-smoke.yml) and [validation](../../.github/workflows/validate-appcast.yml) jobs verify published data. |
 
-Assinatura durante a publicacao:
+The build workflows explicitly set `AUTO_UPDATE_REQUIRE_FEED_SIGNATURE=true`.
+Follow the [release workflow](release_guide.md#processo-recomendado) to publish
+the signed artifacts together. Never put the private key in a desktop build.
 
-```bash
-python tool/appcast/appcast_manager.py update \
-  --appcast appcast.xml \
-  --version-short 1.7.0 \
-  --full-version 1.7.0+1 \
-  --asset-url https://github.com/.../PlugAgente-Setup-1.7.0.exe \
-  --asset-size 21173534 \
-  --asset-sha256 <sha> \
-  --signing-private-key "$APPCAST_SIGNING_PRIVATE_KEY"
-```
-
-A flag `--signing-private-key` e opcional. Quando ausente, o item e
-publicado sem `plug:edSignature` (compatibilidade com o pipeline atual). Ao
-ativar `AUTO_UPDATE_REQUIRE_FEED_SIGNATURE=true` no cliente, exiga assinatura
-em todos os pipelines de release antes de promover a uma proxima versao
-publica para evitar bloqueio do fluxo silencioso.
+### Key rotation
 
 Rotacao de chaves: `AUTO_UPDATE_FEED_PUBLIC_KEY` aceita lista CSV de
 chaves base64. Use isso para janela de rotacao sem outage:
@@ -487,11 +472,11 @@ Workflows que consomem esse tooling:
 
 | Workflow | Funcao |
 | --- | --- |
-| `.github/workflows/release.yml` | Build + signtool gate + publica release. |
+| `.github/workflows/release.yml` | Build the installer, verify the payload and publish the release with a signed manifest. |
 | `.github/workflows/release-preflight.yml` | Ensaio sem commit/tag/release; valida helper e schema do status JSON. |
-| `.github/workflows/update-appcast.yml` | Atualiza `appcast.xml` (com `plug:edSignature` quando `APPCAST_SIGNING_PRIVATE_KEY` esta configurado), valida e publica o Pages artifact. |
+| `.github/workflows/update-appcast.yml` | Sign the feed item, validate it and deploy the Pages artifact. |
 | `.github/workflows/validate-appcast.yml` | Roda diariamente contra o feed publicado e tambem manualmente. |
-| `.github/workflows/feed-smoke.yml` | Probe diario do feed publicado; checa shape, `plug:sha256` obrigatorio e `plug:edSignature` (quando a chave publica esta configurada como secret). |
+| `.github/workflows/feed-smoke.yml` | Check the published feed with the configured public keys. |
 
 Teste local rapido do tooling Python:
 

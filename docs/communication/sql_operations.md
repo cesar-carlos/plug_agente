@@ -1,32 +1,27 @@
 # SQL operations: journal and transaction integration
 
-Private publication fixture columns may opt into MSSQL `temporalStorage: datetime2_3` with scalar `date`. It creates DATETIME2(3), preserves UTC seconds/milliseconds and nullability, and rejects offsets, missing zones, invalid calendars or excess precision instead of truncating. Without it DATE stays date-only. FK and audit columns must match storage. Existing cases/publications are unchanged; use a new session and compatible remote runner. `test/tool/persona_publication_temporal_native_test.dart` requires explicit disposable loopback MSSQL variables and never reads operational DSNs.
+**Never retry an operation with an unknown outcome.** If a timeout or
+disconnect follows dispatch, use `sql.operation.get` and reconcile the
+business result. A cancellation request cannot establish rollback.
 
-Current scope: PostgreSQL, SQL Server and SQL Anywhere. Firebird cases and
-four-engine matrices in dated sections are retained as historical evidence;
-Firebird is no longer supported. Current acceptance requires the three-engine
-matrix and all gates in the [release manifest](../../contracts/persona-v2-release.json).
-The stable 1.9.0+1 installer and appcast were published under an owner-approved
-exception with 5% initial rollout. All persona-v2 gates remain pending. See the
-[release record](../install/release_guide.md#publicação-estável-da-v1901).
-Never retry an unknown operation.
+| Task | Reference |
+| --- | --- |
+| Verify physical identity and metadata | [Source discovery](source_discovery.md) and [structural guard](#structural-operation-guard-in-development) |
+| Check opt-in, limits and version negotiation | [Transport and opt-in](#negotiated-transport-and-homologation-opt-in) |
+| Trace an operation from startup to commit | [Journal](#durable-identity-and-startup), [execution](#transaction-execution) and [SQL subset](#initial-sql-subset) |
+| Handle an interruption | [Outcomes and cancellation](#outcomes-and-cancellation) |
+| Review evidence and remaining work | [Real-engine matrix](#mandatory-real-engine-matrix), [private fixtures](#private-publication-matrix) and [release criteria](../install/release_guide.md#release-eligibility) |
 
-For physical identity and structural inspection, see
-[source discovery](source_discovery.md).
+The current scope covers PostgreSQL, SQL Server and SQL Anywhere. Dated
+four-engine runs retain Firebird results for historical reference only.
+The [stable build exceptions](../install/release_guide.md#stable-release-exceptions)
+leave coordinated persona-v2 acceptance pending.
 
-## Concurrent chain evidence
+## Dispatch and response delivery
 
-The isolated chain observer serializes metadata file appends before returning
-each RPC response. Windows concurrent append handles must not lose/interleave
-records used to count dispatches. A failed write remains a fixture failure and
-blocks later writes; malformed or missing evidence is never ignored to pass a
-test. This changes only the observer, not SQL execution, journals or authority.
-The regression uses a private temporary file and concurrent delegated responses.
-
-The agent now registers `sql.operation.execute`, `sql.operation.get` and
-`sql.operation.cancel` in the dispatcher. Production installer/appcast publishing
-remains blocked by contracts/persona-v2-release.json. The hub forwards only after
-sqlOperations version 1 negotiation. Legacy sql.executeBatch is not a substitute.
+The dispatcher registers `sql.operation.execute`, `sql.operation.get` and
+`sql.operation.cancel`. The hub forwards these methods only after
+`sqlOperations` v1 negotiation. Never substitute `sql.executeBatch`.
 
 The agent's response ACK retry mechanism is distinct from hub request replay:
 `sql.operation.*` responses are not in the `sql.execute`/`sql.executeBatch` ACK
@@ -35,6 +30,15 @@ execution. The [contract review backlog](socket_communication_backlog.md#contrac
 records the resolved compact-error defect and remaining acceptance gaps.
 Operation refusals retain their RPC ID and safe failure code through outgoing
 validation, with structured error data and `retryable: false`.
+
+## Concurrent chain evidence
+
+The isolated chain observer serializes metadata file appends before returning
+each RPC response. Concurrent Windows handles must preserve the records used to
+count dispatches. A failed write fails the fixture and blocks later writes.
+Malformed or missing evidence invalidates the run. The regression uses a
+private temporary file and concurrent delegated responses. This behavior
+applies only to the observer.
 
 ## Structural operation guard in development
 
@@ -574,6 +578,8 @@ remaining apply/rollback, shell-activation and OS matrix blockers are in
 Production gates remain blocked. Prepare/cancel cycles are not automatic-apply acceptance.
 
 ## Private publication matrix
+
+Private publication fixture columns may opt into MSSQL `temporalStorage: datetime2_3` with scalar `date`. It creates DATETIME2(3), preserves UTC seconds/milliseconds and nullability, and rejects offsets, missing zones, invalid calendars or excess precision instead of truncating. Without it DATE stays date-only. FK and audit columns must match storage. Existing cases/publications are unchanged; use a new session and compatible remote runner. `test/tool/persona_publication_temporal_native_test.dart` requires explicit disposable loopback MSSQL variables and never reads operational DSNs.
 
 The operator companion accepts typed composite foreign keys and insertAudit
 copy triggers only inside the owned publication_* fixture namespace. Targets

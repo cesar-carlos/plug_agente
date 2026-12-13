@@ -60,10 +60,15 @@ and cancellation handlers.
 - [SqlOperationJournalDatabase](../lib/infrastructure/stores/sql_operation_journal_database.dart)
   has an independent schema and durable operation journal. Its lifecycle and
   recovery rules are documented in [SQL operations](communication/sql_operations.md).
-- `flutter_secure_storage` stores ODBC credentials, hub authentication, token
-  secrets, signing keys and action secrets through dedicated stores. The Windows
-  backend coordinates processes; old binaries require a coordinated upgrade.
-- `shared_preferences` stores lightweight preferences.
+- [Windows secure storage](../third_party/flutter_secure_storage_windows/README.md)
+  protects credentials, tokens and action secrets. The current source uses machine
+  DPAPI with a private file ACL. Update probation opens the vault read-only.
+  After migration, older binaries cannot read it. Follow the
+  [upgrade precautions](install/installation_guide.md#before-upgrading).
+- [Bootstrap](../lib/bootstrap/bootstrap_service_locator.dart) loads global
+  settings and migrates legacy user preferences. [ODBC settings](../lib/infrastructure/settings/odbc_connection_settings.dart)
+  use this store for pool size, timeouts and buffering.
+
 - Local backup export omits secure-storage secrets by default. Explicit opt-in
   includes eligible secrets; the [backup manifest](backup/local_backup_manifest.schema.json)
   records the selected scope.
@@ -82,11 +87,7 @@ Action-specific approval, redaction and execution controls are indexed in
 
 ## Development and release status
 
-The repository contains implemented features under ongoing homologation.
-The [persona-v2 manifest](../contracts/persona-v2-release.json) remains
-`ready: false`. Production installer/appcast publication and Windows automatic
-application are still blocked. Isolated fixtures and historical engine runs do
-not certify the full installed lifecycle or authorize production publication.
-
-Use the [documentation index](readme.md) for operating guides and the
-[implementation index](implemente/readme.md) for current acceptance work.
+Use the [testing guide](testing/readme.md) for local checks and the
+[implementation plans](implemente/readme.md) for acceptance evidence.
+The [release criteria](install/release_guide.md#release-eligibility) distinguish
+individual builds from coordinated persona-v2 acceptance and automatic updates.

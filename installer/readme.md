@@ -20,48 +20,20 @@ Transition acceptance is still in progress. Do not publish this candidate as
 a completed automatic updater; production distribution remains subject to the
 coordinated release gate. Consulte o [estado detalhado](../docs/implemente/plano_auto_update_evolution.md).
 
-## SignPath opcional
+<a id="signpath-opcional"></a>
 
-Referência histórica: desativado nos fluxos oficiais. O build recusa
-`--prepare-signpath`, PFX e flags de confiança conflitantes.
+## Historical SignPath integration
 
-A SignPath Foundation recusou a candidatura em 2026-10-06 por visibilidade pública
-insuficiente. A integração fica disponível para uma eventual contratação ou
-nova aprovação; não é dependência do modo `manifest`.
+The SignPath Foundation declined the application on 2026-10-06 because
+the project did not meet its public visibility criteria. The archived
+integration staged components and the uninstaller before the final installer.
+Its intermediate files in `installer/signpath-work` are unsuitable for distribution.
 
-Os provedores opcionais `pfx` e `signpath` mantêm Authenticode obrigatório em
-produção. SignPath faz duas solicitações: componentes e uninstaller, depois
-instalador final. A política SignPath deve exigir aprovação manual de cada
-solicitação. A preparação local usa `python installer/build_installer.py --prepare-signpath`.
-Entradas intermediárias em `installer/signpath-work` não são artefatos de distribuição.
-
-After approval, configure:
-
-| GitHub setting | Purpose |
-| --- | --- |
-| Secret `SIGNPATH_API_TOKEN` | Submitter token limited to the approved project/policy |
-| Variable `SIGNPATH_ORGANIZATION_ID` | Approved organization ID |
-| Variable `SIGNPATH_PROJECT_SLUG` | Project slug |
-| Variable `SIGNPATH_SIGNING_POLICY_SLUG` | Policy requiring manual approval |
-| Variable `SIGNPATH_COMPONENTS_CONFIGURATION` | Slug for imported `signpath-components.xml` |
-| Variable `SIGNPATH_INSTALLER_CONFIGURATION` | Slug for imported `signpath-installer.xml` |
-
-Keep the existing feed secrets `APPCAST_SIGNING_PRIVATE_KEY` and
-`AUTO_UPDATE_FEED_PUBLIC_KEY`. Confirm MFA and author/reviewer/approver roles,
-configure SignPath's GitHub trusted build integration, import the two XML
-configurations and validate a release with `dry_run=true` and
-`signing_provider=signpath` before production publication. The remote service
-cannot be tested until approval and these settings exist.
-
-All executables receive the same logical product name and full application
-version before signing. Inno stores padded strings in its version resources;
-the workflow passes those exact strings as metadata restriction parameters.
-It preserves the original uninstaller bytes, including Inno's internal checks.
-Dart AOT payloads survive metadata editing and are exercised with `--help`.
-Returned files must have unchanged executable content, trusted Authenticode
-signatures and the same certificate across components and installer. Bundle,
-input and configuration hashes prevent reusing signing inputs after changes.
-Third-party DLLs are included without signing them as project-owned code.
+The [current builder](build_installer.py) rejects `--prepare-signpath`,
+local signing certificates and providers other than `manifest`.
+The [official workflow](../.github/workflows/release.yml) exposes only
+`manifest`. Use the [release guide](../docs/install/release_guide.md#release-eligibility)
+for required keys, verification and approval.
 
 The installer displays the privacy notice before installation and copies the
 MIT and Montserrat licenses. The interface uses bundled fonts without Google
@@ -103,13 +75,10 @@ Esse comando executa:
 3. Compila e valida também `updater/plug_update_service.exe`, `plug_update_client.exe` e `plug_update_worker.exe`. O instalador coloca controle em `%ProgramFiles%\PlugAgenteUpdater` e workers em `workers/<versão+build>`, fora do bundle substituído. `build_installer.py` compila o parâmetro `MyAppWorkerVersion` a partir do `pubspec.yaml`.
 4. Validacao de que `plug_agente.exe`, `plug_update_helper.exe` e
    `plug_agente_elevated_runner.exe` estao no bundle Release.
-5. Assinatura do aplicativo, helper, runner elevado, servico, cliente e worker.
-   Obrigatória para os provedores `pfx` e `signpath`; `manifest` usa Ed25519
-   no feed e manifesto, sem Authenticode nos executáveis.
-6. `ISCC installer/setup.iss`. Com certificado, o ISCC recebe `SignTool` e
-   `SignedUninstaller=yes` para assinar o setup e o uninstaller embutido.
-7. `signtool verify` no `PlugAgente-Setup-<versao>.exe` quando a assinatura
-   estiver configurada.
+5. Check embedded feed public keys in the application and native updater client.
+6. Compile [setup.iss](setup.iss) with ISCC and verify the resulting package
+   against its [local build evidence](../docs/install/release_guide.md#processo-local-manual).
+   The release workflow signs the distribution manifest and feed with Ed25519.
 
 Quando o ambiente ou `.env` define `AUTO_UPDATE_FEED_URL`,
 `AUTO_UPDATE_CHANNEL`, `AUTO_UPDATE_REQUIRE_VALID_SIGNATURE`,
@@ -117,12 +86,9 @@ Quando o ambiente ou `.env` define `AUTO_UPDATE_FEED_URL`,
 injeta esses valores via `--dart-define`. Sem override de feed, o app usa o
 feed oficial padrao.
 
-`AUTO_UPDATE_REQUIRE_VALID_SIGNATURE` controla um gate em dois niveis: o lado
-Dart bloqueia o spawn quando `plug_update_helper.exe` nao esta com Authenticode
-valido; o helper nativo bloqueia o `setup.exe` quando o instalador nao esta
-assinado. O provedor `manifest` desliga somente Authenticode, no Dart e no
-contrato nativo; a assinatura Ed25519 continua obrigatória. Os demais provedores
-mantêm ambos os tipos de assinatura em produção.
+The builder requires `AUTO_UPDATE_REQUIRE_VALID_SIGNATURE=false`,
+`WINDOWS_CODE_SIGNING_REQUIRED=false` and `AUTO_UPDATE_REQUIRE_FEED_SIGNATURE=true`.
+It supplies these defaults when unset and rejects conflicting values.
 
 O build embute as mesmas chaves públicas no Dart e no supervisor nativo. O
 canal também é compilado no setup, para enrollment e `install-mode.ini`.
