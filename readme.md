@@ -12,6 +12,7 @@ The supported databases are SQL Server, PostgreSQL and SQL Anywhere.
 | Connect a database | [ODBC settings and driver examples](docs/database/readme.md) |
 | Integrate a hub | [Socket.IO and JSON-RPC contracts](docs/communication/readme.md) |
 | Develop and test | [Windows development setup](docs/testing/readme.md#run-on-windows) and [local checks](docs/testing/readme.md#local-checks) |
+| Build a test installer without publishing | [Local Windows build](docs/install/release_guide.md#instalador-local-para-testes) |
 | Review a release | [Changelog](CHANGELOG.md) and [publication criteria](docs/install/release_guide.md#release-eligibility) |
 
 The [documentation index](docs/readme.md) also covers troubleshooting,

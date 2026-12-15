@@ -3,6 +3,10 @@
 Este diretorio contem os artefatos e scripts locais para gerar o instalador
 Windows.
 
+Para gerar um **instalador de teste sem publicar**, execute
+`python installer/build_local.py` na raiz do projeto. O comando compila
+`HEAD` em uma cópia temporária. Veja [versão, pré-requisitos e arquivos gerados](../docs/install/release_guide.md#instalador-local-para-testes).
+
 ## Atualização sem certificado comercial
 
 O modo gratuito usa `signing_provider=manifest` no workflow **Publish Windows Release**

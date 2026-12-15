@@ -1,6 +1,83 @@
 # Guia de Release e Versionamento
 
-[Windows guides](readme.md) · [Preflight](#pre-validacao-local-antes-do-ci) · [Publication workflow](#processo-recomendado) · [Local build](#processo-local-manual) · [Exception history](#stable-release-exceptions)
+[Windows guides](readme.md) · [Teste sem publicar](#instalador-local-para-testes) · [Preflight](#pre-validacao-local-antes-do-ci) · [Publication workflow](#processo-recomendado) · [Local build](#processo-local-manual) · [Exception history](#stable-release-exceptions)
+
+## Instalador local para testes
+
+Na raiz do projeto, execute no PowerShell do Windows
+
+```powershell
+python installer/build_local.py
+```
+
+Se o Git acusar `detected dubious ownership`, confirme a origem e o dono
+da pasta. Para um repositório confiável de outro usuário do Windows, use
+o comando abaixo. A exceção vale apenas para a leitura desta pasta durante
+a execução e não altera a configuração global do Git.
+
+```powershell
+python installer/build_local.py --trust-checkout
+```
+
+O [comando local](../../installer/build_local.py) usa **somente o último commit
+da branch atual** (`HEAD`). Alterações ainda sem commit, mesmo adicionadas ao
+índice, ficam de fora. Confira a origem com `git log -1 --oneline` e
+`git status --short`. Para compilar alterações em andamento diretamente na
+pasta de trabalho, consulte o [fluxo manual](#processo-local-manual).
+
+O comando incrementa o patch e usa build 1. Por exemplo, de `1.9.5+1` gera
+`1.9.6+1`. Repetir o comando sobre o mesmo commit mantém a versão e cria
+outra pasta. Para testar uma sequência de versões, escolha explicitamente
+uma versão curta superior à de `HEAD` e um número de build positivo.
+
+```powershell
+python installer/build_local.py --version 1.9.6+2
+```
+
+### Preparar a máquina
+
+- Use Git com acesso ao repositório, Python 3.12 ou superior, Flutter para
+  Windows e Visual Studio com a carga de trabalho de C++ para desktop.
+  Confira `flutter doctor -v`. Instale Inno Setup 6 ou 7. Se estiver fora
+  dos diretórios padrão, inclua a pasta de `ISCC.exe` no `PATH`.
+- Configure a [chave pública Ed25519 do feed](auto_update_setup.md#github-actions-configuration)
+  em `AUTO_UPDATE_FEED_PUBLIC_KEY` no ambiente ou no `.env` da raiz. O ambiente
+  tem prioridade. O script não copia o `.env` local. Dispensa chave privada,
+  certificado Authenticode e credenciais de publicação.
+- A compilação pode baixar dependências do Flutter e a biblioteca nativa
+  ODBC. Reserve espaço para uma compilação completa na pasta temporária.
+
+### Conferir o resultado
+
+1. O comando exporta o commit para uma pasta temporária. Nela, ajusta
+   `pubspec.yaml`, registra `Status: local` no changelog e sincroniza a versão
+   do aplicativo e do Inno Setup.
+2. A pré-validação verifica versões e ferramentas sem consultar tags remotas.
+   O [compilador do instalador](../../installer/build_installer.py) gera o
+   pacote Windows. Uma segunda verificação confere o instalador e a presença
+   da chave no aplicativo e no cliente de atualização antes de salvar a saída.
+3. Abra o caminho impresso no final. Cada pasta
+   `installer/dist/teste-local-<versão+build>-<commit>-<id>/` contém o
+   `PlugAgente-Setup-<versão>.exe`, o resumo `.exe.sha256` e o registro
+   `.keys.json`. O nome do executável omite o número de build. Guarde os
+   três arquivos juntos. A cópia de compilação é removida ao terminar.
+
+Para conferir o arquivo após copiá-lo, execute na pasta do instalador
+
+```powershell
+$exe = Get-Item -Path .\PlugAgente-Setup-*.exe
+$esperado = (Get-Content -LiteralPath "$($exe.FullName).sha256" -Raw).Split(' ')[0]
+if ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash -ne $esperado) {
+    throw 'O SHA-256 diverge. Descarte esta cópia.'
+}
+```
+
+**Use uma VM de teste.** O pacote usa o mesmo `AppId` da instalação regular
+e pode atualizar uma instalação existente. O Windows pode indicar publicador
+desconhecido. A geração termina sem executar o instalador, criar commit ou
+tag, acionar o workflow, publicar uma release ou atualizar o appcast.
+O pacote mantém o feed padrão se o ambiente não definir outro. O teste
+local não autoriza distribuição nem habilita a aplicação automática.
 
 <a id="bloqueio-coordenado-persona-v2"></a>
 

@@ -19,6 +19,7 @@ automatic updates. See the [remaining acceptance work](../implemente/plano_auto_
 | --- | --- |
 | Check Windows compatibility, prerequisites and startup behavior | [Requirements](requirements.md) |
 | Install, uninstall and verify the application | [Installation guide](installation_guide.md) |
+| Build a local test installer without publishing | [One-command Windows build](release_guide.md#instalador-local-para-testes) |
 | Prepare versions, signing, builds and release publication | [Release guide](release_guide.md) |
 | Choose service enrollment or optional repair | [Installer modes and switches](installation_guide.md#updater-authorization) |
 | Configure feeds and diagnose the updater | [Auto-update guide](auto_update_setup.md) |
