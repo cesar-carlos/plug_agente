@@ -63,6 +63,21 @@ void main() {
       verify(() => repository.getCurrentConfigMetadata()).called(1);
     });
 
+    test('discard pending profile from the previous installation when the cache is reset', () async {
+      final old = Completer<Result<Config>>();
+      when(() => repository.getCurrentConfigMetadata()).thenAnswer((_) => old.future);
+      final pending = provider.loadSnapshot();
+      provider.clearCache();
+      when(
+        () => repository.getCurrentConfigMetadata(),
+      ).thenAnswer((_) async => Success(_validConfig().copyWith(hubProfileVersion: 10)));
+      final after = provider.loadSnapshot();
+      old.complete(Success(_validConfig()));
+      expect(await pending, isNull);
+      expect((await after)?['profile_version'], 10);
+      expect((await provider.loadSnapshot())?['profile_version'], 10);
+    });
+
     test('should reuse cached snapshot until TTL expires', () async {
       when(() => repository.getCurrentConfigMetadata()).thenAnswer(
         (_) async => Success(_validConfig()),

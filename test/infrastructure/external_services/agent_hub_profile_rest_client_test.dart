@@ -191,10 +191,10 @@ void main() {
         );
       }
       return Response(
-        requestOptions: RequestOptions(path: '/api/v1/agents/agent-1/profile'),
+        requestOptions: RequestOptions(path: '/api/v1/agents/catalog/agent-1'),
         statusCode: 200,
         data: <String, dynamic>{
-          'agent': <String, dynamic>{'profileVersion': 1},
+          'agent': <String, dynamic>{'agentId': 'agent-1', 'profileVersion': 1},
         },
       );
     });
@@ -273,6 +273,30 @@ void main() {
 
     check(result.isError()).isTrue();
     expect(result.exceptionOrNull().toString(), contains('Forbidden agent'));
+  });
+
+  test('document conflict is not a profile version conflict', () async {
+    when(
+      () => dio.patch<dynamic>(
+        any(),
+        data: any(named: 'data'),
+        options: any(named: 'options'),
+      ),
+    ).thenAnswer(
+      (_) async => Response<dynamic>(
+        requestOptions: RequestOptions(path: '/'),
+        statusCode: 409,
+        data: {'code': 'AGENT_DOCUMENT_CONFLICT'},
+      ),
+    );
+    final result = await client.patchProfile(
+      serverUrl: 'https://hub.example',
+      agentId: 'agent-1',
+      accessToken: 'jwt',
+      body: {'name': 'A'},
+    );
+    expect(result.exceptionOrNull(), isA<domain.ValidationFailure>());
+    expect((result.exceptionOrNull()! as domain.ValidationFailure).context['code'], 'AGENT_DOCUMENT_CONFLICT');
   });
 
   test('should map 409 to Failure', () async {
@@ -785,13 +809,14 @@ void main() {
       ),
     ).thenAnswer(
       (_) async => Response(
-        requestOptions: RequestOptions(path: '/api/v1/agents/agent-1/profile'),
+        requestOptions: RequestOptions(path: '/api/v1/agents/catalog/agent-1'),
         statusCode: 200,
         headers: Headers.fromMap(<String, List<String>>{
           'x-request-id': <String>['req-fetch-1'],
         }),
         data: <String, dynamic>{
           'agent': <String, dynamic>{
+            'agentId': 'agent-1',
             'profileVersion': 6,
             'name': 'ACME',
             'tradeName': 'ACME',
@@ -819,6 +844,9 @@ void main() {
     );
 
     check(result.isSuccess()).isTrue();
+    verify(
+      () => dio.get<dynamic>('https://hub.example/api/v1/agents/catalog/agent-1', options: any(named: 'options')),
+    ).called(1);
     check(result.getOrNull()?.profileVersion).equals(6);
     check(result.getOrNull()?.agentPayload['name']).equals('ACME');
   });

@@ -35,6 +35,8 @@ final class AgentProfileSaveHubPartialFailure extends AgentProfileSaveOutcome {
 
   bool get canRetry => failure.isTransient || failure is ProfileVersionConflictFailure;
 
+  bool get isDocumentConflict => failure.context['code'] == 'AGENT_DOCUMENT_CONFLICT';
+
   bool get isVersionConflict => failure is ProfileVersionConflictFailure;
 }
 

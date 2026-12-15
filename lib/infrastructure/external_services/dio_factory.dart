@@ -67,6 +67,7 @@ class DioFactory {
 
   static Dio createDio({
     bool? acceptBadCertificates,
+    bool sensitive = false,
     Duration? requestTimeout,
   }) {
     final shouldAccept = acceptBadCertificates ?? _shouldAcceptBadCertificates();
@@ -83,7 +84,7 @@ class DioFactory {
           'User-Agent': '${AppConstants.appName}/${AppConstants.appVersion} (Windows)',
         },
         persistentConnection: true,
-        followRedirects: true,
+        followRedirects: !sensitive,
       ),
     );
 
@@ -108,7 +109,7 @@ class DioFactory {
       ),
     );
 
-    dio.interceptors.add(LogInterceptor());
+    if (!sensitive) dio.interceptors.add(LogInterceptor());
     dio.interceptors.add(GetRetryInterceptor(dio: dio));
 
     return dio;

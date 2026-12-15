@@ -5,6 +5,7 @@ import 'package:plug_agente/core/theme/theme.dart';
 import 'package:plug_agente/domain/errors/failure_extensions.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/presentation/pages/config/widgets/websocket/websocket_config_controller.dart';
+import 'package:plug_agente/presentation/pages/websocket_settings/installation_recovery_dialog.dart';
 import 'package:plug_agente/presentation/pages/websocket_settings/websocket_config_form_controller.dart';
 import 'package:plug_agente/presentation/providers/auth_provider.dart';
 import 'package:plug_agente/presentation/providers/config_provider.dart';
@@ -177,6 +178,16 @@ class _ServerCard extends StatelessWidget {
                   isPrimary: false,
                   isLoading: vm.isAuthenticating,
                   onPressed: canSubmit ? () => unawaited(onLoginOrLogout()) : null,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppButton(
+                  label: l10n.installationRecover,
+                  isPrimary: false,
+                  onPressed: vm.isAuthenticating || vm.isConnectionBusy
+                      ? null
+                      : () => unawaited(
+                          showInstallationRecovery(context, server: formController.serverUrlController.text),
+                        ),
                 ),
                 if (vm.isWaitingForHub) ...[
                   const SizedBox(height: AppSpacing.sm),

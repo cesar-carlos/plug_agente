@@ -112,6 +112,12 @@ class _WebSocketSettingsPageState extends State<WebSocketSettingsPage> {
       return;
     }
     final source = provider ?? context.read<ConfigProvider>();
+    if (_formController.fieldsInitialized &&
+        !source.isLoading &&
+        source.currentConfig != null &&
+        _formController.agentIdController.text != source.currentConfig!.agentId) {
+      _formController.resetForConfig();
+    }
     if (!_formController.fieldsInitialized && !source.isLoading && source.currentConfig != null) {
       _formController.initializeFromConfig(source.currentConfig);
       // Force rebuild so children that depend on the controller text pick up

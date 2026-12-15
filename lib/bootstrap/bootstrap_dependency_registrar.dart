@@ -150,6 +150,7 @@ import 'package:plug_agente/application/use_cases/prepare_elevated_action_runner
 import 'package:plug_agente/application/use_cases/preview_agent_action_definition.dart';
 import 'package:plug_agente/application/use_cases/push_agent_profile_to_hub.dart';
 import 'package:plug_agente/application/use_cases/reconcile_agent_action_executions.dart';
+import 'package:plug_agente/application/use_cases/recover_agent_installation.dart';
 import 'package:plug_agente/application/use_cases/refresh_auth_token.dart';
 import 'package:plug_agente/application/use_cases/reload_odbc_runtime_dependencies.dart';
 import 'package:plug_agente/application/use_cases/revoke_client_token.dart';
@@ -308,6 +309,7 @@ import 'package:plug_agente/infrastructure/external_services/auth_client.dart';
 import 'package:plug_agente/infrastructure/external_services/connected_agents_rest_client.dart';
 import 'package:plug_agente/infrastructure/external_services/dio_factory.dart';
 import 'package:plug_agente/infrastructure/external_services/hub_availability_probe.dart';
+import 'package:plug_agente/infrastructure/external_services/installation_recovery_client.dart';
 import 'package:plug_agente/infrastructure/external_services/jwt_jwks_verifier.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_batched_streaming_query_source.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_database_gateway.dart';
@@ -377,6 +379,7 @@ import 'package:plug_agente/infrastructure/stores/flutter_secure_token_secret_st
 import 'package:plug_agente/infrastructure/stores/hub_session_store.dart';
 import 'package:plug_agente/infrastructure/stores/in_memory_authorization_decision_cache.dart';
 import 'package:plug_agente/infrastructure/stores/in_memory_revoked_token_store.dart';
+import 'package:plug_agente/infrastructure/stores/installation_credential_store.dart';
 import 'package:plug_agente/infrastructure/stores/noop_agent_action_secret_store.dart';
 import 'package:plug_agente/infrastructure/stores/noop_hub_auth_secret_store.dart';
 import 'package:plug_agente/infrastructure/stores/noop_odbc_credential_secret_store.dart';

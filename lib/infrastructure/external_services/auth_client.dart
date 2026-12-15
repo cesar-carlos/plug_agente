@@ -9,16 +9,28 @@ import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/repositories/i_auth_client.dart';
 import 'package:plug_agente/domain/value_objects/auth_credentials.dart';
 import 'package:plug_agente/infrastructure/errors/failure_converter.dart';
+import 'package:plug_agente/infrastructure/stores/installation_credential_store.dart';
 import 'package:result_dart/result_dart.dart';
 
 class AuthClient implements IAuthClient {
-  AuthClient(this._dio);
+  AuthClient(this._dio, {InstallationCredentialStore? installations}) : _installations = installations;
+  final InstallationCredentialStore? _installations;
   final Dio _dio;
 
   @override
   Future<Result<AuthToken>> login(
     String serverUrl,
     AuthCredentials credentials,
+  ) async {
+    final stored = await _installations?.read(serverUrl, credentials.agentId);
+    if (stored != null && stored.isError()) return Failure(stored.exceptionOrNull()!);
+    return loginWithInstallation(serverUrl, credentials, stored?.getOrThrow().value);
+  }
+
+  Future<Result<AuthToken>> loginWithInstallation(
+    String serverUrl,
+    AuthCredentials credentials,
+    InstallationCredential? installation,
   ) async {
     DioException? lastFallbackError;
     try {
@@ -29,6 +41,7 @@ class AuthClient implements IAuthClient {
             'username': credentials.username,
             'password': credentials.password,
             'agentId': credentials.agentId,
+            ...?installation?.loginFields,
           },
         ),
         (
@@ -63,6 +76,7 @@ class AuthClient implements IAuthClient {
           final response = await _dio.post<Map<String, dynamic>>(
             url,
             data: attempt.payload,
+            options: installation == null ? null : Options(followRedirects: false),
           );
 
           if (kDebugMode) {
@@ -86,7 +100,7 @@ class AuthClient implements IAuthClient {
 
           return Failure(_mapHttpStatusToFailure(response.statusCode));
         } on DioException catch (e) {
-          if (_shouldTryNextEndpoint(e)) {
+          if (installation == null && _shouldTryNextEndpoint(e)) {
             lastFallbackError = e;
             continue;
           }
@@ -100,6 +114,18 @@ class AuthClient implements IAuthClient {
 
       return Failure(domain.ValidationFailure('Login failed'));
     } on DioException catch (e, stackTrace) {
+      if (installation != null) {
+        return Failure(
+          domain.ServerFailure.withContext(
+            message: 'Installation login failed',
+            context: {
+              'statusCode': ?e.response?.statusCode,
+              'operation': 'agentLogin',
+              'errorType': e.type.name,
+            },
+          ),
+        );
+      }
       developer.log(
         'AuthClient: DioException',
         name: 'auth_client',
@@ -124,6 +150,14 @@ class AuthClient implements IAuthClient {
         ),
       );
     } on Exception catch (e, stackTrace) {
+      if (installation != null) {
+        return Failure(
+          domain.ServerFailure.withContext(
+            message: 'Installation login failed',
+            context: {'errorType': e.runtimeType.toString()},
+          ),
+        );
+      }
       developer.log(
         'AuthClient: Unexpected error',
         name: 'auth_client',

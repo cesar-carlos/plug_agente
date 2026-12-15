@@ -3916,6 +3916,75 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wsFieldAgentId => 'Agent ID';
 
   @override
+  String get installationRecover => 'Recover existing agent';
+
+  @override
+  String get installationConflict =>
+      'This tax ID is already registered. Sign in as the owner to recover the previous installation or check the document. Local edits have not been synced.';
+
+  @override
+  String get installationOwner =>
+      'Enter the owner account email and password. Check the server address before continuing.';
+
+  @override
+  String get installationFind => 'Find agents';
+
+  @override
+  String get installationChoose => 'Select the original agent for this database.';
+
+  @override
+  String get installationWarning =>
+      'Confirming replaces the local ID and profile with the server record and retires the previous installation. Check the company and local database before reconnecting. Review local permissions.';
+
+  @override
+  String get installationConfirm => 'Confirm recovery';
+
+  @override
+  String get installationDone => 'Agent recovered. Check local client permissions.';
+
+  @override
+  String get installationEmpty => 'No matching active agent on this account. Check the tax ID or contact support.';
+
+  @override
+  String get installationSession =>
+      'The original agent is online. Disconnect the other installation before continuing.';
+
+  @override
+  String get installationChanged => 'The installation changed. Reload your agents before confirming.';
+
+  @override
+  String get installationForbidden => 'Access denied. Check the owner account and password.';
+
+  @override
+  String get installationUnavailable => 'This server does not support installation recovery. Update the hub.';
+
+  @override
+  String get installationStorage => 'Cannot save the recovery. Check secure storage and resume with the same account.';
+
+  @override
+  String get installationVerify =>
+      'The switch is not confirmed on this computer. Resume recovery with the same account to verify access.';
+
+  @override
+  String get installationProfile => 'Cannot validate the original profile. Check the server record before continuing.';
+
+  @override
+  String get installationConnect => 'Identity recovered. Connection failed. Check the network and reconnect.';
+
+  @override
+  String get installationConfig =>
+      'The configuration is in use or linked to a different record. Check the selected agent and database.';
+
+  @override
+  String get installationDatabase => 'Configure and save your local database before recovering the agent.';
+
+  @override
+  String get installationUrl => 'Use a valid HTTPS address or a local server.';
+
+  @override
+  String get installationNetwork => 'Could not complete the request. Check the server and network.';
+
+  @override
   String get wsFieldUsername => 'Username';
 
   @override

@@ -120,7 +120,7 @@ class AgentHubProfileRestClient implements IAgentHubProfileGateway {
       return Failure(validation.exceptionOrNull()!);
     }
 
-    final url = AgentHubProfileHttpSupport.profileUrl(serverUrl, agentId);
+    final url = AgentHubProfileHttpSupport.catalogUrl(serverUrl, agentId);
 
     return HubHttpAuthRetry.execute(
       serverUrl: serverUrl,
@@ -163,8 +163,17 @@ class AgentHubProfileRestClient implements IAgentHubProfileGateway {
             ),
           );
         }
+        final agent = AgentHubProfileHttpSupport.readJsonMap(data['agent']);
+        if (agent == null || agent['agentId'] != agentId.trim()) {
+          return Failure(
+            domain.ServerFailure.withContext(
+              message: 'Catalog identity does not match requested agent',
+              context: const {'operation': _fetchOperation},
+            ),
+          );
+        }
         return AgentHubProfileHttpSupport.parseAgentCatalog(
-          data['agent'],
+          agent,
           operation: _fetchOperation,
         );
       }

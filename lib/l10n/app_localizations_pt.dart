@@ -3921,6 +3921,78 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wsFieldAgentId => 'ID do agente';
 
   @override
+  String get installationRecover => 'Recuperar agente existente';
+
+  @override
+  String get installationConflict =>
+      'Este CPF/CNPJ já está cadastrado. Entre com a conta proprietária para recuperar a instalação anterior ou revise o documento. Os dados locais ainda não foram sincronizados.';
+
+  @override
+  String get installationOwner =>
+      'Use o e-mail e a senha da conta proprietária. Verifique o endereço do servidor antes de continuar.';
+
+  @override
+  String get installationFind => 'Buscar agentes';
+
+  @override
+  String get installationChoose => 'Selecione o cadastro original para este banco de dados.';
+
+  @override
+  String get installationWarning =>
+      'Ao confirmar, esta instalação usará o ID e o perfil do servidor. A instalação anterior perderá o acesso. Confira a empresa e o banco local antes da reconexão. As permissões locais precisam ser revisadas.';
+
+  @override
+  String get installationConfirm => 'Confirmar recuperação';
+
+  @override
+  String get installationDone => 'Agente recuperado. Confira as autorizações locais dos clientes.';
+
+  @override
+  String get installationEmpty =>
+      'Nenhum agente ativo compatível nesta conta. Confira o documento ou contate o suporte.';
+
+  @override
+  String get installationSession =>
+      'O agente original está conectado. Desconecte a outra instalação antes de continuar.';
+
+  @override
+  String get installationChanged => 'A instalação mudou. Consulte os agentes novamente antes de confirmar.';
+
+  @override
+  String get installationForbidden => 'Acesso negado. Confira a conta proprietária e a senha.';
+
+  @override
+  String get installationUnavailable => 'Este servidor não oferece recuperação de instalação. Atualize o hub.';
+
+  @override
+  String get installationStorage =>
+      'Não foi possível salvar a recuperação. Confira o armazenamento seguro e retome com a mesma conta.';
+
+  @override
+  String get installationVerify =>
+      'A troca ainda não foi confirmada neste computador. Retome a recuperação com a mesma conta para verificar o acesso.';
+
+  @override
+  String get installationProfile =>
+      'Não foi possível validar o perfil original. Confira os dados no servidor antes de continuar.';
+
+  @override
+  String get installationConnect => 'Identidade recuperada. A conexão falhou. Confira a rede e conecte novamente.';
+
+  @override
+  String get installationConfig =>
+      'A configuração está em uso ou vinculada a outro cadastro. Confira o agente e o banco selecionados.';
+
+  @override
+  String get installationDatabase => 'Configure e salve o banco local antes de recuperar o agente.';
+
+  @override
+  String get installationUrl => 'Use um endereço HTTPS válido ou um servidor local.';
+
+  @override
+  String get installationNetwork => 'Não foi possível concluir a consulta. Confira o servidor e a conexão.';
+
+  @override
   String get wsFieldUsername => 'Usuário';
 
   @override

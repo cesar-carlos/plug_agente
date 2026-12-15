@@ -61,8 +61,18 @@ void _registerTransportHub(GetIt getIt) {
         );
       },
     )
+    ..registerLazySingleton(InstallationCredentialStore.new)
+    ..registerLazySingleton<InstallationRecoveryGateway>(
+      () => InstallationRecoveryClient(
+        DioFactory.createDio(acceptBadCertificates: false, sensitive: true),
+        getIt<InstallationCredentialStore>(),
+      ),
+    )
     ..registerLazySingleton<IAuthClient>(
-      () => AuthClient(DioFactory.createDio()),
+      () => AuthClient(
+        DioFactory.createDio(sensitive: true, acceptBadCertificates: false),
+        installations: getIt<InstallationCredentialStore>(),
+      ),
     )
     ..registerLazySingleton<IConnectedAgentsGateway>(
       () => ConnectedAgentsRestClient(
@@ -101,6 +111,7 @@ void _registerTransportHub(GetIt getIt) {
     ..registerLazySingleton<IAgentHubProfileGateway>(
       () => AgentHubProfileRestClient(
         DioFactory.createDio(
+          sensitive: true,
           requestTimeout: ConnectionConstants.agentHubProfileHttpTimeout,
         ),
         accessTokenRenewer: getIt<HubAccessTokenRenewer>(),

@@ -23,6 +23,7 @@ import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profi
 import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_identity_section.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_notes_section.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_save_action.dart';
+import 'package:plug_agente/presentation/pages/websocket_settings/installation_recovery_dialog.dart';
 import 'package:plug_agente/presentation/providers/auth_provider.dart';
 import 'package:plug_agente/presentation/providers/config_provider.dart';
 import 'package:plug_agente/presentation/providers/connection_provider.dart';
@@ -368,6 +369,23 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
         );
       case final AgentProfileSaveHubPartialFailure failureOutcome:
         final detail = failureOutcome.failure.toAgentProfileHubDisplayMessage(l10n);
+        if (failureOutcome.isDocumentConflict) {
+          final confirmed = await SettingsFeedback.showConfirmation(
+            context: context,
+            title: l10n.installationRecover,
+            message: l10n.installationConflict,
+            confirmText: l10n.installationRecover,
+            cancelText: l10n.btnCancel,
+          );
+          if (confirmed && mounted) {
+            await showInstallationRecovery(context);
+            if (mounted) {
+              _formController.resetForConfig();
+              _initializeFormIfReady();
+            }
+          }
+          return;
+        }
         if (failureOutcome.isVersionConflict) {
           final reload = await SettingsFeedback.showConfirmation(
             context: context,
@@ -400,13 +418,13 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
           title: l10n.agentProfileHubSavePartialTitle,
           message: l10n.agentProfileHubSavePartialMessage(detail),
         );
-      case AgentProfileSaveHubCatalogPersistFailure(: final message):
+      case AgentProfileSaveHubCatalogPersistFailure(:final message):
         await SettingsFeedback.showWarning(
           context: context,
           title: l10n.agentProfileHubCatalogPersistFailedTitle,
           message: l10n.agentProfileHubCatalogPersistFailedMessage(message),
         );
-      case AgentProfileSaveReloadedFromHub(: final profile):
+      case AgentProfileSaveReloadedFromHub(:final profile):
         _formController.applyValidatedProfile(profile);
         await SettingsFeedback.showSuccess(
           context: context,

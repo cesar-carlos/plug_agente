@@ -17,6 +17,7 @@ class AgentRegisterProfileProvider {
   final IAgentConfigRepository? _configRepository;
   final Duration _cacheTtl;
   final DateTime Function() _now;
+  int _generation = 0;
   Future<Map<String, dynamic>?>? _pendingSnapshot;
   Map<String, dynamic>? _cachedSnapshot;
   DateTime? _cachedSnapshotExpiresAt;
@@ -39,7 +40,7 @@ class AgentRegisterProfileProvider {
       return Future.value(cachedSnapshot);
     }
 
-    final snapshot = _loadSnapshot();
+    final snapshot = _loadSnapshot(_generation);
     _pendingSnapshot = snapshot;
     snapshot.whenComplete(() {
       if (identical(_pendingSnapshot, snapshot)) {
@@ -49,7 +50,7 @@ class AgentRegisterProfileProvider {
     return snapshot;
   }
 
-  Future<Map<String, dynamic>?> _loadSnapshot() async {
+  Future<Map<String, dynamic>?> _loadSnapshot(int generation) async {
     final resolver = _activeConfigResolver;
     final repository = _configRepository;
     if (resolver == null && repository == null) {
@@ -60,7 +61,7 @@ class AgentRegisterProfileProvider {
             metadataOnly: true,
           )
         : await repository!.getCurrentConfigMetadata();
-    if (result.isError()) {
+    if (generation != _generation || result.isError()) {
       return null;
     }
     final config = result.getOrThrow();
@@ -86,6 +87,8 @@ class AgentRegisterProfileProvider {
   }
 
   void clearCache() {
+    _generation++;
+    _pendingSnapshot = null;
     _cachedSnapshot = null;
     _cachedSnapshotExpiresAt = null;
     _cachedConfigId = null;

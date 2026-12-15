@@ -217,6 +217,26 @@ class ConfigProvider extends ChangeNotifier {
     );
   }
 
+  /// Publish only after persistence. Recovery must never inherit a provisional JWT.
+  Future<Result<Config>> saveRecoveredConfig(Config previous, Config recovered) async {
+    if (!identical(_currentConfig, previous) || isLoading || _saveLoopFuture != null || previous.id != recovered.id) {
+      return Failure(domain_errors.ConfigurationFailure('Configuration changed during recovery'));
+    }
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final result = await _saveConfigUseCase(recovered);
+      if (result.isError()) return Failure(result.exceptionOrNull()!);
+      _currentConfig = result.getOrThrow();
+      await _activeConfigResolver.setActiveConfigId(recovered.id);
+      _clearErrorState();
+      return result;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   void updateAgentId(String agentId) {
     _updateCurrentConfig((config) => config.copyWith(agentId: agentId));
   }

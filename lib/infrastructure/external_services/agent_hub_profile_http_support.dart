@@ -57,6 +57,11 @@ abstract final class AgentHubProfileHttpSupport {
     return const Success(unit);
   }
 
+  static String catalogUrl(String serverUrl, String agentId) => joinServerUrlAndPath(
+    hubHttpBaseUrl(serverUrl.trim()),
+    '/api/v1/agents/catalog/${Uri.encodeComponent(agentId.trim())}',
+  );
+
   static String profileUrl(String serverUrl, String agentId) {
     return joinServerUrlAndPath(
       hubHttpBaseUrl(serverUrl.trim()),
@@ -156,6 +161,14 @@ abstract final class AgentHubProfileHttpSupport {
           context: context,
         );
       case AppConstants.httpStatusConflict:
+        final data = readJsonMap(body);
+        final code = data?['code'] ?? readJsonMap(data?['error'])?['code'];
+        if (code == 'AGENT_DOCUMENT_CONFLICT') {
+          return domain.ValidationFailure.withContext(
+            message: 'Document already registered',
+            context: {...context, 'code': code},
+          );
+        }
         return domain.ProfileVersionConflictFailure.withContext(
           message: messageFromBody ?? 'Profile was changed on the server. Reload from the server and try again.',
           context: context,

@@ -7275,6 +7275,132 @@ abstract class AppLocalizations {
   /// **'Agent ID'**
   String get wsFieldAgentId;
 
+  /// No description provided for @installationRecover.
+  ///
+  /// In en, this message translates to:
+  /// **'Recover existing agent'**
+  String get installationRecover;
+
+  /// No description provided for @installationConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'This tax ID is already registered. Sign in as the owner to recover the previous installation or check the document. Local edits have not been synced.'**
+  String get installationConflict;
+
+  /// No description provided for @installationOwner.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the owner account email and password. Check the server address before continuing.'**
+  String get installationOwner;
+
+  /// No description provided for @installationFind.
+  ///
+  /// In en, this message translates to:
+  /// **'Find agents'**
+  String get installationFind;
+
+  /// No description provided for @installationChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Select the original agent for this database.'**
+  String get installationChoose;
+
+  /// No description provided for @installationWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming replaces the local ID and profile with the server record and retires the previous installation. Check the company and local database before reconnecting. Review local permissions.'**
+  String get installationWarning;
+
+  /// No description provided for @installationConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm recovery'**
+  String get installationConfirm;
+
+  /// No description provided for @installationDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Agent recovered. Check local client permissions.'**
+  String get installationDone;
+
+  /// No description provided for @installationEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching active agent on this account. Check the tax ID or contact support.'**
+  String get installationEmpty;
+
+  /// No description provided for @installationSession.
+  ///
+  /// In en, this message translates to:
+  /// **'The original agent is online. Disconnect the other installation before continuing.'**
+  String get installationSession;
+
+  /// No description provided for @installationChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The installation changed. Reload your agents before confirming.'**
+  String get installationChanged;
+
+  /// No description provided for @installationForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Access denied. Check the owner account and password.'**
+  String get installationForbidden;
+
+  /// No description provided for @installationUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This server does not support installation recovery. Update the hub.'**
+  String get installationUnavailable;
+
+  /// No description provided for @installationStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save the recovery. Check secure storage and resume with the same account.'**
+  String get installationStorage;
+
+  /// No description provided for @installationVerify.
+  ///
+  /// In en, this message translates to:
+  /// **'The switch is not confirmed on this computer. Resume recovery with the same account to verify access.'**
+  String get installationVerify;
+
+  /// No description provided for @installationProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot validate the original profile. Check the server record before continuing.'**
+  String get installationProfile;
+
+  /// No description provided for @installationConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Identity recovered. Connection failed. Check the network and reconnect.'**
+  String get installationConnect;
+
+  /// No description provided for @installationConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'The configuration is in use or linked to a different record. Check the selected agent and database.'**
+  String get installationConfig;
+
+  /// No description provided for @installationDatabase.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure and save your local database before recovering the agent.'**
+  String get installationDatabase;
+
+  /// No description provided for @installationUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a valid HTTPS address or a local server.'**
+  String get installationUrl;
+
+  /// No description provided for @installationNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not complete the request. Check the server and network.'**
+  String get installationNetwork;
+
   /// No description provided for @wsFieldUsername.
   ///
   /// In en, this message translates to:
