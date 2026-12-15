@@ -7,6 +7,8 @@
 | Task | Guide |
 | --- | --- |
 | Check Windows support, install, repair or uninstall | [Windows installation](install/readme.md) |
+| Update an existing installation or investigate an interrupted update | [Manual upgrade](install/auto_update_setup.md#update-an-installed-agent) and [service records](install/auto_update_setup.md#windows-service-records) |
+| Verify the hub connection after installation | [Registration and heartbeat](communication/readme.md#connect-the-desktop-agent) |
 | Configure a 64-bit ODBC driver | [SQL Server](database/sql_server_connection.md), [PostgreSQL](database/postgresql_connection.md) or [SQL Anywhere](database/sql_anywhere_connection.md) |
 | Diagnose timeouts, queue saturation or pooling | [Tuning and diagnostics](architecture/QUICKSTART.md) and [runtime defaults](runtime/odbc_pool_and_transactions.md) |
 | Review stored data and backup scope | [Local persistence](project_overview.md#local-persistence), [vault migration](../third_party/flutter_secure_storage_windows/README.md) and [backup manifest schema](backup/local_backup_manifest.schema.json) |
@@ -22,6 +24,7 @@ capabilities, feature flags and authorization.
 - [Source discovery](communication/source_discovery.md) covers database identity and structural checks.
 - [Durable SQL operations](communication/sql_operations.md) covers transactions, cancellation and reconciliation. Never retry an operation with an unknown outcome.
 - [Remote actions](communication/socket_agent_actions.md) covers saved actions and execution status. [Process I/O](communication/action_io.md) covers the separately negotiated byte streams.
+- [Hub audit diagnostics](testing/e2e_hub.md#diagnosing-hub-audit-warnings) covers missing records, persistent storage and alerts. See [load tests](testing/e2e_hub.md#hub-audit-load-tests) for restart and recovery results.
 
 ## Develop, test and release
 

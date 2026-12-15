@@ -286,9 +286,9 @@ Quando o cliente anunciar capacidades:
   **automatico** de compressao: no fio continuam apenas `cmp: gzip` ou `cmp: none`.
 - `encodings` deve incluir `json`
 - `extensions.binaryPayload` deve ser `true`
-- `extensions.protocolReadyAck` pode ser `true`; nesse caso, depois de receber
-  `agent:capabilities`, o agente emite `agent:ready` para liberar hubs que usam
-  readiness explicito
+- Quando agente e hub anunciam `extensions.protocolReadyAck=true`, o agente
+  emite `agent:ready` após negociar `agent:capabilities`. O hub em modo
+  explícito aguarda esse evento mesmo que já tenha respondido ao heartbeat.
 - `extensions.recommendedStreamPullWindowSize` e
   `extensions.maxStreamPullWindowSize` podem anunciar hints para o hub ajustar
   `rpc:stream.pull` quando houver backpressure

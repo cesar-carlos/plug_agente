@@ -2,9 +2,16 @@
 
 [Documentation](../readme.md) · [Release eligibility](release_guide.md#release-eligibility) · [Stable build exceptions](release_guide.md#stable-release-exceptions)
 
-For an existing installation, review [vault migration and compatibility](installation_guide.md#before-upgrading)
-before running Setup. The Windows service still cannot apply automatic updates.
-See the [remaining acceptance work](../implemente/plano_auto_update_evolution.md#trabalho-restante--homologação-e-liberação).
+For an existing installation, use the [full installer](auto_update_setup.md#update-an-installed-agent).
+Optional repair skips application files. The Windows service still cannot apply
+automatic updates. See the [remaining acceptance work](../implemente/plano_auto_update_evolution.md#trabalho-restante--homologação-e-liberação).
+
+1. Check [vault compatibility and backups](installation_guide.md#before-upgrading).
+   If a previous update was interrupted, preserve the journal and
+   [check the service records](auto_update_setup.md#windows-service-records) before proceeding.
+2. Follow the [installation steps](installation_guide.md#passo-1-download-do-instalador).
+3. [Verify the installed build](installation_guide.md#verify-the-installation),
+   then check [hub registration and heartbeat](../communication/readme.md#connect-the-desktop-agent).
 
 ## Guides
 

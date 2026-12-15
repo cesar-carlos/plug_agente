@@ -35,7 +35,9 @@ flutter test --no-pub --exclude-tags "live || slow || perf"
 | --- | --- |
 | OpenRPC, schemas, framing and hub fixtures | [Communication checks](../communication/readme.md#contract-validation) |
 | API or Socket.IO against a test hub | [HTTP authentication](e2e_api.md) and [hub scenarios](e2e_hub.md) |
-| Audit queue sizing and alerts during a hub database outage | [Capacity and monitoring](e2e_hub.md#size-the-queue-per-hub-instance) |
+| Investigate missing hub audit events | [Delivery checks](e2e_hub.md#correlate-a-missing-event) and [test isolation](e2e_hub.md#test-isolation-and-readiness) |
+| Plan for a hub database outage | [Write modes](e2e_hub.md#verify-the-hubs-persistent-audit-queue), [capacity](e2e_hub.md#size-the-queue-per-hub-instance) and [alerts](e2e_hub.md#validate-alerts-before-deployment) |
+| Compare recovery and latency under burst traffic | [Load profiles](e2e_hub.md#hub-audit-load-tests) and [individual handler measurements](e2e_hub.md#individual-writes-with-longer-segments) |
 | Scheduled actions, COM and elevated runner | [Action tests](e2e_actions.md) and [operational gate](e2e_setup.md#agent-actions-operational-gate-local--ci) |
 | Manual remote process I/O | [Saved action and echo test](../testes_acao_remota/LEIA-ME.md) and [I/O acceptance](../communication/action_io.md#acceptance-evidence) |
 | Database drivers and workload | [ODBC integration](e2e_odbc.md) and [SQL queue concurrency](sql_queue_concurrency_tests.md) |

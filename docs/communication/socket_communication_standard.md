@@ -247,7 +247,9 @@ per-request [client authorization](#client-token-authorization-implementado).
 - `agent:register_error`
   - hub -> agente em **JSON puro** (nao `PayloadFrame`) quando o register e rejeitado
 - `agent:ready`
-  - enviado pelo agente apos concluir a negociacao efetiva do protocolo
+  - enviado após a negociação quando ambos os lados anunciam
+    `extensions.protocolReadyAck=true`. Enquanto o hub aguarda esse evento
+    em modo explícito, o heartbeat mantém a sessão ativa sem liberar RPCs.
 - `agent:session.superseded`
   - hub -> agente (socket antigo) em **JSON puro** quando outra sessao assume o mesmo `agentId`
     (`SOCKET_AGENT_SESSION_POLICY=takeover_disconnect_previous`); antecede `disconnect`
@@ -298,7 +300,7 @@ Both are Socket.IO controls outside the JSON-RPC method catalog.
 | `agent:session.superseded` | hub -> agente | `{ reason: "session_superseded", message, policy }` (JSON, NAO PayloadFrame) | sessao substituida; hub desliga o socket em seguida                                                                                                        |
 | `agent:ready`              | agente -> hub | `PayloadFrame<{ agent_id, timestamp, protocol }>`                       | sinal opcional de prontidao explicita para hubs que anunciam `extensions.protocolReadyAck`                                                                 |
 | `agent:heartbeat`          | agente -> hub | `PayloadFrame<{ agent_id, timestamp, protocol, trace_id }>`             | liveness periodico (v2); hub responde com `hub:heartbeat_ack` espelhando `trace_id` quando presente                                                        |
-| `hub:heartbeat_ack`        | hub -> agente | `PayloadFrame<{ agent_id?, timestamp?, protocol?, trace_id }>` | Must echo the outstanding heartbeat trace ID; missing or stale IDs do not confirm liveness. |
+| `hub:heartbeat_ack`        | hub -> agente | `PayloadFrame<{ agent_id, timestamp, status: "ok", trace_id? }>` | O hub espelha o `trace_id` quando recebido. O agente exige o ID do heartbeat pendente na sessão atual. |
 | `agent:profile.update`     | agente -> hub | `PayloadFrame` (patch parcial snake_case)                               | `agent:profile.updated` (ack); canal opcional — agente atual usa REST                                                                                      |
 | `agent:profile.updated`    | hub -> agente | `PayloadFrame` (ack / erro estruturado)                                 | confirmacao do update                                                                                                                                      |
 | `rpc:clock.probe` | hub -> agente | Plain JSON `{"version":1}` with Socket.IO ACK | Requires negotiated `agentActions.deadlineClock: 1`. Returns the current session clock ID and monotonic time. |
@@ -2491,8 +2493,8 @@ nao expuser `streamingResults`.
   when the hub does not grant credit and unbounded passthrough is acceptable.
 - `api_version`/`meta` disponiveis via feature flag `enableSocketApiVersionMeta`;
 contrato formal na secao "api_version e meta".
-- `agent:ready` e enviado apos `agent:capabilities` como ack explicito de
-prontidao; hubs antigos podem ignorar o evento sem impacto funcional.
+- `agent:ready` é enviado após `agent:capabilities` quando
+  `extensions.protocolReadyAck` foi negociada pelos dois lados.
 - Notification JSON-RPC (sem `id`) formalizada na secao "Notification JSON-RPC";
 enforcement via `enableSocketNotificationsContract`.
 - Regras estritas de batch formalizadas na secao "Regras formais de batch";
