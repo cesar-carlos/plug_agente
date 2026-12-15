@@ -2,11 +2,24 @@
 
 [Documentation](../readme.md) · [Flutter CI](../../.github/workflows/flutter_ci.yml) · [Integration setup](e2e_setup.md)
 
+## Run on Windows
+
+1. Open PowerShell at the repository root. Use the Flutter version pinned in
+   [Flutter CI](../../.github/workflows/flutter_ci.yml) (currently 3.50.0)
+   and make sure Python is on your path. Run `flutter doctor -v` to check
+   the Windows desktop toolchain.
+2. Follow [Windows native preparation](e2e_setup.md#windows-powershell)
+   to resolve packages and set `ODBC_FAST_NATIVE_LIBRARY` in this shell.
+3. Run `flutter run -d windows` to launch the desktop app. To check the
+   build without starting the agent, run `flutter build windows --debug`.
+4. For database access, configure the [64-bit ODBC driver](../database/readme.md)
+   for the target engine. Use [integration setup](e2e_setup.md) for live tests.
+
 ## Local checks
 
-Run commands from the repository root. First [prepare the locked native
-ODBC library](e2e_setup.md#executar) in the same shell. The standard
-Flutter checks exclude the `live`, `slow` and `perf` tags.
+From the repository root, use the shell where you completed
+[native preparation](e2e_setup.md#executar). The standard Flutter checks
+exclude the `live`, `slow` and `perf` tags.
 
 ```powershell
 flutter analyze --no-pub
@@ -22,6 +35,7 @@ flutter test --no-pub --exclude-tags "live || slow || perf"
 | --- | --- |
 | OpenRPC, schemas, framing and hub fixtures | [Communication checks](../communication/readme.md#contract-validation) |
 | API or Socket.IO against a test hub | [HTTP authentication](e2e_api.md) and [hub scenarios](e2e_hub.md) |
+| Audit queue sizing and alerts during a hub database outage | [Capacity and monitoring](e2e_hub.md#size-the-queue-per-hub-instance) |
 | Scheduled actions, COM and elevated runner | [Action tests](e2e_actions.md) and [operational gate](e2e_setup.md#agent-actions-operational-gate-local--ci) |
 | Manual remote process I/O | [Saved action and echo test](../testes_acao_remota/LEIA-ME.md) and [I/O acceptance](../communication/action_io.md#acceptance-evidence) |
 | Database drivers and workload | [ODBC integration](e2e_odbc.md) and [SQL queue concurrency](sql_queue_concurrency_tests.md) |

@@ -1,11 +1,253 @@
 # E2E - Hub Socket.IO
 
+[Agent login and URL handling](../communication/socket_communication_standard.md#hub-url-and-authentication) · [Connection checklist](../communication/readme.md#connect-the-desktop-agent)
+
 Smoke e homologacao do canal Socket.IO entre agente e hub. Cobre handshake
 basico, `PayloadFrame` assinado, contrato `agent.action.*` quando o hub
 emitir RPC e o push de diagnostico de auto-update.
 
 Index geral: [e2e_setup.md](e2e_setup.md). Para `agent.action.*` local/CI sem
 hub, ver tambem [e2e_actions.md](e2e_actions.md).
+
+## Diagnosing hub audit warnings
+
+On the unary relay path, the hub emits `relay:rpc.response` to the consumer
+before scheduling the audit write. A failed audit check can leave a gap in
+the hub history even when the response arrived. Check the consumer response
+and [relay IDs](../communication/socket_communication_standard.md#relay-correlation-and-batch-delivery)
+before investigating delivery. Never repeat a write solely because an audit
+record is absent. For an uncertain SQL operation, follow
+[outcome reconciliation](../communication/sql_operations.md#outcomes-and-cancellation).
+
+### Correlate a missing event
+
+1. Identify the hub instance, UTC interval, conversation ID and hub request ID.
+   For a unary relay call, the request and response audit rows use the hub
+   request ID. The optional disk queue keeps only UUID correlation fields
+   and omits the request payload, including the client request ID.
+   One request can produce several distinct audit events. Deduplicating by
+   request ID alone would merge them.
+2. Check `SOCKET_AUDIT_HIGH_VOLUME_SAMPLE_PERCENT` on the hub. It defaults
+   to 25 in production and 100 elsewhere. The hub samples relay requests,
+   responses and chunks independently. A sampled request can have no matching
+   response row even when the consumer received it. Check
+   `plug_socket_audit_writes_sample_skipped_total` alongside database errors.
+3. For remote actions, check the [agent's local audit](../communication/socket_agent_actions.md#auditoria-remota-append-only-agentaction)
+   separately. Keep credentials, command arguments and output out of diagnostics.
+
+### Check database availability
+
+| Hub log | Meaning and next check |
+| --- | --- |
+| `socket_audit_table_probe_failed` | Prisma could not check `public.audit_events`. Check database connectivity and any accompanying `prisma_error`. |
+| `socket_audit_table_missing` | The probe, write or retention cleanup reported a missing table. Verify the target database and hub migration `20260317184000_add_audit_events`. |
+
+Hub builds with automatic recovery share one availability check per process
+after a 30-second cooldown. The handling of pending events depends on hub
+configuration. No agent setting changes this behavior.
+
+| Hub configuration | During an outage | After recovery |
+| --- | --- | --- |
+| Empty `SOCKET_AUDIT_SPOOL_DIR` (default) | Failed checks discard pending writes. Inspect `plug_socket_audit_writes_skipped_table_missing_total`. | A later write, flush or cleanup checks availability. Only new events are recorded. |
+| Persistent queue enabled | The relay queues selected metadata in memory. A separate writer saves batches on disk while PostgreSQL is unavailable. | The hub retries pending files automatically, including after restart without new RPC traffic. |
+
+### Verify the hub's persistent audit queue
+
+On hub builds supporting this option, configure an absolute private
+`SOCKET_AUDIT_SPOOL_DIR` on persistent storage, a stable `HUB_INSTANCE_ID`
+unique to each writer and a positive `SOCKET_AUDIT_MAX_QUEUE`. Reuse the volume
+and instance ID after restart. An ephemeral container filesystem cannot
+preserve pending files across replacement.
+
+1. Track `plug_socket_audit_queued_events` (memory) and
+   `plug_socket_audit_spool_files` (disk batches) on the affected instance.
+   The relay waits for neither the disk write nor the database acknowledgment.
+2. After PostgreSQL recovers, check that pending files drain and
+   `plug_socket_audit_writes_succeeded_total` rises. Each retry uses the
+   original event UUID and timestamp. Duplicate IDs are skipped if the previous
+   insert succeeded but its acknowledgment was lost. Only audit rows are retried.
+3. Inspect `plug_socket_audit_spool_quarantined` even if the pending count
+   reaches zero. The writer flushes a temporary file before renaming it.
+   Recovery can read complete temporary batches. Invalid batches are isolated
+   as `.bad` files so valid batches can drain. Quarantined files still count
+   toward `SOCKET_AUDIT_SPOOL_MAX_FILES` (default 512). Preserve them for
+   restricted investigation.
+4. Investigate increases in `plug_socket_audit_spool_errors_total` or
+   `plug_socket_audit_writes_dropped_overflow_total`. Check directory permissions,
+   free space and both queue limits. A crash before persistence, exhausted
+   capacity or loss of the volume can still cause gaps. Do not infer delivery
+   from audit counters alone.
+
+### Size the queue per hub instance
+
+Measure **admitted events after sampling** during peak traffic. Include the
+time to detect the outage, restore PostgreSQL, wait for the next retry and
+start draining faster than new events arrive. Use a separate estimate for
+each replica. The busiest replica can overflow while the others are idle.
+
+The writer starts a new file for each nonempty batch. A partial file from
+the previous cycle has no spare capacity for later events. With a 200 ms
+flush interval, 48 events per batch and an empty 512-file queue, five
+synthetic offline flushes per case gave these file counts.
+
+| Events per cycle | Files per cycle | Approximate coverage at five cycles per second |
+| ---: | ---: | ---: |
+| 1 | 1 | 102 s |
+| 48 | 1 | 102 s |
+| 49 | 2 | 51 s |
+| 240 | 5 | 20 s |
+
+These estimates assume steady arrivals and no drain. Disk limits or existing
+files can shorten the interval. For irregular traffic, measure the peak
+file and byte growth rates directly. Divide remaining file slots by files
+per second and remaining usable bytes by bytes per second. Use the shorter
+time. Include quarantined files and reserve filesystem space for temporary
+writes, block allocation and other processes.
+
+For example, at ten files per second a five-minute outage needs 3,000 free
+slots. To stay below a 70% warning threshold for that period, provision at
+least 4,286 slots on an initially empty queue and check the byte budget
+separately. The synthetic 49-event cycles used 14,996 bytes per cycle,
+or about 21.5 MiB over five minutes. Real metadata sizes vary. The memory
+queue covers delays writing to disk. Do not add its capacity to the disk
+outage budget.
+
+The following example is for a single **test hub** using that workload.
+Set these values on the hub only. Replace the path and instance ID for each
+writer. Recalculate for the deployment's peak rate and outage target.
+
+```dotenv
+HUB_INSTANCE_ID=hub-test-01
+SOCKET_AUDIT_SPOOL_DIR=/var/lib/plug-audit
+SOCKET_AUDIT_SPOOL_MAX_FILES=5000
+SOCKET_AUDIT_SPOOL_MAX_BYTES=67108864
+SOCKET_AUDIT_MAX_QUEUE=50000
+SOCKET_AUDIT_BATCH_MAX=48
+SOCKET_AUDIT_BATCH_FLUSH_MS=200
+```
+
+The hub's separate `deploy/docker-compose.audit.example.yml` overlay uses
+10,000 files and 512 MiB. It maps `AUDIT_INSTANCE_ID` to `HUB_INSTANCE_ID`
+and expects an existing private mount at `/var/lib/plug-audit`. Check the
+effective limits on the running instance before using either example.
+
+The byte limit defaults to 64 MiB. It covers logical file sizes, including
+quarantine. A batch that exceeds the remaining byte budget can be dropped
+even when file slots remain. Verify that the largest expected batch fits.
+
+### Monitor the queue
+
+Scrape each hub instance directly every five seconds at `GET /metrics` or `GET /api/v1/metrics`
+using an active administrator account. Keep the JWT in the monitoring
+system's credential store. Verify that every expected target reports data.
+An absent series is not evidence of an empty queue.
+
+| Signal per instance | What to check |
+| --- | --- |
+| `plug_socket_audit_spool_enabled` | Expect 1 on every hub configured for persistence. Verify the scrape target and credentials if absent. |
+| File utilization | Divide `plug_socket_audit_spool_files` plus `plug_socket_audit_spool_quarantined` by `plug_socket_audit_spool_max_files`. |
+| Byte utilization | Divide `plug_socket_audit_spool_bytes` by `plug_socket_audit_spool_max_bytes`. Monitor actual free volume space and inodes separately. |
+| Memory utilization | Divide `plug_socket_audit_queued_events` by `plug_socket_audit_spool_max_queue`. Check disk latency if memory grows while disk usage stays low. |
+| `plug_socket_audit_spool_oldest_seconds` | Age of the oldest pending event in memory or on disk. Check PostgreSQL and the writer if it keeps growing. Quarantine has its own gauge. |
+
+Budget for the metrics cache, scrape interval, rule evaluation, notification
+delivery and operator response. At ten files per second, 30% of 512 slots
+leaves about 15 seconds. A 30-second scrape interval alone can miss that
+window. Increase capacity or shorten the detection and recovery path before
+relying on a warning.
+
+### Validate alerts before deployment
+
+From the hub checkout, check the rule file and its synthetic tests.
+
+```bash
+promtool check rules docs/observability/alerts/socket_audit.yml
+promtool test rules docs/observability/alerts/socket_audit.test.yml
+```
+
+Load only `socket_audit.yml` as a rule file. It evaluates every five seconds.
+Set the **Prometheus target label** `audit_spool="required"` for each hub
+that must persist audit events. Keep a distinct `instance` label per replica.
+Check that service discovery still lists every expected instance. A removed
+target can disappear from `up` entirely.
+
+| Alert | Trigger and response |
+| --- | --- |
+| `PlugAuditCapacityWarning` / `PlugAuditCapacityCritical` | The highest of memory, file and byte usage reaches 70% or 90%. Identify the limiting resource and estimate time remaining. Restore draining or provision capacity before overflow. |
+| `PlugAuditDelayed` | The oldest pending event reaches 15 seconds. Check database availability and whether the backlog drains after the retry interval. |
+| `PlugAuditDiskError` / `PlugAuditQuarantine` | A storage error occurred in the last minute or an isolated file remains. Inspect permissions, storage and quarantined batches. |
+| `PlugAuditDropped` | The overflow counter increased in the last minute. Record the affected instance and time window as a gap in the audit trail. |
+| `PlugAuditUnavailable` | A required target is down or lacks an enabled queue. Check scrape authentication, instance configuration and the deployed hub version. |
+| `PlugAuditVolumeLow` | The monitored filesystem is read-only or has under 20% available bytes or free inodes. Verify Node Exporter exposes the actual host mount and adapt the rule if the path differs. |
+
+Confirm that the monitoring system routes warnings and critical alerts to
+the intended responders in a test environment. Rule tests alone do not
+verify notification delivery. Never replay an RPC to fill an audit gap.
+
+### Audit outage load checks
+
+Run the following from the sibling hub checkout with its development
+dependencies installed. The tests use temporary storage and simulated database
+operations. No agent credentials or production traffic are required.
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache tests/unit/presentation/socket/hub/relay_audit_load.test.ts tests/unit/application/services/socket_audit_durable.test.ts
+```
+
+The relay test exercises the hub dispatch and response handlers with synthetic
+`agent.getHealth` frames. Check the number of agent dispatches and correlated
+consumer responses separately from the number of audit inserts. The local run
+delivered all 2,814 calls once across baseline, two minutes of virtual database
+failure, overflow and recovery. The intentionally small queue retained 2,452
+audit records and dropped 362. Wall-clock p95 was 0.71 ms at baseline and
+0.51 ms during the outage in one run. These in-process timings exclude the
+network, desktop agent and PostgreSQL. They cannot predict production latency.
+
+A separate queue-only exercise used the hub's `SocketAuditSpool`, real temporary
+files, a simulated sink and virtual flush cycles. Each event represented a
+relay response with UUID request, conversation and agent IDs. The first three
+runs used 240 admitted events per second, 10,000 files, 512 MiB and a 50,000
+event memory limit. The last two deliberately constrained one resource.
+
+| Outage | Batch / interval | Constraint | Peak files | Recovered | Dropped |
+| --- | --- | --- | ---: | ---: | ---: |
+| 30 min | 48 / 200 ms | Compose example | 9,000 | 432,000 | 0 |
+| 40 min | 48 / 200 ms | Compose example | 10,000 | 480,000 | 96,000 |
+| 40 min | 96 / 400 ms | Longer flush interval | 6,000 | 576,000 | 0 |
+| 2 min | 48 / 200 ms | 4 MiB | 285 | 13,680 | 15,120 |
+| 1 min | 48 / 200 ms | 49 arrivals per cycle, 48 memory slots | 300 | 14,400 | 300 |
+
+With five-second samples, `promtool` evaluated the actual hub rules against
+the recorded queue measurements. For the 40-minute Compose case, the delay
+alert fired at 15 seconds, capacity warning at 23 min 20 s and critical at
+30 min. The first drop occurred at 33 min 20.2 s and the drop alert fired at
+33 min 25 s. All tested alerts cleared after recovery and the counter lookback
+window. A short memory spike can fall between scrapes. The overflow counter
+still revealed losses in the 48-slot test.
+
+The 96-event trial used more time in memory before persistence. Validate that
+trade-off under burst traffic before adopting it. Both batch size and interval
+matter. Increasing only the byte limit would not prevent file exhaustion.
+The long runs checked unique IDs, event counts and empty queues after recovery.
+They did not exercise concurrent RPC traffic during the entire outage.
+
+### Test isolation and readiness
+
+In hub unit tests, `NODE_ENV=test` with automatic persistence selects in-memory
+repositories and skips the readiness database probe. The socket audit service
+still uses Prisma directly unless mocked. The relay forwarding and body ID
+echo suites mock the audit boundary. The hub's `socket_audit.service.test.ts`
+uses a simulated clock and Prisma to verify recovery after probe, direct
+write, batch and cleanup failures. The `socket_audit_durable.test.ts` suite
+exercises disk persistence with temporary directories and simulated database
+failures.
+Use an isolated PostgreSQL instance for the hub's audit persistence suite.
+
+Outside test mode, check `GET /api/v1/health/ready` on the hub. Its database
+probe runs `SELECT 1`, which cannot establish that the audit table exists or
+accepts writes. If PostgreSQL itself is unavailable, Prisma-backed agent login,
+access checks and token renewal can also fail. Check those paths separately
+from delivery on an already established session.
 
 ## Smoke (`hub_socket_live_e2e_test.dart`)
 
@@ -184,12 +426,18 @@ nem dispara execucao real no agente alem do que o hub enviar quando
 | `RUN_LIVE_HUB_SIGNING_TESTS` | Sim | Handshake com `PayloadFrame` assinado |
 | `E2E_HUB_URL` / `E2E_HUB_TOKEN` | Sim | URL e token do agente no hub |
 | `PAYLOAD_SIGNING_KEY_ID` / `PAYLOAD_SIGNING_KEY` | Sim* | Chaves HMAC partilhadas com o hub |
-| `E2E_HUB_EXPECT_AGENT_ACTIONS_CAPABILITY` | Nao | `true`: exige `extensions.agentActions` em `agent:capabilities` |
+| `E2E_HUB_EXPECT_AGENT_ACTIONS_CAPABILITY` | No | Checks the hub's `capabilities.extensions.agentActions` offer. Requires `ENABLE_ACTION_IO_HOMOLOGATION=true` on the test hub. |
 | `E2E_HUB_EXPECT_AGENT_ACTION_RPC` | Nao | `true`: apos `agent:ready`, aguarda ate 25s por um `rpc:request` com metodo `agent.action.*` |
 
 ```bash
 flutter test test/integration/hub_agent_action_rpc_live_e2e_test.dart --tags live
 ```
+
+The optional capability check verifies the hub's I/O v1 limits, catalog
+version and deadline clock. The agent advertises its own methods, permissions
+and execution limits during registration. Checking the hub offer alone does
+not establish that the session negotiated I/O or that an action ran.
+See [I/O activation](../communication/action_io.md#local-activation-for-manual-testing).
 
 ### Runners (Python)
 

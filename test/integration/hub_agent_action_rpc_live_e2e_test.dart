@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plug_agente/core/constants/agent_action_rpc_constants.dart';
+import 'package:plug_agente/domain/protocol/action_io_capability.dart';
 import 'package:plug_agente/domain/protocol/protocol_capabilities.dart';
 import 'package:plug_agente/domain/protocol/rpc_request.dart';
 import 'package:plug_agente/infrastructure/codecs/payload_frame.dart';
@@ -202,11 +202,39 @@ Future<void> _emitSignedAgentReady({
   socket.emit('agent:ready', signedReady.toJson());
 }
 
+void _expectHubActionOffer(Map<String, dynamic> logical) {
+  final envelope = logical['capabilities'];
+  expect(envelope, isA<Map<String, dynamic>>(), reason: 'Missing agent:capabilities envelope');
+  final capabilities = ProtocolCapabilities.fromJson(envelope as Map<String, dynamic>);
+  final agentActions = capabilities.extensions['agentActions'];
+  expect(agentActions, isNotNull, reason: 'Hub capabilities must include extensions.agentActions');
+  expect(agentActions, isA<Map<String, dynamic>>());
+  final agentActionsMap = agentActions! as Map<String, dynamic>;
+  expect(agentActionsMap['enabled'], isTrue);
+  expect(agentActionsMap['version'], 1);
+  expect(agentActionsMap['catalogVersion'], 1);
+  expect(agentActionsMap['deadlineClock'], 1);
+  expect(ActionIoCapability.supported(agentActionsMap['io']), isTrue);
+}
+
 /// Opt-in live Socket.IO path: signed register/capabilities, then `agent:ready`
 /// (PayloadFrame + transport signing, aligned with the app transport client), for
 /// homologating the hub path before `agent.action.*` `rpc:request` traffic.
 void main() async {
   await E2EEnv.load();
+
+  test('hub action offer uses the capabilities envelope and transport fields', () {
+    final offer = ProtocolCapabilities.defaultCapabilities(
+      agentActions: const {
+        'enabled': true,
+        'version': 1,
+        'catalogVersion': 1,
+        'deadlineClock': 1,
+        'io': ActionIoCapability.advertisement,
+      },
+    );
+    _expectHubActionOffer({'capabilities': offer.toJson()});
+  });
 
   final readinessSkip = E2EEnv.liveHubAgentActionReadinessSkipMessage;
 
@@ -261,25 +289,7 @@ void main() async {
             pipeline: session.pipeline,
           );
           expect(logical, isNotNull, reason: 'agent:capabilities payload must decode as a map');
-          final capabilities = ProtocolCapabilities.fromJson(logical!);
-          final agentActions = capabilities.extensions['agentActions'];
-          expect(agentActions, isNotNull, reason: 'Hub capabilities must include extensions.agentActions');
-          expect(agentActions, isA<Map<String, dynamic>>());
-          final agentActionsMap = agentActions! as Map<String, dynamic>;
-          expect(agentActionsMap['enabled'], isTrue);
-          expect(agentActionsMap['supportsContext'], isFalse);
-          expect(agentActionsMap['requiresIdempotencyKey'], isTrue);
-          expect(agentActionsMap['methods'], isA<List<dynamic>>());
-          expect(
-            (agentActionsMap['methods'] as List<dynamic>).cast<String>(),
-            contains(AgentActionRpcConstants.agentActionRunRpcMethodName),
-          );
-          expect(agentActionsMap['limits'], isA<Map<String, dynamic>>());
-          expect(agentActionsMap['batchPolicy'], isA<Map<String, dynamic>>());
-          expect(agentActionsMap, contains('elevatedAllowed'));
-          expect(agentActionsMap, contains('supportsElevated'));
-          expect(agentActionsMap['elevatedAllowed'], isA<bool>());
-          expect(agentActionsMap['supportsElevated'], isA<bool>());
+          _expectHubActionOffer(logical!);
         } finally {
           session.socket.dispose();
         }

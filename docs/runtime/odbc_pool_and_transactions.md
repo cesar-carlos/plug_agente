@@ -86,6 +86,22 @@ The `OdbcRuntimeTuning` class is recomputed on every reload
 (`reloadOdbcRuntimeDependencies`) so changes to `IOdbcConnectionSettings`
 take effect without restarting the process.
 
+### SQL queue limits
+
+The [runtime registration](../../lib/bootstrap/bootstrap_dependency_registrar_odbc.dart)
+uses these [queue defaults](../../lib/core/constants/sql_queue_constants.dart).
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `SQL_QUEUE_MAX_SIZE` | 16 | Requests waiting for a worker. Changing the pool size leaves this limit unchanged. |
+| `SQL_QUEUE_MAX_WORKERS` | Effective pool size | Concurrent requests across all worker kinds. Individual kinds also have limits. |
+| `SQL_QUEUE_TIMEOUT_SEC` | 5 seconds | Default wait for a worker. A caller can supply its own wait limit. |
+
+For example, a pool of four with no overrides allows four active workers
+and up to 16 waiting requests. The native pending limit defaults to 16
+in this case. A queue timeout cannot stop SQL already running in the driver.
+See [timeout diagnostics](../architecture/QUICKSTART.md#diagnose-the-symptom).
+
 ## Native pool
 
 The agent uses the `odbc_fast` native pool (`OdbcNativeConnectionPool`)

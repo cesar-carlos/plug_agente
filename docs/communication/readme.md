@@ -2,6 +2,18 @@
 
 [Documentation](../readme.md) · [OpenRPC](openrpc.json) · [JSON schemas](schemas/) · [Contract tests](#contract-validation)
 
+## Connect the desktop agent
+
+1. Verify the [hub base URL and HTTP login](socket_communication_standard.md#hub-url-and-authentication).
+   Check for both tokens in the response without logging their values.
+2. Confirm a WebSocket upgrade and an authenticated `/agents` connection.
+   The agent sends `agent:register` on connect, receives `agent:capabilities`
+   and sends `agent:ready` after negotiation. See the [event map](socket_communication_standard.md#mapa-rapido-de-eventos)
+   and [registration errors](socket_communication_standard.md#reasons-de-agentregister_error-wire-do-hub).
+3. If registration succeeds but the session drops, check [heartbeat acknowledgments](socket_communication_standard.md#heartbeat-de-sessao)
+   for matching trace IDs. Use the [hub integration scenarios](../testing/e2e_hub.md)
+   to verify an actual deployment.
+
 ## Integrate a client
 
 1. Read the [Socket.IO standard](socket_communication_standard.md#navegacao)
@@ -14,6 +26,8 @@
 
 | Task | Reference |
 | --- | --- |
+| Trace a relay request or distinguish relay batches from JSON-RPC arrays | [Relay correlation and batch delivery](socket_communication_standard.md#relay-correlation-and-batch-delivery) |
+| Investigate a missing audit record after a relay response | [Hub audit diagnostics](../testing/e2e_hub.md#diagnosing-hub-audit-warnings) |
 | Verify the database and its structure | [Source discovery](source_discovery.md) and [structural inspection](source_discovery.md#structural-inspection-sourceschema-v1) |
 | Execute or reconcile a durable transaction | [SQL operations](sql_operations.md) and [unknown outcomes](sql_operations.md#outcomes-and-cancellation) |
 | Validate, start, inspect or cancel an approved action | [Remote actions](socket_agent_actions.md) |

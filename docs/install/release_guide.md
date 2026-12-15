@@ -170,15 +170,57 @@ leaves the release incomplete.
 ### 4. Verify the feed
 
 Check the [appcast workflow](../../.github/workflows/update-appcast.yml)
-and its deployment and smoke results for the published commit. Both commands
-query GitHub for the release asset. This example checks the initial stable
-rollout. Set the expected channel and percentage to match the release stage.
+for the published commit. Confirm that the signed release manifest check,
+local feed validation, Pages deployment and remote smoke check all passed.
+The workflow verifies the downloaded installer against the signed manifest
+and checks the manifest URL and SHA-256 in the signed feed entry.
+
+For a read-only check of the newest published entry, use Python with
+`cryptography>=42.0.0` and the trusted public keys from [feed setup](auto_update_setup.md#github-actions-configuration).
+Run this from the repository root in PowerShell.
 
 ```powershell
-$releaseArgs = @('--tag', "v$version", '--full-version', "$version+$buildNumber", '--channel', 'stable', '--rollout-percentage', '5')
-python tool/appcast/validate_release.py @releaseArgs --appcast appcast.xml
-python tool/appcast/validate_release.py @releaseArgs --feed-url https://cesar-carlos.github.io/plug_agente/appcast.xml
+if ([string]::IsNullOrWhiteSpace($env:AUTO_UPDATE_FEED_PUBLIC_KEY)) {
+    throw 'Set the trusted Ed25519 public keys before inspecting the feed.'
+}
+$report = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+$metadata = Join-Path $report.FullName 'appcast.env'
+python tool/appcast/appcast_manager.py inspect-url `
+    --feed-url https://cesar-carlos.github.io/plug_agente/appcast.xml `
+    --public-keys "$env:AUTO_UPDATE_FEED_PUBLIC_KEY" `
+    --env-file $metadata --release-body-file (Join-Path $report.FullName 'release_body.txt')
+if ($LASTEXITCODE -ne 0) { throw 'Feed inspection failed' }
+Get-Content -LiteralPath $metadata
 ```
+
+Compare `FULL_VERSION`, `CHANNEL`, `ROLLOUT_PERCENTAGE`, the installer URL,
+size and hash, and both `MANIFEST_URL` and `MANIFEST_SHA256` with the intended
+release. Treat missing manifest fields as a failed check for current builds.
+`inspect-url` checks the entry signature and any attached manifest binding.
+It reads expected values from the feed itself and does not download the
+installer. Use the workflow results above for independent asset verification.
+
+For a local feed, use `appcast_manager.py validate-file` with the publication
+inputs from the workflow, including `--manifest-url`, `--manifest-sha256`,
+`--release-body-file` and `--public-keys`.
+
+To compare the latest entry with GitHub release metadata, install Python
+`cryptography` and use [validate_release.py](../../tool/appcast/validate_release.py).
+Set the tag, build, channel and rollout from the approved release. This example
+uses the stable 1.9.5+1 rollout.
+
+```powershell
+python tool/appcast/validate_release.py --tag v1.9.5 --full-version 1.9.5+1 `
+    --channel stable --rollout-percentage 5 --appcast ./appcast.xml `
+    --public-keys "$env:AUTO_UPDATE_FEED_PUBLIC_KEY"
+if ($LASTEXITCODE -ne 0) { throw 'Release comparison failed' }
+```
+
+Replace `--appcast ./appcast.xml` with `--feed-url <published-url>` for a live
+feed. The tool reads both asset URLs and SHA-256 digests from GitHub and
+checks the signed enclosure and manifest binding. It allows legacy releases
+without a manifest when the feed also omits it. Keep the workflow checks for
+downloaded assets and the mandatory manifest on current releases.
 
 ## Tooling do Appcast
 

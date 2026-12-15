@@ -10,18 +10,14 @@ Requisitos para instalar e executar o Plug Agente pelo instalador Windows.
 | Arquitetura             | x64                              |
 | Memória RAM             | 4 GB                             |
 | Espaço em disco         | 500 MB                           |
-| Permissões              | Administrador para instalação    |
-| Runtime                 | Microsoft Visual C++ Redistributable x64 |
+| Permissions | Administrator credentials for the default machine-wide installation |
+| Runtime | Visual C++ x64 libraries bundled with the application |
 
-O instalador verifica o Microsoft Visual C++ Redistributable x64. Se ele não
-estiver presente, o setup baixa `vc_redist.x64.exe` da Microsoft e instala em
-modo quieto. Sem HTTPS a instalação é abortada (também em `/VERYSILENT`).
-
-URL usada pelo instalador:
-
-```text
-https://aka.ms/vs/17/release/vc_redist.x64.exe
-```
+The [Windows build](../../windows/CMakeLists.txt) packages the runtime locally.
+[Setup](../../installer/setup.iss) requires `msvcp140.dll`, `vcruntime140.dll`
+and `vcruntime140_1.dll` in the build output. Both interactive and silent
+installation copy these files with the app. Setup does not download or
+upgrade the system redistributable. Install the database driver separately.
 
 ## Compatibilidade de Plataforma
 
@@ -90,12 +86,12 @@ uma ferramenta de banco precisar ser chamada por linha de comando, como
 
 ## Rede
 
-- HTTPS para `aka.ms` na primeira instalação se o Visual C++ Redistributable
-  x64 ainda não estiver no Windows.
-- Acesso ao hub remoto quando Socket.IO estiver configurado.
-- Acesso ao feed oficial se o auto-update estiver habilitado.
-- Regras de proxy/firewall devem permitir HTTPS para GitHub Releases e GitHub
-  Pages quando updates automáticos forem usados.
+- Allow outbound HTTP API requests and Socket.IO over WebSocket to the
+  configured hub. The proxy must support the WebSocket upgrade. See
+  [hub URL and authentication](../communication/socket_communication_standard.md#hub-url-and-authentication).
+- For the official update feed, allow HTTPS to GitHub Pages, GitHub Releases
+  and the download hosts reached through redirects. For a custom feed,
+  check the [URL rules](auto_update_setup.md#visao-geral).
 
 ## Verificação Pós-Instalação
 

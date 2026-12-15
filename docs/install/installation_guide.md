@@ -4,9 +4,9 @@
 
 ## Pré-requisitos
 
-Confirm [Windows compatibility](requirements.md), access to administrative
-credentials and the 64-bit driver for the target database. Setup needs HTTPS
-access to download the Visual C++ x64 runtime if it is missing.
+Confirm [Windows compatibility](requirements.md), the 64-bit driver for the target
+database and access to administrative credentials for a machine-wide install.
+Setup includes the Visual C++ runtime.
 
 ## Before upgrading
 
@@ -35,7 +35,7 @@ before continuing.
 
 ## Passo 2: Executar o Instalador
 
-1. **Localize o arquivo** do instalador (ex.: `PlugAgente-Setup-1.8.6.exe`)
+1. **Localize o arquivo** do instalador (`PlugAgente-Setup-{versão}.exe`)
 2. Abra o arquivo normalmente com duplo clique.
 3. Permita a elevação solicitada pelo próprio instalador no UAC; use credenciais administrativas quando necessário.
 4. Iniciar normalmente preserva o usuário original para autostart e relançamento, inclusive quando as credenciais administrativas pertencem a outra conta.
@@ -59,8 +59,6 @@ O instalador mostra opções para:
 - **Atualizar automaticamente** (instalação global): autoriza o serviço Windows e reinícios breves do agente; pode ser desmarcada. Permissões adicionais exigem nova aprovação administrativa. A integração está em transição e a aplicação pelo serviço continua bloqueada até validação e homologação; consulte [auto_update_setup.md](auto_update_setup.md).
 - **Criar um atalho na área de trabalho**
 - **Iniciar com o Windows**: o aplicativo inicia no login do usuário que instalou, na bandeja quando ela estiver operacional. Detalhes em **Inicialização com o Windows** em [requirements.md](requirements.md).
-
-Se o Microsoft Visual C++ Redistributable x64 não estiver presente, o setup baixa e instala o runtime da Microsoft antes de copiar os arquivos. Sem internet essa etapa falha e a instalação é abortada.
 
 Selecione as opções desejadas e clique em **"Avançar"**
 
@@ -122,13 +120,26 @@ $process = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/NORESTAR
 $process.ExitCode
 ```
 
-O instalador requer administrador. Se o Visual C++ Redistributable x64 não
-estiver instalado, o setup tenta baixá-lo e instalá-lo; sem internet a
-instalação silenciosa falha.
+The default machine-wide install requires elevation. For a fresh install,
+the desktop shortcut and startup tasks are selected by default. To omit
+both, use `/MERGETASKS="!desktopicon,!startup"`. Silent Setup starts the
+application only with `/LAUNCHAFTERUPDATE=1`, using the original user.
 
-Sem `/TASKS` ou `/MERGETASKS`, as tarefas **Criar um atalho na área de
-trabalho** e **Iniciar com o Windows** ficam selecionadas. Para desmarcar,
-use por exemplo `/MERGETASKS="!desktopicon,!startup"`.
+### Updater authorization
+
+The [Setup script](../../installer/setup.iss) handles service enrollment
+separately from the app's update preferences.
+
+| Installation mode | How Setup decides |
+| --- | --- |
+| Interactive, machine-wide | Review **Atualizar automaticamente**. It starts unchecked on a fresh install. Clearing it with an existing updater requests revocation. |
+| Silent, no protected authorization value | Pass `/AUTOUPDATE=1` to request enrollment. The default leaves the service unregistered. |
+| Silent upgrade with a protected authorization value | Setup requires `Authorized=1`, the service executable and its policy. A command-line preference cannot override an existing refusal. |
+| Silent optional repair | Only `/REPAIR=optional /AUTOUPDATE=1` requests updater repair. Omitting the second switch preserves existing authorization. |
+| Per-user | Updates are manual. This mode cannot register the machine-wide service. |
+
+Enrollment leaves [service application disabled](auto_update_setup.md#visao-geral).
+For an upgrade, use the full installer after the [backup checks](#before-upgrading).
 
 ---
 
@@ -149,7 +160,7 @@ Se você utilizar o **Monitor de Portas** (PlugPortMon) para impressão:
 
 Follow the [post-installation checks](requirements.md#verificação-pós-instalação).
 Confirm the displayed version, test the configured [ODBC connection](../database/readme.md)
-and check whether the agent connects to the intended hub.
+and follow the [hub connection checklist](../communication/readme.md#connect-the-desktop-agent).
 
 ---
 
@@ -177,6 +188,11 @@ desinstalar o aplicativo principal.
 
 ### O que é removido
 
+For a machine-wide installation, if the updater client exists, Setup calls
+`--remove-service` before uninstalling. A failed call stops the uninstall.
+After successful initialization, Setup removes the updater registry key.
+Keep any pending recovery evidence for support.
+
 - Arquivos do aplicativo
 - Atalhos e ícones
 - Cache de updates em `C:\ProgramData\PlugAgente\updates`
@@ -192,14 +208,9 @@ desinstalar o aplicativo principal.
 
 ## Reparo opcional e atualização automática
 
-O reparo `/REPAIR=optional` repete apenas a configuração e os diagnósticos,
-sem copiar novamente o aplicativo. Em modo silencioso, a configuração do
-atualizador exige `/AUTOUPDATE=1` nessa execução. O padrão e `/AUTOUPDATE=0`
-não reinstalam nem registram novamente o atualizador, mesmo que ele já esteja
-autorizado. Nesse reparo silencioso, a autorização existente é preservada.
-Na interface, selecione somente os recursos que deseja reparar.
-
----
+Use `/REPAIR=optional` to repeat configuration and diagnostics for selected
+features. It skips application file copying. See [updater authorization](#updater-authorization)
+for silent repair behavior.
 
 ## Problemas Comuns
 
@@ -209,15 +220,11 @@ Na interface, selecione somente os recursos que deseja reparar.
 2. Abra novamente o setup normalmente.
 3. Forneça as credenciais administrativas quando o próprio instalador solicitar UAC.
 
-### "Não foi possível baixar o Microsoft Visual C++ Redistributable x64"
+### Application fails to start after installation
 
-1. Confirme a conexão com a internet e o acesso a `https://aka.ms/vs/17/release/vc_redist.x64.exe`
-2. Ou instale o runtime manualmente e rode o setup de novo
-3. Abra o setup normalmente e autorize o UAC solicitado pelo instalador.
-
-### "Aplicativo não inicia após instalação"
-
-1. Verifique se o Microsoft Visual C++ Redistributable x64 está instalado
+1. Check the [bundled runtime files](requirements.md#requisitos-mínimos)
+   beside `plug_agente.exe`. If files are missing, review the installer log
+   and antivirus quarantine, then restore the bundle with the full installer.
 2. Verifique os logs em: `C:\ProgramData\PlugAgente\logs\`
 3. Confira o diagnóstico do runtime e as permissões dos diretórios de dados; não altere a conta que executa o agente como solução permanente.
 

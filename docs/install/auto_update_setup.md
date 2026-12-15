@@ -7,7 +7,17 @@
 - [Appcast tooling](#fonte-de-verdade-do-appcast) and [publication workflow](#workflow-de-publicacao)
 - [Operational checks](#teste-operacional) and [troubleshooting](#falhas-comuns)
 
-Automatic application through the Windows service remains disabled.
+## Update an installed agent
+
+1. Check the target build in the [release notes](../../CHANGELOG.md) and
+   follow the [vault and backup precautions](installation_guide.md#before-upgrading).
+   If a previous update needs recovery, preserve the journal and
+   [reconcile its state](#windows-service-records) before another attempt.
+2. Use the full Windows installer. A feed check can identify a newer version,
+   but automatic application through the Windows service remains disabled.
+   [Optional repair](installation_guide.md#updater-authorization) skips application files.
+3. [Verify the installed version and connections](installation_guide.md#verify-the-installation).
+
 Follow the [updater plan](../implemente/plano_auto_update_evolution.md#current-acceptance)
 for installed acceptance and recovery requirements.
 
@@ -39,7 +49,7 @@ pending, logs e snapshots. Não reabra SQLite/pool no processo parcialmente fech
 A conclusão da preparação não substitui a confirmação de saída dos processos.
 O aplicativo tem prazo total de 60 segundos para manutenção; timeout de um efeito
 não confirma cancelamento. Após efeitos irreversíveis, encerrar o instalador não
-restaura a admissão nem autoriza nova instalação. Hub diagnostics permanece no-op.
+restaura a admissão nem autoriza nova instalação.
 
 ## Estados e suporte — revisao de 2026-10-25
 
@@ -84,13 +94,9 @@ This does not authorize production distribution or claim automatic rollback.
 
 ## Transição para serviço Windows — 2026-10-04
 
-A implementação do serviço está em andamento. O instalador oferece **Atualizar
-automaticamente** em instalação global interativa e registra autorização
-administrativa separadamente das preferências do aplicativo. Em instalação
-silenciosa nova, use `/AUTOUPDATE=1` explicitamente; sem esse argumento, o
-serviço não é instalado. Upgrades silenciosos preservam o registro protegido.
-Instalação por usuário continua manual. Inicie o setup normalmente e deixe o
-próprio instalador solicitar UAC, preservando o usuário original.
+See [Setup authorization by installation mode](installation_guide.md#updater-authorization)
+for interactive and silent options. Start Setup normally and let it request
+elevation so the original Windows user is available for relaunch.
 
 Os componentes de controle ficam em `%ProgramFiles%\PlugAgenteUpdater`,
 fora do bundle; somente SYSTEM/administradores podem modificá-los. Usuários
@@ -142,25 +148,20 @@ and protected policy gates; enabling a UI preference does not override them.
 The helper remains packaged for legacy compatibility and isolated tests.
 Its behavior below must not be read as the current Windows application path.
 
-O recurso fica ativo quando:
+### Feed selection
 
-- o runtime suporta auto-update;
-- a URL final do feed termina em `.xml`.
+When the runtime supports updates, the [URL resolver](../../lib/core/config/auto_update_feed_config.dart)
+uses the first nonempty value in this order.
 
-Resolucao da URL do feed:
+1. Compiled `--dart-define=AUTO_UPDATE_FEED_URL=...`.
+2. Runtime `AUTO_UPDATE_FEED_URL` from the [environment snapshot](../../lib/core/config/app_environment.dart).
+   Entries loaded from `.env` take precedence over process variables.
+3. The bundled feed at `https://cesar-carlos.github.io/plug_agente/appcast.xml`.
 
-1. `--dart-define=AUTO_UPDATE_FEED_URL=...`
-2. `.env` em runtime
-3. feed oficial embutido no app
-
-Feed oficial:
-
-```text
-https://cesar-carlos.github.io/plug_agente/appcast.xml
-```
-
-Se um override invalido for informado em `AUTO_UPDATE_FEED_URL`, o auto-update
-fica indisponivel e a UI orienta remover o override para voltar ao feed oficial.
+The URL needs a host and a path ending in `.xml` for feeds or `.exe` for
+installers. The resolver accepts HTTPS and permits HTTP only for
+`localhost`, `127.0.0.1` or `::1`. An invalid selected override disables
+updates. A compiled override takes precedence even after editing `.env`.
 
 ## Configuracao Padrao
 
@@ -187,7 +188,8 @@ Ed25519 verification of the manifest and feed remains mandatory.
 
 | Variavel | Default | Faixa / efeito |
 | --- | --- | --- |
-| `AUTO_UPDATE_DOWNLOAD_TIMEOUT_SECONDS` | `300` | minimo 60. Timeout de inatividade (stall) do download do instalador: aborta quando nenhum byte chega nesse intervalo, nao pelo tempo total. |
+| `AUTO_UPDATE_CHECK_INTERVAL_SECONDS` | `3600` | Invalid integers or values below 3600 revert to one hour. |
+| `AUTO_UPDATE_DOWNLOAD_TIMEOUT_SECONDS` | `300` | Download inactivity limit. Each chunk resets the timer. Invalid integers or values below 60 revert to 300 seconds. |
 | `AUTO_UPDATE_DOWNLOAD_RESUME` | `true` | quando `false` desliga `HTTP Range`; use apenas em proxies que nao honram `Range`. |
 | `AUTO_UPDATE_PRE_CLOSE_DELAY_SECONDS` | `30` | 0 desliga o aviso pre-fechamento; max 120. Tempo de espera apos a notificacao "fechando para atualizar" antes do `exit`. O helper espera o PID do app por no minimo **70 s** (`resolveAutoUpdateWaitPidTimeoutSeconds` = pre-close + 25 s de grace de exit + 15 s de buffer, teto 180 s), alinhado a essa janela. |
 | `AUTO_UPDATE_QUIET_HOURS_START` / `_END` | desligado | formato `HH:MM`; ambos obrigatorios para ativar. Janela que bloqueia novos downloads automáticos e a aplicação de updates já baixados, inclusive no shutdown; o staging é preservado. `Instalar agora` (user-initiated) nao espera essa janela. Suporta janelas que cruzam meia-noite. |
@@ -306,7 +308,8 @@ alguns segundos para propagar.
 
 ## Fluxo Silencioso
 
-The coordinator checks the feed at boot and at
+When enabled, the [scheduler](../../lib/application/services/silent_update/silent_update_scheduler.dart)
+starts checks after the optional boot delay and repeats them at
 `AUTO_UPDATE_CHECK_INTERVAL_SECONDS`, respecting channel, rollout, cooldown,
 quiet hours and pending state. On Windows, the service adapter owns preparation
 and application; see
@@ -318,9 +321,11 @@ and [PrivilegedSilentUpdateInstaller](../../lib/application/services/privileged_
 1. Inspect persisted pending state. An unconfirmed launched operation requires
    reconciliation; do not delete its evidence or start a replacement attempt.
 2. Select an eligible feed item and validate its signed metadata.
-3. Ask the service for capabilities. An unavailable/unready service fails before
-   the adapter downloads or stages the installer (`service_not_ready` when the
-   service responds but cannot apply).
+3. Check authorization, application readiness and [recovery contract 2](../../lib/domain/services/i_privileged_updater.dart).
+   The [native contract](../../windows/updater/contract.h) keeps application
+   readiness disabled. A responding service can therefore return
+   `service_not_ready` even after successful enrollment. The adapter stops
+   before downloading or staging the installer.
 4. Only when readiness permits, verify the manifest, download/verify the setup
    and ask the service to prepare the bound operation.
 5. Persist the returned service operation identity for later application.
@@ -385,6 +390,23 @@ oferece retry.
 
 ## Pending Update, Cooldown e Diagnosticos
 
+### Windows service records
+
+The [pending coordinator](../../lib/application/services/service_update_pending_coordinator.dart)
+queries the service and matches caller ownership, operation ID and version.
+A mismatch needs attention. Active operations and pending finalization keep
+their records. If preparation expires, cancellation must be confirmed before
+clearing it. A missing response cannot establish success or authorize replay.
+
+The [reconciler](../../lib/application/services/pending_silent_update_reconciler.dart)
+distinguishes completion, rollback, cancellation and recovery. A version
+comparison alone cannot resolve a Windows service operation.
+
+### Legacy helper records
+
+The rules below describe the helper branch of reconciliation. They do not
+determine the outcome of a Windows service operation.
+
 Apos o download bem-sucedido, o orquestrador persiste pending update com versao,
 paths do instalador/log/helper/status, estrategia e PID. O agente continua
 operacional ate o apply.
@@ -422,6 +444,13 @@ No proximo boot (reconcile):
 - se a preferencia automatica for desligada **depois** de um stage bem-sucedido,
   o pending Ready e **mantido** para apply manual (banner/shutdown); so o
   download em voo e cancelado.
+
+### Local diagnostics
+
+The [registered diagnostics transport](../../lib/bootstrap/bootstrap_dependency_registrar_auto_update.dart)
+is a no-op. Update diagnostics stay local unless an operator shares them.
+Review copied details before sharing. Helper-specific fields apply only
+when the legacy helper supplied them.
 
 A tela **Atualizacoes/Sobre** mostra diagnosticos copiaveis com:
 
@@ -464,7 +493,8 @@ fica distribuida entre:
 | `tool/appcast/appcast_manager.py` | Estrutura do feed, validacao, smoke check, comandos `update` / `validate-file` / `smoke-validate-url` / `inspect-url`. |
 | `tool/appcast/appcast_signing.py` | Canonical payload Ed25519, sign/verify, `verify_with_any_key` (CSV). Fonte de verdade compartilhada com `lib/core/security/appcast_signature_verifier.dart` — bytes precisam continuar identicos. |
 | `tool/appcast/generate_appcast_signing_key.py` | Gera keypair Ed25519 e imprime `APPCAST_SIGNING_PRIVATE_KEY` / `AUTO_UPDATE_FEED_PUBLIC_KEY`. |
-| `tool/appcast/validate_release.py` | Cruza GitHub Release + appcast local/remoto (tag, asset, SHA, size, channel, rollout). |
+| `tool/appcast/validate_release.py` | Compares the latest feed entry with GitHub installer and manifest metadata and verifies both signatures with trusted keys. See [feed verification](release_guide.md#4-verify-the-feed). |
+| [`tool/updater/verify_release.py`](../../tool/updater/verify_release.py) | Verifies the signed manifest, release commit, build, channel and actual installer size and SHA-256. |
 | `tool/appcast/validate_launcher_status.py` | Valida JSON do helper nativo contra `docs/communication/schemas/silent_update_launcher_status.schema.json`. Usado pelo workflow Release Preflight. |
 | `tool/release/release_preflight.py` | Sincronizacao de versao, tag disponivel, ferramentas no PATH, presenca do instalador, chave publica embutida (`--feed-public-key`) e Pages habilitado (`--check-pages`). |
 
@@ -519,8 +549,8 @@ returns an actionable failure, without launching the helper, prompting UAC or
 claiming that installation succeeded. Unknown operations retain their evidence
 and require reconciliation.
 
-For feed inspection, use `tool/appcast/validate_release.py` as described in the
-[release guide](release_guide.md). `inspect-url` and `smoke-validate-url` in
+Follow the [signed feed checks](release_guide.md#4-verify-the-feed).
+`inspect-url` and `smoke-validate-url` in
 `tool/appcast/appcast_manager.py` add `cb=` by default; use `--no-cache-bust` only
 to reproduce the original URL exactly.
 
@@ -528,8 +558,8 @@ to reproduce the original URL exactly.
 
 ### Feed override invalido
 
-- Remova `AUTO_UPDATE_FEED_URL` para voltar ao feed oficial.
-- Se precisar de um feed customizado, ele precisa terminar em `.xml`.
+Check [feed selection](#feed-selection). Remove invalid runtime overrides and
+restart the app. A compiled override requires a corrected build.
 
 ### GitHub Pages nao publicado
 

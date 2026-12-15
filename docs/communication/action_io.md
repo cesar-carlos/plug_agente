@@ -16,6 +16,17 @@ installation and publication are outside this acceptance.
 
 ## Local activation for manual testing
 
+Check both ends of the current connection before testing. The hub advertises
+`agentActions.io`, `catalogVersion: 1` and `deadlineClock: 1` only when
+`ENABLE_ACTION_IO_HOMOLOGATION` is enabled (default off). The agent also needs
+a ready I/O journal and a session supervisor accepting work. An agent that
+advertises the basic remote action methods can still lack I/O support.
+
+The agent negotiates I/O only with matching v1 limits, JSON-RPC v2 over JSON,
+binary `payload-frame/1.0` and at least 524288 bytes for both compressed and
+decoded payloads. Check the [clock probe](socketio_client_binary_transport.md#action-io-clock-probe)
+only after both peers agree on `deadlineClock: 1`.
+
 In **System Actions → Preferences**, expand **Remote actions and input/output**, enable
 **Allow remote actions**, then **Allow process input/output**. These opt-ins are
 disabled by default. Exit through the tray and reopen the agent after changes:

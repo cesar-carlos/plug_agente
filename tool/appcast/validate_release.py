@@ -40,6 +40,8 @@ class ReleaseInfo:
     name: str
     body: str
     asset: ReleaseAsset
+    manifest_url: str = ""
+    manifest_sha256: str = ""
 
 
 def github_request_json(url: str) -> dict[str, Any]:
@@ -70,10 +72,22 @@ def load_release(repo: str, tag: str) -> ReleaseInfo:
     if not asset_digest:
         raise ValueError(f"Release asset {expected_asset_name!r} is missing GitHub digest.")
     asset_sha256 = appcast_manager.normalize_sha256(asset_digest)
+    manifest_name = f"PlugAgente-Manifest-{version}.json"
+    manifests = [item for item in assets if item.get("name") == manifest_name]
+    manifest_url = manifest_sha256 = ""
+    if manifests:
+        if len(manifests) != 1:
+            raise ValueError(f"Ambiguous release manifest {manifest_name!r}.")
+        manifest_url = str(manifests[0].get("browser_download_url") or "")
+        if not manifest_url.startswith("https://"):
+            raise ValueError(f"Release manifest {manifest_name!r} requires an HTTPS download URL.")
+        manifest_sha256 = appcast_manager.normalize_sha256(manifests[0].get("digest"))
     return ReleaseInfo(
         tag=str(data.get("tag_name") or tag),
         name=str(data.get("name") or ""),
         body=str(data.get("body") or ""),
+        manifest_url=manifest_url,
+        manifest_sha256=manifest_sha256,
         asset=ReleaseAsset(
             name=str(asset.get("name") or ""),
             url=str(asset.get("browser_download_url") or ""),
@@ -131,8 +145,18 @@ def validate_appcast(args: argparse.Namespace, release: ReleaseInfo) -> str | No
         rollout_percentage=args.rollout_percentage,
         release_body=release.body,
         max_items=args.max_items,
+        manifest_url=release.manifest_url,
+        manifest_sha256=release.manifest_sha256,
     )
-    appcast_manager.validate_appcast_tree(tree, context)
+    public_keys = getattr(args, "public_keys", "").strip()
+    enclosure = tree.find("channel/item/enclosure")
+    signed = enclosure is not None and any(
+        appcast_manager._plug_attr(name) in enclosure.attrib
+        for name in ("edSignature", "manifestSignature")
+    )
+    if (release.manifest_url or signed) and not public_keys:
+        raise ValueError("Trusted --public-keys are required for signed feeds and manifest releases.")
+    appcast_manager.validate_appcast_tree(tree, context, public_keys)
     return full_version
 
 
@@ -145,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rollout-percentage", type=int, default=appcast_manager.DEFAULT_ROLLOUT_PERCENTAGE)
     parser.add_argument("--appcast", type=Path, help="Local appcast.xml to validate.")
     parser.add_argument("--feed-url", help="Published appcast feed URL to validate.")
+    parser.add_argument("--public-keys", default="", help="Comma-separated trusted Ed25519 public keys (base64).")
     parser.add_argument("--max-items", type=int, default=10)
     parser.add_argument(
         "--no-cache-bust",

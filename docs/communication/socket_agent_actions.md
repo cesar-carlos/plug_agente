@@ -312,8 +312,20 @@ pipeline SQL existente; a checagem de escopo/allowlist ocorre **antes** desse SQ
 
 ## Auditoria remota append-only (`agent.action.*`)
 
-Quando `enableAgentActionRemoteAudit` estiver ativa, o agente grava linhas locais
-em Drift (sem segredos) para diagnostico do Hub:
+The agent records remote action events locally in Drift when
+`enableAgentActionRemoteAudit` is enabled (default on). The hub records relay
+events separately in PostgreSQL. A local action record can help establish
+what the agent did during a hub audit outage. It cannot establish that the
+consumer received a response or that the hub persisted its own event.
+See [hub audit diagnostics](../testing/e2e_hub.md#diagnosing-hub-audit-warnings).
+
+For a remote action, compare the execution ID, trace ID and UTC timestamps
+with the request and response observed by the client. The hub can assign a
+different [routing ID](socket_communication_standard.md#relay-correlation-and-batch-delivery).
+Check `remote_audit_enabled` and, when present, `retention.remote_audit_days`
+in the agent actions health section. The default local audit window is 90 days.
+[Saved retention settings](../testing/e2e_actions.md#retencao-de-acoes-purge-local)
+take precedence over the agent environment.
 
 - **Por RPC:** `received` na entrada do handler e desfecho final `success`,
   `rpc_error`, `authorization_denied`, `notification_rejected` ou `rate_limited`

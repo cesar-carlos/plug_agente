@@ -200,7 +200,35 @@ handshake.
 
 ## Eventos Socket.IO Ativos
 
-Namespace do agente: `/agents` (JWT de `POST /auth/agent-login` no handshake).
+### Hub URL and authentication
+
+Configure the hub base URL, for example `https://hub.example`. The
+[URL helpers](../../lib/core/utils/url_utils.dart) append `/agents` for
+Socket.IO, retain an existing `/agents` suffix and replace a trailing
+`/consumers`. For HTTP they remove either namespace suffix, preserve an
+earlier path prefix and map `wss` to `https` and `ws` to `http`.
+
+The [authentication client](../../lib/infrastructure/external_services/auth_client.dart)
+uses the following [routes](../../lib/core/constants/app_constants.dart)
+in order. All requests use HTTP POST with a JSON body.
+
+| Operation | Primary route | Compatibility routes in order | Body fields |
+| --- | --- | --- | --- |
+| Login | `/api/v1/auth/agent-login` | `/auth/agent-login`, then `/auth/login` | `username`, `password`, `agentId`. The last route omits `agentId`. |
+| Refresh | `/api/v1/auth/refresh` | `/auth/refresh` | `refreshToken` |
+
+Only HTTP 404 or 405 errors advance to the next route. For a 401, check
+credentials or token validity. For both operations, a successful HTTP 200
+response must contain nonempty strings for `accessToken` (legacy alias
+`token`) and `refreshToken`.
+
+The [Socket.IO client](../../lib/infrastructure/datasources/socket_data_source.dart)
+uses WebSocket transport only. It supplies the current access token in
+`auth.token` on namespace connection and reads the token provider again
+on reconnect. A reverse proxy must allow WebSocket upgrades. The `/agents`
+namespace is separate from the HTTP login routes and the underlying
+Engine.IO transport path. Keep the agent session token separate from
+per-request [client authorization](#client-token-authorization-implementado).
 
 ### Handshake / negociacao
 
@@ -256,6 +284,10 @@ Namespace do agente: `/agents` (JWT de `POST /auth/agent-login` no handshake).
 
 ## Mapa rapido de eventos
 
+For Action I/O, distinguish the [clock probe](socketio_client_binary_transport.md#action-io-clock-probe)
+from [read cancellation](#faithful-action-read-cancellation-development-io-v1).
+Both are Socket.IO controls outside the JSON-RPC method catalog.
+
 
 | Evento                     | Direcao       | Payload esperado                                                        | Resposta                                                                                                                                                   |
 | -------------------------- | ------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -269,7 +301,9 @@ Namespace do agente: `/agents` (JWT de `POST /auth/agent-login` no handshake).
 | `hub:heartbeat_ack`        | hub -> agente | `PayloadFrame<{ agent_id?, timestamp?, protocol?, trace_id }>` | Must echo the outstanding heartbeat trace ID; missing or stale IDs do not confirm liveness. |
 | `agent:profile.update`     | agente -> hub | `PayloadFrame` (patch parcial snake_case)                               | `agent:profile.updated` (ack); canal opcional — agente atual usa REST                                                                                      |
 | `agent:profile.updated`    | hub -> agente | `PayloadFrame` (ack / erro estruturado)                                 | confirmacao do update                                                                                                                                      |
-| `rpc:request`              | hub -> agente | `PayloadFrame<JSON-RPC 2.0 request>`                                    | `rpc:response` (e acks/streaming conforme flags)                                                                                                           |
+| `rpc:clock.probe` | hub -> agente | Plain JSON `{"version":1}` with Socket.IO ACK | Requires negotiated `agentActions.deadlineClock: 1`. Returns the current session clock ID and monotonic time. |
+| `rpc:read.cancel` | hub -> agente | `PayloadFrame<{ version, request_id }>` | Cancels a unary Action I/O read wait. The underlying process continues. |
+| `rpc:request` | hub -> agente | `PayloadFrame<JSON-RPC 2.0 request or batch>` | `rpc:response` for calls with IDs. Receipt ACKs and streaming depend on session settings. |
 | `rpc:response`             | agente -> hub | `PayloadFrame<JSON-RPC 2.0 response>`                                   | resposta unica ou erro; resultados grandes podem usar `rpc:chunk`/`rpc:complete`                                                                           |
 | `rpc:request_ack`          | agente -> hub | `PayloadFrame<{ request_id, received_at }>`                             | (quando `enableSocketDeliveryGuarantees`)                                                                                                                  |
 | `rpc:batch_ack`            | agente -> hub | `PayloadFrame<{ request_ids, received_at }>`                            | (quando `enableSocketDeliveryGuarantees`)                                                                                                                  |
@@ -421,7 +455,7 @@ the agent's response ACK policy described below.
 | ------------------------------ | -------------------------- | -------------------------------------------------------------- |
 | Telemetria/notification        | best effort                | sem ack                                                        |
 | Request hub -> agent | Receipt acknowledgement only | `rpc:request_ack` / `rpc:batch_ack`; any retry must respect method-specific safety and journal reconciliation. |
-| Response critico agente -> hub | at least once (controlado) | `emitWithAck` + 10 s ACK timeout; up to 3 retries                 |
+| ACK-enabled response from agent to hub | Bounded redelivery, duplicates possible | `emitWithAck` with a 10 s timeout per attempt and up to 3 retries |
 
 The response ACK policy has a runtime exception: `sql.execute` and
 `sql.executeBatch` responses use plain Socket.IO `emit` even when delivery
@@ -432,6 +466,11 @@ delivery stops when the transport generation changes. This bypass set does not
 include `sql.operation.*`: its **response frames**
 can be redelivered by the ACK mechanism; that does not reexecute SQL. Inbound
 request ACKs remain governed by the delivery-guarantee flag.
+
+The [delivery coordinator](../../lib/infrastructure/external_services/transport/rpc_response_delivery_coordinator.dart)
+accepts an empty Socket.IO callback. It uses its own [response timeout](../../lib/domain/protocol/delivery_guarantee.dart).
+The final unacknowledged emission leaves delivery unconfirmed. A hub should
+correlate duplicate responses with the original call and avoid repeating its effects.
 
 Acks de inbound `rpc:request` sao coalescidos em janela de 5 ms (cap de 32 ids,
 espelhando `HUB_MAX_BATCH_SIZE`). Bursts emitem um unico `rpc:batch_ack`;
@@ -2055,8 +2094,31 @@ negotiated only when both advertise it. The four source extension keys also
 require version 1 on both peers. Neither `api_version` nor `rpc.discover` enables
 these extensions implicitly.
 
-Performance extensions are advertised by `ProtocolCapabilities.defaultCapabilities`:
-`clientRequestIdEcho: "v1"` preserves the caller's `meta.request_id`,
+### Relay correlation and batch delivery
+
+The relay assigns a hub request ID for routing. It replaces any caller-supplied
+`meta.request_id` with that ID before dispatch. The negotiated extension
+`clientRequestIdEcho: "v1"` determines the JSON-RPC body ID sent to the agent.
+
+| Relay dispatch | JSON-RPC `id` at the agent | `meta.request_id` at the agent |
+| --- | --- | --- |
+| Echo negotiated, client ID available | Client ID normalized to a string | Hub request ID |
+| Echo unavailable or client ID absent | Hub request ID | Hub request ID |
+
+For example, a client ID of `42` becomes `"42"` on the negotiated relay path.
+The agent echoes the received body ID in its response. The frame codec prefers
+`meta.request_id` for routing. Keep these fields separate when tracing a call.
+See [response correlation](socketio_client_binary_transport.md#correlacao-de-falhas-na-validacao-de-resposta).
+
+REST and `agents:command` accept JSON-RPC arrays. A single `relay:rpc.request`
+carries one correlatable request. The separate `relay:rpc.request.batch` event
+requires the hub's `SOCKET_RELAY_BATCH_ENABLED` opt-in. It dispatches individual
+requests. Correlate the `relay:rpc.batch_accepted` acknowledgment and per-item
+`relay:rpc.response` events by ID, regardless of arrival order. The agent receives separate calls, so
+its JSON-RPC batch ordering policy does not apply to this relay envelope.
+
+### Timing and health extensions
+
 `agentPhaseTimings: "v1"` enables `meta.agent_phases` when
 `meta.requestServerTimings: true` is requested, and `healthPiggyback` samples a
 compact `meta.health_snapshot` on unary responses (defaults: every 50 requests,
@@ -2093,7 +2155,8 @@ por mensagem; **nao** infere o modo local do emissor (Automatico vs Sempre GZIP)
 - O agente transmite eventos de aplicacao em `PayloadFrame` binario.
 - Framed application events reject raw logical JSON; clients must send
 `PayloadFrame`. Hub control events `agent:register_error` and
-`agent:session.superseded` intentionally use plain JSON as listed above.
+`agent:session.superseded` use plain JSON. The negotiated `rpc:clock.probe`
+also uses plain JSON with a Socket.IO callback.
 - Eventos legados fora do contrato v2 continuam fora do escopo deste
 documento.
 

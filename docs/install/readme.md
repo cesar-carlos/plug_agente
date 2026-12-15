@@ -13,6 +13,7 @@ See the [remaining acceptance work](../implemente/plano_auto_update_evolution.md
 | Check Windows compatibility, prerequisites and startup behavior | [Requirements](requirements.md) |
 | Install, uninstall and verify the application | [Installation guide](installation_guide.md) |
 | Prepare versions, signing, builds and release publication | [Release guide](release_guide.md) |
+| Choose service enrollment or optional repair | [Installer modes and switches](installation_guide.md#updater-authorization) |
 | Configure feeds and diagnose the updater | [Auto-update guide](auto_update_setup.md) |
 | Inspect local installer build details and historical signing options | [Installer directory](../../installer/readme.md) |
 | Review update threats and accepted limitations | [Threat model](../security/auto_update_threat_model.md) |

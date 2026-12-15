@@ -11,7 +11,7 @@ The supported databases are SQL Server, PostgreSQL and SQL Anywhere.
 | Install or upgrade | [Windows requirements](docs/install/requirements.md) and [installation guide](docs/install/installation_guide.md) |
 | Connect a database | [ODBC settings and driver examples](docs/database/readme.md) |
 | Integrate a hub | [Socket.IO and JSON-RPC contracts](docs/communication/readme.md) |
-| Develop and test | [Project overview](docs/project_overview.md) and [local checks](docs/testing/readme.md#local-checks) |
+| Develop and test | [Windows development setup](docs/testing/readme.md#run-on-windows) and [local checks](docs/testing/readme.md#local-checks) |
 | Review a release | [Changelog](CHANGELOG.md) and [publication criteria](docs/install/release_guide.md#release-eligibility) |
 
 The [documentation index](docs/readme.md) also covers troubleshooting,
@@ -48,7 +48,7 @@ data processed through them.
 
 | Connection | Purpose and information involved |
 | --- | --- |
-| Configured hub (HTTP and Socket.IO) | Authentication, agent registration/profile, SQL requests and results, action results and operational diagnostics. Update diagnostics include the agent ID, versions, timestamps, signature status and error messages. |
+| Configured hub (HTTP and Socket.IO) | Authentication, agent registration/profile, SQL requests and results, action results and operational health data. [Update diagnostics](docs/install/auto_update_setup.md#local-diagnostics) stay local. The agent does not forward them to the hub. |
 | Configured ODBC database | Queries and their results, using the configured database credentials. The database may be local or on another host. |
 | Configured SMTP server and recipients | Messages and any attachments selected by an email action. |
 | GitHub Pages and release download hosts | Update checks and downloads. The default feed is `https://cesar-carlos.github.io/plug_agente/appcast.xml`; download destinations come from the feed. |

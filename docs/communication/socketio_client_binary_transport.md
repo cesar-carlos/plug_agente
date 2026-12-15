@@ -77,9 +77,15 @@ still limit complete extension acceptance.
 
 ## Regra principal
 
-Registration, capabilities, heartbeat, RPC, ACK and streaming payloads must
-travel in `PayloadFrame`. Hub control events `agent:register_error` and
-`agent:session.superseded` use plain JSON and must be handled separately.
+Registration, capabilities, heartbeat, JSON-RPC, receipt ACK events and
+streaming payloads travel in `PayloadFrame`. The [event map](socket_communication_standard.md#mapa-rapido-de-eventos)
+lists the direction and payload of each event.
+
+Handle `agent:register_error`, `agent:session.superseded` and the negotiated
+[`rpc:clock.probe`](#action-io-clock-probe) as plain JSON. The probe returns
+its sample through a Socket.IO callback. Likewise, the callback confirming
+delivery of `rpc:response` is separate from the framed `rpc:request_ack`
+and `rpc:batch_ack` events.
 
 O payload logico JSON-RPC nao deve ser emitido diretamente como objeto JSON em
 producao.
@@ -100,6 +106,7 @@ The frame contract applies to these events:
 - `rpc:chunk`
 - `rpc:complete`
 - `rpc:stream.pull`
+- [`rpc:read.cancel`](socket_communication_standard.md#faithful-action-read-cancellation-development-io-v1)
 
 Eventos internos do proprio Socket.IO, como `connect`, `disconnect`,
 `connect_error` e `error`, nao usam este envelope.
@@ -592,6 +599,8 @@ o transporte falha localmente em vez de emitir um erro orfao com id nulo.
 Esse caminho nao torna valido o resultado recusado nem substitui a investigacao
 da causa original de schema.
 
+
+<a id="action-io-clock-probe"></a>
 
 ### Prazos Action I/O independentes do relógio civil
 

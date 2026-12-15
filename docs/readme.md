@@ -27,6 +27,7 @@ capabilities, feature flags and authorization.
 
 | Task | Guide |
 | --- | --- |
+| Run the desktop app from source | [Windows development setup](testing/readme.md#run-on-windows) |
 | Find a layer or follow a SQL request | [Code layout](project_overview.md#layers) and [architecture](architecture/readme.md) |
 | Prepare local checks, integration tests or benchmarks | [Testing](testing/readme.md) and [ODBC validation](architecture/odbc_operational_validation_runbook.md) |
 | Check feature status and outstanding work | [Implementation plans](implemente/readme.md) and [SQL acceptance matrix](communication/sql_operations.md#mandatory-real-engine-matrix) |

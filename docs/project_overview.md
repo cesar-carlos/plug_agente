@@ -68,7 +68,6 @@ and cancellation handlers.
 - [Bootstrap](../lib/bootstrap/bootstrap_service_locator.dart) loads global
   settings and migrates legacy user preferences. [ODBC settings](../lib/infrastructure/settings/odbc_connection_settings.dart)
   use this store for pool size, timeouts and buffering.
-
 - Local backup export omits secure-storage secrets by default. Explicit opt-in
   includes eligible secrets; the [backup manifest](backup/local_backup_manifest.schema.json)
   records the selected scope.
