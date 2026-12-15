@@ -5,7 +5,7 @@
 ## Run on Windows
 
 1. Open PowerShell at the repository root. Use the Flutter version pinned in
-   [Flutter CI](../../.github/workflows/flutter_ci.yml) (currently 3.50.0)
+   [Flutter CI](../../.github/workflows/flutter_ci.yml) (currently 3.50.3)
    and make sure Python is on your path. Run `flutter doctor -v` to check
    the Windows desktop toolchain.
 2. Follow [Windows native preparation](e2e_setup.md#windows-powershell)

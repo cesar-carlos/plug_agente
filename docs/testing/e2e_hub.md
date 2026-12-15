@@ -231,6 +231,102 @@ matter. Increasing only the byte limit would not prevent file exhaustion.
 The long runs checked unique IDs, event counts and empty queues after recovery.
 They did not exercise concurrent RPC traffic during the entire outage.
 
+### Forty-minute burst and relay checks
+
+The hub's local peak overlay selects 96 events per file, a 400 ms flush
+interval and **20,000 files**. Apply it after the 10,000-file audit overlay.
+The byte limit remains 512 MiB and the memory limit remains 50,000 events.
+Use a hub build that accepts `SOCKET_AUDIT_SPOOL_MAX_FILES=20000`. Older
+builds reject values above 10,000. The general default remains 512 files.
+Run these checks from the hub checkout with the peak test and overlay present. Compose only
+validates the configuration. The test uses mocked sockets and Prisma,
+temporary files and a virtual outage clock.
+
+```powershell
+$env:AUDIT_INSTANCE_ID = 'hub-qa-01'
+docker compose --profile hub -f docker-compose.yml -f deploy/docker-compose.audit.example.yml -f deploy/docker-compose.audit.peak.example.yml config --quiet
+$env:RUN_AUDIT_PEAK = '951'
+try {
+    node node_modules/vitest/vitest.mjs run --no-cache tests/unit/presentation/socket/hub/relay_audit_peak.test.ts
+} finally {
+    Remove-Item Env:RUN_AUDIT_PEAK
+}
+```
+
+The test selects its settings independently of Compose. `RUN_AUDIT_PEAK=951`
+selects the extreme case at 20,000 files. Use `RUN_AUDIT_PEAK=1` to repeat
+the 288-event case at 10,000 files. Verify that Vitest ran the selected test.
+At deployment, verify the effective file limit on each instance using
+`plug_socket_audit_spool_max_files`.
+
+Nine one-event cycles use nine files. The next cycle needs ten more for
+951 events. Over 600 repetitions, the queue therefore needs 11,400 files.
+Starting empty, this uses 57% of 20,000 and leaves 8,600 slots. Existing
+pending or quarantined files reduce the available headroom. The 70% warning
+starts at 14,000 occupied slots, including quarantine.
+
+#### Recovery with the 20,000-file peak profile
+
+The hub test sent one `agent.getHealth` call in each of 6,000 cycles. Synthetic
+audit events filled the bursts. With the sink unavailable for 40 virtual
+minutes, the queue reached 11,400 files and 115,787,400 bytes. Recovery
+preserved all 576,000 outage records, including the 6,000 relay responses.
+Every call received exactly one response. Both disk and memory queues emptied.
+
+| Phase | Calls | Local p95 |
+| --- | ---: | ---: |
+| Before failure | 48 | 1.13 ms |
+| During failure | 6,000 | 0.70 ms |
+| Draining | 359 | 0.76 ms |
+
+Draining took 7.31 seconds of wall time with a simulated database.
+The 576,407 confirmed audit rows include the calls before and during
+recovery. These numbers characterize the local handlers and temporary
+volume. They do not establish live Socket.IO or PostgreSQL throughput.
+
+An independent repeat checked every request ID, rejected duplicate event
+IDs and sent 100 more calls after recovery. All 6,777 calls received one
+response each (100 before, 6,000 during the outage, 577 during recovery and
+100 after). The queue emptied in 6.05 seconds and confirmed 576,777 records
+in total. Synthetic metadata and recovery cadence differed between runs.
+With five-second samples, `promtool` confirmed the delay alert at 15 seconds
+and a peak capacity ratio of 0.57. No capacity, disk error, quarantine or
+overflow alert fired during the simulated outage.
+
+#### Earlier results with 10,000 files
+
+Each profile generated 576,000 admitted events in 6,000 cycles at the same
+average rate of 240 events/s. Limits were 10,000 files, 512 MiB and 50,000
+events in memory. Each sequence below repeats throughout the outage. Alert
+times are minutes and seconds from the start, evaluated with `promtool` on
+five-second samples from separate queue runs.
+
+| Events per 400 ms cycle | Files used | First warning / critical | Recovered | Dropped |
+| --- | ---: | --- | ---: | ---: |
+| Four cycles of 48, then 288 | 8,400 | 33:20 / none | 576,000 | 0 |
+| Four cycles of 47, then 292 | 9,600 | 29:10 / 37:30 | 576,000 | 0 |
+| Nine cycles of 1, then 951 | 10,000 | 24:40 / 31:40 | 504,966 | 71,034 |
+
+The 288-event burst fits three full files. A burst of 292 needs a fourth
+file even though the preceding cycles each contain one fewer event. For
+the 951-event profile, the first drop occurred at 35:06.8 and the overflow
+alert fired at 35:10. Increasing the byte budget alone cannot fix this.
+
+The 288 and 951 profiles also ran through the relay. Each outage cycle
+included one `agent.getHealth` call. Synthetic audit events filled the rest
+of the cycle. Additional calls continued while the queue drained.
+
+| Peak | RPCs before / during / draining | Local p95 in ms by phase | Drain time |
+| --- | --- | --- | ---: |
+| 288 (hub peak test) | 48 / 6,000 / 546 | 1.79 / 1.19 / 1.22 | 11.53 s |
+| 951 (separate stress test) | 100 / 6,000 / 1,359 | 0.95 / 1.10 / 1.44 | 15.47 s |
+
+All calls had one dispatch and one correlated response. Both queues ended
+empty. The stress test shows that successful RPC delivery can coexist with
+audit loss. Recovery traffic used different cadences across runs. Validate
+the expected burst distribution and disk speed before selecting this profile.
+The measurements exclude real network, desktop and database latency.
+
 ### Test isolation and readiness
 
 In hub unit tests, `NODE_ENV=test` with automatic persistence selects in-memory

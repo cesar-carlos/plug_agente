@@ -55,6 +55,8 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/artifacts/test-runs/
+/tool/plug_agente_elevated_runner/build/
 /build/perf_reports/
 /benchmarks/results/
 /benchmark_logs/
