@@ -16,6 +16,7 @@ import 'package:plug_agente/presentation/providers/auth_provider.dart';
 import 'package:plug_agente/presentation/providers/config_provider.dart';
 import 'package:plug_agente/presentation/providers/connection_provider.dart';
 import 'package:plug_agente/shared/widgets/common/actions/app_button.dart';
+import 'package:plug_agente/shared/widgets/common/feedback/inline_feedback_card.dart';
 import 'package:result_dart/result_dart.dart';
 
 class _Gateway extends Mock implements InstallationRecoveryGateway {}
@@ -157,12 +158,12 @@ void main() {
     verifyNever(() => config.saveRecoveredConfig(previous, any()));
   });
 
-  testWidgets('owner must select and confirm even for a single match', (tester) async {
+  Future<void> openSelection(WidgetTester tester, {String language = 'en'}) async {
     await tester.binding.setSurfaceSize(const Size(1100, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       FluentApp(
-        locale: const Locale('en'),
+        locale: Locale(language),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Builder(
@@ -183,8 +184,41 @@ void main() {
     await tester.enterText(find.byType(EditableText).first, email);
     await tester.enterText(find.byType(EditableText).last, 'test');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Find agents'));
+    await tester.tap(find.text(language == 'pt' ? 'Buscar agentes' : 'Find agents'));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('warns about wrong company and online agent before recovery and allows cancellation', (tester) async {
+    await openSelection(tester, language: 'pt');
+    final warning = tester.widget<InlineFeedbackCard>(find.byType(InlineFeedbackCard));
+    expect(warning.severity, InfoBarSeverity.warning);
+    expect(warning.message, contains('empresa errada'));
+    expect(warning.message, contains('instalação anterior perderá o acesso'));
+    expect(warning.message, contains('conectado'));
+    expect(find.textContaining('59.261.947/0001-07'), findsOneWidget);
+    expect(find.text('localhost / testdb'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    verifyNever(() => gateway.recover(selection, agent, 'test'));
+  });
+
+  testWidgets('online agent warning does not suggest disconnecting an unknown installation', (tester) async {
+    when(
+      () => gateway.recover(selection, agent, 'test'),
+    ).thenAnswer((_) async => Failure(recoveryFailure('SESSION_ACTIVE')));
+    await openSelection(tester, language: 'pt');
+    await tester.ensureVisible(find.byType(RadioButton<OwnedAgent>));
+    await tester.tap(find.byType(RadioButton<OwnedAgent>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar recuperação'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Recuperação bloqueada'), findsOneWidget);
+    expect(find.textContaining('suporte'), findsOneWidget);
+    verifyNever(() => connection.disconnect());
+  });
+
+  testWidgets('owner must select and confirm even for a single match', (tester) async {
+    await openSelection(tester);
     final confirm = find.widgetWithText(AppButton, 'Confirm recovery');
     expect(tester.widget<AppButton>(confirm).onPressed, isNull);
     await tester.tap(find.byType(RadioButton<OwnedAgent>));

@@ -3919,8 +3919,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get installationRecover => 'Recover existing agent';
 
   @override
+  String get installationConflictTitle => 'Tax ID already registered';
+
+  @override
   String get installationConflict =>
-      'This tax ID is already registered. Sign in as the owner to recover the previous installation or check the document. Local edits have not been synced.';
+      'Check the tax ID. If you entered the wrong number, cancel and correct the profile. Your changes were saved only on this computer.\n\nRecover the agent only if you are replacing the installation for this same company.';
 
   @override
   String get installationOwner =>
@@ -3933,8 +3936,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get installationChoose => 'Select the original agent for this database.';
 
   @override
+  String get installationWarningTitle => 'Check the company, tax ID and local database';
+
+  @override
   String get installationWarning =>
-      'Confirming replaces the local ID and profile with the server record and retires the previous installation. Check the company and local database before reconnecting. Review local permissions.';
+      'If you select the wrong company, its clients’ requests could reach this database. Recovering the agent revokes access for the previous installation.\n\nRecovery is blocked while the agent is connected. If unsure, cancel.';
 
   @override
   String get installationConfirm => 'Confirm recovery';
@@ -3947,7 +3953,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get installationSession =>
-      'The original agent is online. Disconnect the other installation before continuing.';
+      'Recovery blocked. The agent is connected on another computer. Verify the tax ID before disconnecting it. If you do not recognize the installation, cancel and contact support.';
 
   @override
   String get installationChanged => 'The installation changed. Reload your agents before confirming.';

@@ -16,8 +16,10 @@ import 'package:plug_agente/presentation/providers/auth_provider.dart';
 import 'package:plug_agente/presentation/providers/config_provider.dart';
 import 'package:plug_agente/presentation/providers/connection_provider.dart';
 import 'package:plug_agente/shared/widgets/common/actions/app_button.dart';
+import 'package:plug_agente/shared/widgets/common/feedback/inline_feedback_card.dart';
 import 'package:plug_agente/shared/widgets/common/feedback/settings_feedback.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_text_field.dart';
+import 'package:plug_agente/shared/widgets/common/form/brazilian_field_formatters.dart';
 import 'package:plug_agente/shared/widgets/common/form/password_field.dart';
 import 'package:provider/provider.dart';
 
@@ -152,12 +154,17 @@ class _InstallationRecoveryDialogState extends State<InstallationRecoveryDialog>
     return PopScope(
       canPop: !_busy,
       child: ContentDialog(
+        constraints: const BoxConstraints(maxWidth: 580),
         title: Text(l.installationRecover),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(widget.server),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                InfoBar(title: Text(_message(l)), severity: InfoBarSeverity.error),
+              ],
               const SizedBox(height: AppSpacing.md),
               if (selection == null) ...[
                 Text(l.installationOwner),
@@ -171,6 +178,12 @@ class _InstallationRecoveryDialogState extends State<InstallationRecoveryDialog>
                 const SizedBox(height: AppSpacing.md),
                 PasswordField(controller: _password, enabled: !_busy, onChanged: (_) => setState(() {})),
               ] else ...[
+                InlineFeedbackCard(
+                  severity: InfoBarSeverity.warning,
+                  title: l.installationWarningTitle,
+                  message: l.installationWarning,
+                ),
+                const SizedBox(height: AppSpacing.md),
                 Text(l.installationChoose),
                 Text('${widget.previous.host} / ${widget.previous.databaseName}'),
                 RadioGroup<OwnedAgent>(
@@ -191,18 +204,14 @@ class _InstallationRecoveryDialogState extends State<InstallationRecoveryDialog>
                           child: RadioButton<OwnedAgent>(
                             value: a,
                             enabled: !_busy,
-                            content: Text('${a.name}\n${a.document} · ${a.id}'),
+                            content: Text(
+                              '${a.name}\n${BrazilianFieldFormatters.format(a.document, BrazilianFieldFormatters.document)}\n${a.id}',
+                            ),
                           ),
                         ),
                     ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Text(l.installationWarning),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: AppSpacing.md),
-                InfoBar(title: Text(_message(l)), severity: InfoBarSeverity.error),
               ],
             ],
           ),

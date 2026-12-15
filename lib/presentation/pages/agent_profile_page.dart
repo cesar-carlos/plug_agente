@@ -372,7 +372,7 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
         if (failureOutcome.isDocumentConflict) {
           final confirmed = await SettingsFeedback.showConfirmation(
             context: context,
-            title: l10n.installationRecover,
+            title: l10n.installationConflictTitle,
             message: l10n.installationConflict,
             confirmText: l10n.installationRecover,
             cancelText: l10n.btnCancel,

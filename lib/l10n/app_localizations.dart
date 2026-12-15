@@ -7281,10 +7281,16 @@ abstract class AppLocalizations {
   /// **'Recover existing agent'**
   String get installationRecover;
 
+  /// No description provided for @installationConflictTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tax ID already registered'**
+  String get installationConflictTitle;
+
   /// No description provided for @installationConflict.
   ///
   /// In en, this message translates to:
-  /// **'This tax ID is already registered. Sign in as the owner to recover the previous installation or check the document. Local edits have not been synced.'**
+  /// **'Check the tax ID. If you entered the wrong number, cancel and correct the profile. Your changes were saved only on this computer.\n\nRecover the agent only if you are replacing the installation for this same company.'**
   String get installationConflict;
 
   /// No description provided for @installationOwner.
@@ -7305,10 +7311,16 @@ abstract class AppLocalizations {
   /// **'Select the original agent for this database.'**
   String get installationChoose;
 
+  /// No description provided for @installationWarningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the company, tax ID and local database'**
+  String get installationWarningTitle;
+
   /// No description provided for @installationWarning.
   ///
   /// In en, this message translates to:
-  /// **'Confirming replaces the local ID and profile with the server record and retires the previous installation. Check the company and local database before reconnecting. Review local permissions.'**
+  /// **'If you select the wrong company, its clients’ requests could reach this database. Recovering the agent revokes access for the previous installation.\n\nRecovery is blocked while the agent is connected. If unsure, cancel.'**
   String get installationWarning;
 
   /// No description provided for @installationConfirm.
@@ -7332,7 +7344,7 @@ abstract class AppLocalizations {
   /// No description provided for @installationSession.
   ///
   /// In en, this message translates to:
-  /// **'The original agent is online. Disconnect the other installation before continuing.'**
+  /// **'Recovery blocked. The agent is connected on another computer. Verify the tax ID before disconnecting it. If you do not recognize the installation, cancel and contact support.'**
   String get installationSession;
 
   /// No description provided for @installationChanged.

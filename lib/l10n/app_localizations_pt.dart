@@ -3924,8 +3924,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get installationRecover => 'Recuperar agente existente';
 
   @override
+  String get installationConflictTitle => 'CPF/CNPJ já cadastrado';
+
+  @override
   String get installationConflict =>
-      'Este CPF/CNPJ já está cadastrado. Entre com a conta proprietária para recuperar a instalação anterior ou revise o documento. Os dados locais ainda não foram sincronizados.';
+      'Confira o CPF/CNPJ. Se digitou o número errado, cancele e corrija o perfil. Os dados foram salvos apenas neste computador.\n\nSó recupere o agente se estiver substituindo a instalação dessa mesma empresa.';
 
   @override
   String get installationOwner =>
@@ -3938,8 +3941,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get installationChoose => 'Selecione o cadastro original para este banco de dados.';
 
   @override
+  String get installationWarningTitle => 'Confira a empresa, o CPF/CNPJ e o banco local';
+
+  @override
   String get installationWarning =>
-      'Ao confirmar, esta instalação usará o ID e o perfil do servidor. A instalação anterior perderá o acesso. Confira a empresa e o banco local antes da reconexão. As permissões locais precisam ser revisadas.';
+      'Se você escolher a empresa errada, as solicitações dos clientes dela poderão chegar a este banco. Ao recuperar o agente, a instalação anterior perderá o acesso.\n\nSe o agente estiver conectado, a recuperação será bloqueada. Em caso de dúvida, cancele.';
 
   @override
   String get installationConfirm => 'Confirmar recuperação';
@@ -3953,7 +3959,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get installationSession =>
-      'O agente original está conectado. Desconecte a outra instalação antes de continuar.';
+      'Recuperação bloqueada. O agente está conectado em outro computador. Confira o CPF/CNPJ antes de desconectá-lo. Se não reconhecer a instalação, cancele e procure o suporte.';
 
   @override
   String get installationChanged => 'A instalação mudou. Consulte os agentes novamente antes de confirmar.';
