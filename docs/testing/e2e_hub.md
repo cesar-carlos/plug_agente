@@ -11,6 +11,7 @@ auditoria usam arquivos temporários e simulam o banco e as conexões.
 | --- | --- |
 | Verificar a conexão e o registro | [Smoke](#smoke-hub_socket_live_e2e_testdart), [assinatura](#payloadframe-assinado) e [comandos](#executar) |
 | Investigar uma resposta sem registro de auditoria | [Correlação](#correlate-a-missing-event) e [disponibilidade do banco](#check-database-availability) |
+| Conferir a recuperação após uma falha | [Retomada automática e quarentena](#verify-automatic-recovery) |
 | Configurar a fila no hub | [Modos de gravação](#verify-the-hubs-persistent-audit-queue), [dimensionamento](#size-the-queue-per-hub-instance) e [alertas](#validate-alerts-before-deployment) |
 | Reproduzir a carga em ambiente isolado | [Perfis de 40 minutos](#forty-minute-burst-and-relay-checks), [encerramento abrupto](#abrupt-exit-at-minute-20) e [latência dos handlers individuais](#individual-writes-with-longer-segments) |
 
@@ -296,6 +297,8 @@ record is absent. For an uncertain SQL operation, follow
 | --- | --- |
 | `socket_audit_table_probe_failed` | Prisma could not check `public.audit_events`. Check database connectivity and any accompanying `prisma_error`. |
 | `socket_audit_table_missing` | The probe, write or retention cleanup reported a missing table. Verify the target database and hub migration `20260317184000_add_audit_events`. |
+| `socket_audit_spool_write_failed` | The database insert failed after the availability check. Check PostgreSQL and the pending file count. The same file can trigger this warning repeatedly. |
+| `socket_audit_spool_failed` | The hub encountered a local storage error or isolated a file. Check disk access, free space, quarantine and dropped events on that instance. |
 
 Hub builds with automatic recovery share one availability check per process
 after a 30-second cooldown. The handling of pending events depends on hub
@@ -338,6 +341,35 @@ preserve pending files across replacement.
    capacity or loss of the volume can still cause gaps. Do not infer delivery
    from audit counters alone.
 
+### Verify automatic recovery
+
+1. Identify the affected writer. After a restart, the hub looks under
+   `SOCKET_AUDIT_SPOOL_DIR` in a subdirectory named by the SHA-256 hash of
+   the trimmed `HUB_INSTANCE_ID`. A different ID can show an empty queue
+   while the old files remain on disk. Keep one writer per identity.
+2. Once PostgreSQL accepts inserts, leave the hub running. The startup
+   scheduler starts the queue timer even without new RPCs. After a failed
+   database delivery, the writer waits at least 30 seconds before retrying
+   on a subsequent tick. Check for `scheduler_boot_failed` with scheduler
+   `socket_audit_retention` if the backlog stays idle after startup.
+3. Compare pending files, bytes and the age of the oldest event across
+   several scrapes. The writer keeps a file until all its chunks succeed.
+   A restart can resend confirmed chunks with the same IDs and timestamps.
+   Prisma uses `skipDuplicates` against the audit primary key. Count unique
+   audit IDs when checking completeness. The success and failure counters
+   count submitted rows across attempts, including retries.
+4. Check quarantine and overflow separately. If only the final WAL line
+   lacks its newline, the writer delivers the preceding valid lines and
+   quarantines the file. An invalid complete line can quarantine the entire
+   segment. Preserve the original file for investigation. Never replay a
+   business request to reconstruct an audit record.
+
+**Disk failures require a separate check.** During the 30-second pause
+after a local I/O failure, immediate mode counts new admissions as overflow.
+Buffered mode can retain events up to its memory limit. Even after a
+successful drain, inspect `plug_socket_audit_writes_dropped_overflow_total`
+over the incident window on both sides of any process restart.
+
 ### Size the queue per hub instance
 
 Measure **admitted events after sampling** during peak traffic. Include the
@@ -346,7 +378,7 @@ start draining faster than new events arrive. Use a separate estimate for
 each replica. The busiest replica can overflow while the others are idle.
 
 **Immediate mode.** Measure segment growth across flushes. On the
-[hub candidate with longer segments](#individual-writes-with-longer-segments),
+[hub revision with longer segments](#individual-writes-with-longer-segments),
 one file can hold several database batches. A flush seals a partially
 filled segment. Check the deployed version before estimating file counts.
 
@@ -563,6 +595,11 @@ compare [already available batches](#burst-latency-for-already-available-batches
 Verify that Vitest ran the selected test. Older checkouts may skip
 unrecognized modes.
 
+In the hub fixture, `crash` clears timers and reloads modules without
+flushing at cycle 3,000. It simulates process replacement. The separate
+[worker termination checks](#individual-writes-with-longer-segments)
+exercise an actual process exit. Both use simulated Socket.IO and PostgreSQL.
+
 At deployment, verify the effective file limit on each instance using
 `plug_socket_audit_spool_max_files`.
 
@@ -751,7 +788,7 @@ do not measure 951 simultaneous clients or real network downtime.
 
 #### Individual writes with longer segments
 
-The local hub change based on `1308e12` keeps the file open across
+Hub revision `fca5007` changed the writer from `1308e12` to keep the file open across
 up to five database batches in the 96-event profile. Each call to
 `recordSocketAuditEvent` writes its own complete line before returning.
 A flush closes the segment even if it is partly filled. There is no wait
@@ -762,6 +799,15 @@ single-event cycles and one burst use 11 files. With an empty volume,
 expect 3,300 files at the restart and 6,600 after 40 minutes (33% of
 20,000). The observed peak was 115,776,000 bytes. Retain the byte limit
 and monitor both limits. The buffered profile still uses 11,400 files.
+
+On 2026-12-15 the hub's `crash` fixture reproduced these counts with
+80 simulated insert failures. It verified 576,000 outage records, 48
+baseline records and 206 during recovery. All 6,254 RPCs had responses.
+The sink received 576,254 unique audit IDs, with no missing requests,
+overflow or files left on disk. The 600 bursts measured p95 of 13.76 ms
+and p99 of 15.09 ms. Draining took 4.30 seconds. This run measured one
+health RPC per cycle with synthetic audit traffic. The separate comparison
+below also exercises 951 response handlers per burst.
 
 The hub keeps the file until all its batches are acknowledged. A process
 restart can replay an already committed prefix. Use stable audit IDs and
