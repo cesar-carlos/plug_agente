@@ -11,16 +11,24 @@ final class OwnedAgent {
 }
 
 final class RecoverySelection {
-  const RecoverySelection(this.server, this.username, this.ownerToken, this.agents);
+  const RecoverySelection(this.server, this.username, this.ownerToken, this.agents, {this.provisionalIds = const {}});
   final String server;
   final String username;
   final String ownerToken;
   final List<OwnedAgent> agents;
+
+  /// Owner-visible, empty stubs only. The hub still checks proof and dependencies.
+  final Set<String> provisionalIds;
 }
 
 abstract interface class InstallationRecoveryPort {
   Future<Result<RecoverySelection>> discover(String server, String username, String password);
-  Future<Result<AuthToken>> activate(RecoverySelection selection, OwnedAgent agent, String password);
+  Future<Result<AuthToken>> activate(
+    RecoverySelection selection,
+    OwnedAgent agent,
+    String password, {
+    String? provisionalAgentId,
+  });
 }
 
 domain.Failure recoveryFailure(String code) => domain.ServerFailure.withContext(

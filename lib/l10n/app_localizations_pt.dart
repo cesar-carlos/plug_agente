@@ -3941,6 +3941,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get installationChoose => 'Selecione o cadastro original para este banco de dados.';
 
   @override
+  String get installationProvisionalCleanup =>
+      'Após a reconexão do agente original, o servidor poderá excluir o cadastro provisório deste computador se ele estiver vazio e sem vínculos ou dependências.';
+
+  @override
   String get installationWarningTitle => 'Confira a empresa, o CPF/CNPJ e o banco local';
 
   @override

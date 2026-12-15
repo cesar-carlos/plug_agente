@@ -1,6 +1,8 @@
 import 'package:plug_agente/application/services/agent_register_profile_provider.dart';
+import 'package:plug_agente/application/use_cases/list_client_tokens.dart';
 import 'package:plug_agente/application/use_cases/recover_agent_installation.dart';
 import 'package:plug_agente/application/validation/config_validator.dart';
+import 'package:plug_agente/core/logger/app_logger.dart';
 import 'package:plug_agente/core/utils/url_utils.dart';
 import 'package:plug_agente/domain/entities/config.dart';
 import 'package:plug_agente/domain/repositories/i_agent_config_repository.dart';
@@ -14,6 +16,7 @@ class InstallationRecoveryController {
   InstallationRecoveryController(
     this.gateway,
     this._configs,
+    this._listClientTokens,
     this._sessions,
     this._snapshots,
     this._config,
@@ -22,12 +25,55 @@ class InstallationRecoveryController {
   );
   final InstallationRecoveryGateway gateway;
   final IAgentConfigRepository _configs;
+  final ListClientTokens _listClientTokens;
   final IHubSessionStore _sessions;
   final AgentRegisterProfileProvider _snapshots;
   final ConfigProvider _config;
   final AuthProvider _auth;
   final ConnectionProvider _connection;
   bool _busy = false;
+
+  /// Only nominate the current installation. The server checks creation proof,
+  /// dependencies and disconnected state after the recovered agent registers.
+  Future<String?> _cleanupCandidate(
+    Config previous,
+    List<Config> rows,
+    RecoverySelection selection,
+    OwnedAgent agent,
+  ) async {
+    final id = previous.agentId;
+    final normalizedId = id.trim().toLowerCase();
+    if (normalizedId == agent.id.toLowerCase() ||
+        !selection.provisionalIds.contains(id) ||
+        previous.hubProfileVersion != null ||
+        normalizeServerUrl(hubHttpBaseUrl(previous.serverUrl)) != selection.server) {
+      return null;
+    }
+    final references = rows.where((c) => c.agentId.trim().toLowerCase() == normalizedId);
+    if (references.length != 1 ||
+        references.single.id != previous.id ||
+        references.single.hubProfileVersion != null ||
+        normalizeServerUrl(hubHttpBaseUrl(references.single.serverUrl)) != selection.server) {
+      return null;
+    }
+    try {
+      final tokens = await _listClientTokens();
+      if (tokens.isError()) {
+        AppLogger.warning('Could not verify local client token bindings. Keeping provisional agent.');
+        return null;
+      }
+      for (final token in tokens.getOrThrow()) {
+        final tokenId = token.agentId?.trim();
+        if (tokenId == null || tokenId.isEmpty || tokenId.toLowerCase() == normalizedId) {
+          return null;
+        }
+      }
+      return id;
+    } on Exception catch (error) {
+      AppLogger.warning('Skipping provisional cleanup after client token lookup failed (${error.runtimeType}).');
+      return null;
+    }
+  }
 
   Future<Result<void>> confirm(Config previous, RecoverySelection selection, OwnedAgent agent, String password) async {
     if (_busy ||
@@ -70,7 +116,11 @@ class InstallationRecoveryController {
       if (ConfigValidator().validate(previous, forPersistence: true).isError()) {
         return Failure(recoveryFailure('DATABASE'));
       }
-      final result = await gateway.recover(selection, agent, password);
+      final provisionalId = await _cleanupCandidate(previous, rows.getOrThrow(), selection, agent);
+      if (!identical(previous, _config.currentConfig) || _config.isLoading) {
+        return Failure(recoveryFailure('CONFIG'));
+      }
+      final result = await gateway.recover(selection, agent, password, provisionalAgentId: provisionalId);
       if (result.isError()) return Failure(result.exceptionOrNull()!);
       if (!identical(previous, _config.currentConfig)) return Failure(recoveryFailure('CONFIG'));
       final recovered = result.getOrThrow();

@@ -69,6 +69,17 @@ String hubHttpBaseUrl(String serverUrl) {
   return normalizedServerUrl;
 }
 
+/// Installation credentials may only travel over TLS or to a local test hub.
+bool isInstallationCredentialUrl(String serverUrl) {
+  final uri = Uri.tryParse(hubHttpBaseUrl(serverUrl));
+  return uri != null &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      !uri.hasQuery &&
+      !uri.hasFragment &&
+      (uri.scheme == 'https' || uri.scheme == 'http' && const {'localhost', '127.0.0.1', '::1'}.contains(uri.host));
+}
+
 String ensureAgentsNamespaceUrl(String serverUrl) {
   final normalizedServerUrl = normalizeServerUrl(serverUrl);
   if (normalizedServerUrl.isEmpty) {

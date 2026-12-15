@@ -15,7 +15,12 @@ final class RecoveredAgent {
 
 abstract interface class InstallationRecoveryGateway {
   Future<Result<RecoverySelection>> discover(String server, String username, String password);
-  Future<Result<RecoveredAgent>> recover(RecoverySelection selection, OwnedAgent agent, String password);
+  Future<Result<RecoveredAgent>> recover(
+    RecoverySelection selection,
+    OwnedAgent agent,
+    String password, {
+    String? provisionalAgentId,
+  });
 }
 
 final class RecoverAgentInstallation implements InstallationRecoveryGateway {
@@ -29,7 +34,12 @@ final class RecoverAgentInstallation implements InstallationRecoveryGateway {
       _port.discover(server, username, password);
 
   @override
-  Future<Result<RecoveredAgent>> recover(RecoverySelection selection, OwnedAgent agent, String password) async {
+  Future<Result<RecoveredAgent>> recover(
+    RecoverySelection selection,
+    OwnedAgent agent,
+    String password, {
+    String? provisionalAgentId,
+  }) async {
     if (_busy || !selection.agents.contains(agent)) return Failure(recoveryFailure('INSTALLATION_CHANGED'));
     _busy = true;
     try {
@@ -40,7 +50,10 @@ final class RecoverAgentInstallation implements InstallationRecoveryGateway {
       if (catalog.isError() || catalog.getOrThrow().profile.document != agent.document) {
         return Failure(recoveryFailure('PROFILE'));
       }
-      final session = await _port.activate(selection, agent, password);
+      final candidate = provisionalAgentId != id && selection.provisionalIds.contains(provisionalAgentId)
+          ? provisionalAgentId
+          : null;
+      final session = await _port.activate(selection, agent, password, provisionalAgentId: candidate);
       if (session.isError()) return Failure(session.exceptionOrNull()!);
       final token = session.getOrThrow();
       final latest = await _fetch(serverUrl: server, agentId: id, accessToken: token.token);

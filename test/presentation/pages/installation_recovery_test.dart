@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:plug_agente/application/dtos/fetched_agent_hub_profile.dart';
 import 'package:plug_agente/application/services/agent_register_profile_provider.dart';
+import 'package:plug_agente/application/use_cases/list_client_tokens.dart';
 import 'package:plug_agente/application/use_cases/recover_agent_installation.dart';
 import 'package:plug_agente/application/validation/agent_profile_schema.dart';
 import 'package:plug_agente/domain/entities/auth_token.dart';
+import 'package:plug_agente/domain/entities/client_token_summary.dart';
 import 'package:plug_agente/domain/entities/config.dart';
 import 'package:plug_agente/domain/repositories/i_agent_config_repository.dart';
 import 'package:plug_agente/domain/repositories/i_hub_session_store.dart';
@@ -22,6 +24,8 @@ import 'package:result_dart/result_dart.dart';
 class _Gateway extends Mock implements InstallationRecoveryGateway {}
 
 class _Configs extends Mock implements IAgentConfigRepository {}
+
+class _Tokens extends Mock implements ListClientTokens {}
 
 class _Sessions extends Mock implements IHubSessionStore {}
 
@@ -77,6 +81,7 @@ void main() {
   late _Gateway gateway;
   late _Configs configs;
   late _Sessions sessions;
+  late _Tokens tokens;
   late _Connection connection;
   late _Auth auth;
   late _Config config;
@@ -85,6 +90,7 @@ void main() {
   setUp(() {
     gateway = _Gateway();
     configs = _Configs();
+    tokens = _Tokens();
     sessions = _Sessions();
     connection = _Connection();
     auth = _Auth();
@@ -92,6 +98,7 @@ void main() {
     controller = InstallationRecoveryController(
       gateway,
       configs,
+      tokens,
       sessions,
       AgentRegisterProfileProvider(),
       config,
@@ -117,6 +124,54 @@ void main() {
       () => connection.connect(server, agent.id, configId: 'cfg', authToken: 'fresh'),
     ).thenAnswer((_) async => const Success(unit));
   });
+
+  const withStub = RecoverySelection(server, email, 'owner', [agent], provisionalIds: {'provisional'});
+  test('only nominates this local stub and disconnects it before reconnecting', () async {
+    when(() => tokens()).thenAnswer((_) async => const Success(<ClientTokenSummary>[]));
+    when(
+      () => gateway.recover(withStub, agent, 'test', provisionalAgentId: 'provisional'),
+    ).thenAnswer((_) async => const Success(RecoveredAgent(token, catalog)));
+    expect((await controller.confirm(previous, withStub, agent, 'test')).isSuccess(), isTrue);
+    verifyInOrder([
+      () => gateway.recover(withStub, agent, 'test', provisionalAgentId: 'provisional'),
+      () => connection.disconnect(),
+      () => connection.connect(server, agent.id, configId: 'cfg', authToken: 'fresh'),
+    ]);
+  });
+
+  for (final reason in ['another config', 'token', 'unscoped token', 'lookup failed']) {
+    test('preserves provisional record on $reason without blocking recovery', () async {
+      if (reason == 'another config') {
+        when(
+          () => configs.getAllMetadata(),
+        ).thenAnswer(
+          (_) async => Success([previous, previous.copyWith(id: 'another', agentId: previous.agentId.toUpperCase())]),
+        );
+      } else if (reason == 'token' || reason == 'unscoped token') {
+        when(() => tokens()).thenAnswer(
+          (_) async => Success([
+            ClientTokenSummary(
+              id: 'token',
+              agentId: reason == 'token' ? previous.agentId.toUpperCase() : null,
+              clientId: 'client',
+              createdAt: DateTime.utc(2026),
+              isRevoked: false,
+              allTables: false,
+              allViews: false,
+              rules: const [],
+            ),
+          ]),
+        );
+      } else {
+        when(() => tokens()).thenAnswer((_) async => Failure(recoveryFailure('LOOKUP')));
+      }
+      when(
+        () => gateway.recover(withStub, agent, 'test'),
+      ).thenAnswer((_) async => const Success(RecoveredAgent(token, catalog)));
+      expect((await controller.confirm(previous, withStub, agent, 'test')).isSuccess(), isTrue);
+      verify(() => gateway.recover(withStub, agent, 'test')).called(1);
+    });
+  }
 
   test('replaces only the selected profile, clears old authorization and connects using fresh token', () async {
     final result = await controller.confirm(previous, selection, agent, 'test');
@@ -188,6 +243,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('warns before possible automatic cleanup of the current provisional ID', (tester) async {
+    when(() => gateway.discover(server, email, 'test')).thenAnswer((_) async => const Success(withStub));
+    await openSelection(tester, language: 'pt');
+    final warning = tester.widget<InlineFeedbackCard>(find.byType(InlineFeedbackCard));
+    expect(warning.message, contains('cadastro provisório'));
+    expect(warning.message, contains('vínculos ou dependências'));
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    verifyNever(() => gateway.recover(withStub, agent, 'test', provisionalAgentId: 'provisional'));
+  });
+
   testWidgets('warns about wrong company and online agent before recovery and allows cancellation', (tester) async {
     await openSelection(tester, language: 'pt');
     final warning = tester.widget<InlineFeedbackCard>(find.byType(InlineFeedbackCard));
@@ -195,6 +261,7 @@ void main() {
     expect(warning.message, contains('empresa errada'));
     expect(warning.message, contains('instalação anterior perderá o acesso'));
     expect(warning.message, contains('conectado'));
+    expect(warning.message, isNot(contains('cadastro provisório')));
     expect(find.textContaining('59.261.947/0001-07'), findsOneWidget);
     expect(find.text('localhost / testdb'), findsOneWidget);
     await tester.tap(find.text('Cancelar'));

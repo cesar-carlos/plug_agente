@@ -1688,6 +1688,7 @@
   "installationOwner": "Use o e-mail e a senha da conta proprietária. Verifique o endereço do servidor antes de continuar.",
   "installationFind": "Buscar agentes",
   "installationChoose": "Selecione o cadastro original para este banco de dados.",
+  "installationProvisionalCleanup": "Após a reconexão do agente original, o servidor poderá excluir o cadastro provisório deste computador se ele estiver vazio e sem vínculos ou dependências.",
   "installationWarningTitle": "Confira a empresa, o CPF/CNPJ e o banco local",
   "installationWarning": "Se você escolher a empresa errada, as solicitações dos clientes dela poderão chegar a este banco. Ao recuperar o agente, a instalação anterior perderá o acesso.\n\nSe o agente estiver conectado, a recuperação será bloqueada. Em caso de dúvida, cancele.",
   "installationConfirm": "Confirmar recuperação",

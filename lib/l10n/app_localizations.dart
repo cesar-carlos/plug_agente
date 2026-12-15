@@ -7311,6 +7311,12 @@ abstract class AppLocalizations {
   /// **'Select the original agent for this database.'**
   String get installationChoose;
 
+  /// No description provided for @installationProvisionalCleanup.
+  ///
+  /// In en, this message translates to:
+  /// **'After the original agent reconnects, the server may delete this computer’s provisional record if it is empty and has no links or dependencies.'**
+  String get installationProvisionalCleanup;
+
   /// No description provided for @installationWarningTitle.
   ///
   /// In en, this message translates to:

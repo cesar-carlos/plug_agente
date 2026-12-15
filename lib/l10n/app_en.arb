@@ -1688,6 +1688,7 @@
   "installationOwner": "Enter the owner account email and password. Check the server address before continuing.",
   "installationFind": "Find agents",
   "installationChoose": "Select the original agent for this database.",
+  "installationProvisionalCleanup": "After the original agent reconnects, the server may delete this computer’s provisional record if it is empty and has no links or dependencies.",
   "installationWarningTitle": "Check the company, tax ID and local database",
   "installationWarning": "If you select the wrong company, its clients’ requests could reach this database. Recovering the agent revokes access for the previous installation.\n\nRecovery is blocked while the agent is connected. If unsure, cancel.",
   "installationConfirm": "Confirm recovery",

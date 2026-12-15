@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import 'package:dio/dio.dart';
 import 'package:plug_agente/core/utils/url_utils.dart';
 import 'package:plug_agente/domain/entities/auth_token.dart';
@@ -6,6 +8,8 @@ import 'package:plug_agente/domain/value_objects/auth_credentials.dart';
 import 'package:plug_agente/infrastructure/external_services/auth_client.dart';
 import 'package:plug_agente/infrastructure/stores/installation_credential_store.dart';
 import 'package:result_dart/result_dart.dart';
+
+typedef _RecoveryCatalog = ({List<OwnedAgent> agents, Set<String> provisionalIds});
 
 class InstallationRecoveryClient implements InstallationRecoveryPort {
   InstallationRecoveryClient(this._dio, this._store) : _auth = AuthClient(_dio);
@@ -21,14 +25,7 @@ class InstallationRecoveryClient implements InstallationRecoveryPort {
   @override
   Future<Result<RecoverySelection>> discover(String server, String username, String password) async {
     final base = normalizeServerUrl(hubHttpBaseUrl(server));
-    final uri = Uri.tryParse(base);
-    if (uri == null ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasQuery ||
-        uri.hasFragment ||
-        !(uri.scheme == 'https' ||
-            uri.scheme == 'http' && const {'localhost', '127.0.0.1', '::1'}.contains(uri.host))) {
+    if (!isInstallationCredentialUrl(base)) {
       return Failure(recoveryFailure('URL'));
     }
     try {
@@ -48,23 +45,41 @@ class InstallationRecoveryClient implements InstallationRecoveryPort {
       if (token.trim().isEmpty) return Failure(recoveryFailure('FORBIDDEN'));
       final agents = await _list(base, token);
       if (agents.isError()) return Failure(agents.exceptionOrNull()!);
-      return Success(RecoverySelection(base, username.trim(), token, agents.getOrThrow()));
+      final catalog = agents.getOrThrow();
+      return Success(
+        RecoverySelection(base, username.trim(), token, catalog.agents, provisionalIds: catalog.provisionalIds),
+      );
     } on DioException catch (e) {
       return Failure(recoveryFailure(_errorCode(e)));
     }
   }
 
-  Future<Result<List<OwnedAgent>>> _list(String base, String token) async {
+  Future<Result<_RecoveryCatalog>> _list(String base, String token) async {
     final response = await _dio.get<dynamic>('$base/api/v1/me/agents', options: _options(token));
     final body = response.data;
     if (response.statusCode != 200 || body is! Map || body['agents'] is! List) {
       return Failure(recoveryFailure('UNAVAILABLE'));
     }
     final agents = <OwnedAgent>[];
+    final stubs = <String>{};
+    final seen = <String>{};
+    final duplicates = <String>{};
     for (final row in body['agents'] as List) {
       if (row is! Map) return Failure(recoveryFailure('UNAVAILABLE'));
       final version = row['installationVersion'];
       if (version is! int || version < 0) return Failure(recoveryFailure('UNAVAILABLE'));
+      final rowId = row['agentId'];
+      if (rowId is String && _uuid.hasMatch(rowId)) {
+        if (!seen.add(rowId)) duplicates.add(rowId);
+        if (row['supportsProvisionalCleanup'] == true &&
+            row['status'] == 'active' &&
+            version == 0 &&
+            row['document'] == null &&
+            row['cnpjCpf'] == null &&
+            row['name'] == 'Agent $rowId') {
+          stubs.add(rowId);
+        }
+      }
       if (row case {
         'status': 'active',
         'agentId': final String id,
@@ -74,11 +89,19 @@ class InstallationRecoveryClient implements InstallationRecoveryPort {
         agents.add(OwnedAgent(id, name, doc.replaceAll(RegExp(r'\D'), ''), version));
       }
     }
-    return Success(List.unmodifiable(agents));
+    return Success((
+      agents: List<OwnedAgent>.unmodifiable(agents),
+      provisionalIds: Set<String>.unmodifiable(stubs.difference(duplicates)),
+    ));
   }
 
   @override
-  Future<Result<AuthToken>> activate(RecoverySelection selection, OwnedAgent agent, String password) async {
+  Future<Result<AuthToken>> activate(
+    RecoverySelection selection,
+    OwnedAgent agent,
+    String password, {
+    String? provisionalAgentId,
+  }) async {
     try {
       final server = selection.server;
       final id = agent.id;
@@ -99,7 +122,7 @@ class InstallationRecoveryClient implements InstallationRecoveryPort {
         final prepared = await _store.prepare(server, id, agent.version + 1);
         if (prepared.isError()) return Failure(prepared.exceptionOrNull()!);
         proof = prepared.getOrThrow();
-        final accepted = await _confirm(selection, agent, password, proof);
+        final accepted = await _confirm(selection, agent, password, proof, provisionalAgentId);
         if (accepted.isError()) return Failure(accepted.exceptionOrNull()!);
       }
       final session = await _auth.loginWithInstallation(server, credentials, proof);
@@ -119,12 +142,19 @@ class InstallationRecoveryClient implements InstallationRecoveryPort {
     OwnedAgent agent,
     String password,
     InstallationCredential proof,
+    String? provisionalAgentId,
   ) async {
     try {
+      final provisional = await _readProvisional(selection, agent.id, provisionalAgentId);
       final result = await _dio.post<dynamic>(
         '${selection.server}/api/v1/agents/${agent.id}/recover-installation',
         options: _options(selection.ownerToken),
-        data: {'password': password, 'expectedInstallationVersion': agent.version, ...proof.loginFields},
+        data: {
+          'password': password,
+          'expectedInstallationVersion': agent.version,
+          ...proof.loginFields,
+          'provisional': ?provisional,
+        },
       );
       final data = result.data;
       if (result.statusCode != 200 ||
@@ -146,13 +176,33 @@ class InstallationRecoveryClient implements InstallationRecoveryPort {
       // a successful login with this exact proof allow us to continue.
       final listed = await _list(selection.server, selection.ownerToken);
       if (listed.isSuccess() &&
-          listed.getOrThrow().any(
+          listed.getOrThrow().agents.any(
             (a) => a.id == agent.id && a.version == proof.version && a.document == agent.document,
           )) {
         return const Success(unit);
       }
       return Failure(recoveryFailure('VERIFY'));
     }
+  }
+
+  Future<Map<String, String>?> _readProvisional(
+    RecoverySelection selection,
+    String originalId,
+    String? previousId,
+  ) async {
+    if (previousId == null || previousId == originalId || !selection.provisionalIds.contains(previousId)) return null;
+    final proof = await _store.provisionalSecret(selection.server, previousId);
+    if (proof.isError()) {
+      developer.log(
+        'Unable to verify provisional origin. Preserving the previous agent.',
+        name: 'installation_recovery',
+        level: 900,
+      );
+      return null;
+    }
+    final secret = proof.getOrThrow().secret;
+    if (secret == null) return null;
+    return {'agentId': previousId, 'secret': secret};
   }
 
   String _errorCode(DioException error) {

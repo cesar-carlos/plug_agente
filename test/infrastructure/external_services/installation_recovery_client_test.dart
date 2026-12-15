@@ -18,6 +18,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const server = 'https://hub.example';
   const id = '3183a9f2-429b-46d6-a339-3580e5e5cb31';
+  const provisionalId = '84551381-288f-40c8-a6a9-bc5d954be42a';
+  const stub = {
+    'agentId': provisionalId,
+    'status': 'active',
+    'name': 'Agent $provisionalId',
+    'installationVersion': 0,
+    'supportsProvisionalCleanup': true,
+  };
+  late List<Map<String, dynamic>> additionalAgents;
   const email = 'owner@example.test';
   const password = 'test-pass';
   const profile = {
@@ -65,6 +74,7 @@ void main() {
     refuseLogin = false;
     brokenProfile = false;
     wrongId = false;
+    additionalAgents = [];
     paths = [];
     submitted = {};
     login = {};
@@ -92,6 +102,7 @@ void main() {
               reply({
                 'agents': [
                   {...profile, 'installationVersion': ?version},
+                  ...additionalAgents,
                   {...profile, 'installationVersion': 0, 'status': 'inactive'},
                 ],
               });
@@ -118,6 +129,11 @@ void main() {
               reply({'agentId': id, 'installationVersion': version, 'installationId': stored.id});
             case '/api/v1/auth/agent-login':
               login = Map<String, dynamic>.from(o.data as Map);
+              if (login.containsKey('provisionalSecret')) {
+                expect(o.followRedirects, isFalse);
+                final proof = await store.provisionalSecret(o.uri.origin, login['agentId'] as String);
+                expect(proof.getOrThrow().secret == login['provisionalSecret'], isTrue);
+              }
               if (refuseLogin) {
                 reject(403, 'FORBIDDEN');
                 return;
@@ -134,9 +150,9 @@ void main() {
 
   tearDown(() => dio.close());
 
-  Future<void> runRecovery({String? error}) async {
+  Future<void> runRecovery({String? error, String? candidate}) async {
     final selection = (await client.discover(server, email, password)).getOrThrow();
-    final result = await client.recover(selection, selection.agents.single, password);
+    final result = await client.recover(selection, selection.agents.single, password, provisionalAgentId: candidate);
     if (error != null) {
       expect((result.exceptionOrNull()! as domain.Failure).context['code'], error);
     } else {
@@ -144,6 +160,155 @@ void main() {
       expect(result.getOrThrow().token.token, 'fresh');
     }
   }
+
+  Future<void> loginProvisional({String base = server}) async {
+    final credentials = AuthCredentials(username: email, password: password, agentId: provisionalId);
+    final auth = AuthClient(dio, installations: store);
+    expect((await auth.login(base, credentials)).isSuccess(), isTrue);
+  }
+
+  test('proposes only the old stub with its original proof in the recovery POST', () async {
+    await loginProvisional();
+    final original = login['provisionalSecret'];
+    additionalAgents = [stub];
+    await runRecovery(candidate: provisionalId);
+    final candidate = submitted['provisional'] as Map;
+    expect(candidate['agentId'], provisionalId);
+    expect(candidate['secret'] == original, isTrue);
+    expect(candidate['secret'] == submitted['installationSecret'], isFalse);
+    expect(login.containsKey('provisionalSecret'), isFalse);
+    expect(paths.where((p) => p.endsWith('/recover-installation')), hasLength(1));
+  });
+
+  for (final reason in [
+    'no proof',
+    'other hub',
+    'old hub',
+    'absent',
+    'duplicate',
+    'inactive',
+    'document',
+    'bound',
+    'renamed',
+    'original',
+  ]) {
+    test('recovers without suggesting cleanup for $reason', () async {
+      if (reason != 'no proof') await loginProvisional(base: reason == 'other hub' ? 'https://other.example' : server);
+      final row = <String, dynamic>{...stub};
+      if (reason == 'old hub') row.remove('supportsProvisionalCleanup');
+      if (reason == 'inactive') row['status'] = 'inactive';
+      if (reason == 'document') row['cnpjCpf'] = '59261947000107';
+      if (reason == 'bound') row['installationVersion'] = 1;
+      if (reason == 'renamed') row['name'] = 'Actual agent';
+      if (reason != 'absent') additionalAgents = [row, if (reason == 'duplicate') row];
+      await runRecovery(candidate: reason == 'original' ? id : provisionalId);
+      expect(submitted.containsKey('provisional'), isFalse);
+      if (reason == 'no proof') {
+        expect((await store.provisionalSecret(server, provisionalId)).getOrThrow().secret, isNull);
+      }
+    });
+  }
+
+  test('a failed provisional write never sends an unpersisted secret or blocks login', () async {
+    final storage = _Storage();
+    when(() => storage.read(key: any(named: 'key'))).thenAnswer((_) async => null);
+    when(
+      () => storage.write(
+        key: any(named: 'key'),
+        value: any(named: 'value'),
+      ),
+    ).thenThrow(Exception('write failed'));
+    store = InstallationCredentialStore(storage: storage);
+    await loginProvisional();
+    verify(
+      () => storage.write(
+        key: any(named: 'key'),
+        value: any(named: 'value'),
+      ),
+    ).called(1);
+    expect(login.containsKey('provisionalSecret'), isFalse);
+  });
+
+  test('concurrent initial logins share the persisted provisional proof', () async {
+    final attempts = await Future.wait([
+      for (var i = 0; i < 5; i++) store.provisionalSecret(server, provisionalId, create: true),
+    ]);
+    final stored = (await store.provisionalSecret(server, provisionalId)).getOrThrow().secret;
+    expect(stored, isNotNull);
+    expect(attempts.every((r) => r.getOrThrow().secret == stored), isTrue);
+  });
+
+  test('provisional login keeps timeouts retryable without exposing the proof', () async {
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          expect((options.data as Map).containsKey('provisionalSecret'), isTrue);
+          handler.reject(DioException(requestOptions: options, type: DioExceptionType.receiveTimeout));
+        },
+      ),
+    );
+    final auth = AuthClient(dio, installations: store);
+    final result = await auth.login(
+      server,
+      AuthCredentials(username: email, password: password, agentId: provisionalId),
+    );
+    final failure = result.exceptionOrNull()! as domain.Failure;
+    expect(failure, isA<domain.NetworkFailure>());
+    final cause = failure.cause;
+    if (cause is DioException) expect(cause.requestOptions.data, isNull);
+  });
+
+  test('compatibility login endpoints never receive the provisional proof', () async {
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path.endsWith('/api/v1/auth/agent-login')) {
+            expect((options.data as Map).containsKey('provisionalSecret'), isTrue);
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response<dynamic>(requestOptions: options, statusCode: 404),
+              ),
+            );
+            return;
+          }
+          expect(options.uri.path, '/auth/agent-login');
+          expect((options.data as Map).containsKey('provisionalSecret'), isFalse);
+          handler.resolve(
+            Response<dynamic>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'accessToken': 'fresh', 'refreshToken': 'refresh'},
+            ),
+          );
+        },
+      ),
+    );
+    await loginProvisional();
+  });
+
+  test('no provisional credentials over remote plain HTTP', () async {
+    await loginProvisional(base: 'http://hub.example');
+    expect(login.containsKey('provisionalSecret'), isFalse);
+  });
+
+  test('first login persists provisional ownership before sending, isolated per hub and UUID', () async {
+    final credentials = AuthCredentials(username: email, password: password, agentId: provisionalId);
+    final auth = AuthClient(dio, installations: store);
+    await auth.login(server, credentials);
+    expect(login['provisionalSecret'], matches(RegExp(r'^[0-9a-f]{64}$')));
+    final original = login['provisionalSecret'];
+    await AuthClient(dio, installations: InstallationCredentialStore()).login('wss://hub.example/agents', credentials);
+    expect(login['provisionalSecret'] == original, isTrue);
+    await auth.login('https://another.example', credentials);
+    expect(login['provisionalSecret'] == original, isFalse);
+    await auth.login(server, AuthCredentials(username: email, password: password, agentId: id));
+    expect(login['provisionalSecret'] == original, isFalse);
+    expect((await FlutterSecureStorageBackupSecretsPort().readBackupEligibleEntries()).getOrThrow(), isEmpty);
+  });
 
   test('stages a random proof before POST and binds future login only to this hub and ID', () async {
     await runRecovery();

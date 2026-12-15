@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:plug_agente/application/services/agent_register_profile_provider.dart';
+import 'package:plug_agente/application/use_cases/list_client_tokens.dart';
 import 'package:plug_agente/application/use_cases/recover_agent_installation.dart';
 import 'package:plug_agente/application/validation/config_validator.dart';
 import 'package:plug_agente/core/di/service_locator.dart';
@@ -34,6 +35,7 @@ Future<void> showInstallationRecovery(BuildContext context, {String? server}) as
   final controller = InstallationRecoveryController(
     getIt<InstallationRecoveryGateway>(),
     getIt<IAgentConfigRepository>(),
+    getIt<ListClientTokens>(),
     getIt<IHubSessionStore>(),
     getIt<AgentRegisterProfileProvider>(),
     configs,
@@ -181,7 +183,9 @@ class _InstallationRecoveryDialogState extends State<InstallationRecoveryDialog>
                 InlineFeedbackCard(
                   severity: InfoBarSeverity.warning,
                   title: l.installationWarningTitle,
-                  message: l.installationWarning,
+                  message: selection.provisionalIds.contains(widget.previous.agentId)
+                      ? '${l.installationWarning}\n\n${l.installationProvisionalCleanup}'
+                      : l.installationWarning,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(l.installationChoose),

@@ -23,9 +23,56 @@ class InstallationCredentialStore {
   InstallationCredentialStore({FlutterSecureStorage storage = const FlutterSecureStorage()}) : _storage = storage;
   final FlutterSecureStorage _storage;
 
-  String _key(String server, String agentId, bool pending) {
+  static final _uuidV4 = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+  static final _secretPattern = RegExp(r'^[0-9a-f]{64}$');
+  final _creating = <String, Future<Result<({String? secret})>>>{};
+
+  static String _newSecret() {
+    final random = Random.secure();
+    return List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  String _scope(String server, String agentId) {
     final scope = jsonEncode([normalizeServerUrl(hubHttpBaseUrl(server)), agentId]);
-    return 'installation_v1_${pending ? 'pending' : 'active'}_${sha256.convert(utf8.encode(scope))}';
+    return sha256.convert(utf8.encode(scope)).toString();
+  }
+
+  /// Only the initial login may mint a proof. Recovery can only read it.
+  Future<Result<({String? secret})>> provisionalSecret(String server, String agentId, {bool create = false}) async {
+    if (!_uuidV4.hasMatch(agentId) || !isInstallationCredentialUrl(server)) {
+      return const Success((
+        secret: null,
+      ));
+    }
+    final key = 'installation_v1_provisional_${_scope(server, agentId)}';
+    if (!create) return _loadProvisional(key, create: false);
+    return _creating.putIfAbsent(
+      key,
+      () => _loadProvisional(key, create: true).whenComplete(() {
+        _creating.remove(key);
+      }),
+    );
+  }
+
+  Future<Result<({String? secret})>> _loadProvisional(String key, {required bool create}) async {
+    try {
+      var secret = await _storage.read(key: key);
+      if (secret == null && create) {
+        secret = _newSecret();
+        await _storage.write(key: key, value: secret);
+        if (await _storage.read(key: key) != secret) return Failure(_storageFailure());
+      }
+      if (secret != null && !_secretPattern.hasMatch(secret)) return Failure(_storageFailure());
+      return Success((
+        secret: secret,
+      ));
+    } on Exception catch (error) {
+      return Failure(_storageFailure(error));
+    }
+  }
+
+  String _key(String server, String agentId, bool pending) {
+    return 'installation_v1_${pending ? 'pending' : 'active'}_${_scope(server, agentId)}';
   }
 
   Future<Result<({InstallationCredential? value})>> read(String server, String agentId, {bool pending = false}) async {
@@ -37,15 +84,11 @@ class InstallationCredentialStore {
         ));
       }
       final data = jsonDecode(raw);
-      if (data
-          case {
-            'installationId': final String id,
-            'installationSecret': final String secret,
-            'version': final int version,
-          }
-          when version > 0 &&
-              RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$').hasMatch(id) &&
-              RegExp(r'^[0-9a-f]{64}$').hasMatch(secret)) {
+      if (data case {
+        'installationId': final String id,
+        'installationSecret': final String secret,
+        'version': final int version,
+      } when version > 0 && _uuidV4.hasMatch(id) && _secretPattern.hasMatch(secret)) {
         return Success((
           value: InstallationCredential(id, secret, version),
         ));
@@ -61,8 +104,7 @@ class InstallationCredentialStore {
     if (prior.isError()) return Failure(prior.exceptionOrNull()!);
     final staged = prior.getOrThrow().value;
     if (staged != null && staged.version == nextVersion) return Success(staged);
-    final random = Random.secure();
-    final secret = List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    final secret = _newSecret();
     final credential = InstallationCredential(const Uuid().v4(), secret, nextVersion);
     return _write(server, agentId, credential, pending: true);
   }

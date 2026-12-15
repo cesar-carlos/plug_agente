@@ -3936,6 +3936,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get installationChoose => 'Select the original agent for this database.';
 
   @override
+  String get installationProvisionalCleanup =>
+      'After the original agent reconnects, the server may delete this computer’s provisional record if it is empty and has no links or dependencies.';
+
+  @override
   String get installationWarningTitle => 'Check the company, tax ID and local database';
 
   @override

@@ -24,14 +24,32 @@ class AuthClient implements IAuthClient {
   ) async {
     final stored = await _installations?.read(serverUrl, credentials.agentId);
     if (stored != null && stored.isError()) return Failure(stored.exceptionOrNull()!);
-    return loginWithInstallation(serverUrl, credentials, stored?.getOrThrow().value);
+    final installation = stored?.getOrThrow().value;
+    if (installation != null) return loginWithInstallation(serverUrl, credentials, installation);
+    final proof = await _installations?.provisionalSecret(serverUrl, credentials.agentId, create: true);
+    if (proof != null && proof.isError()) {
+      developer.log(
+        'Provisional proof unavailable. Automatic cleanup disabled for this login.',
+        name: 'auth_client',
+        level: 900,
+      );
+    }
+    return _login(serverUrl, credentials, provisionalSecret: proof?.getOrNull()?.secret);
   }
 
   Future<Result<AuthToken>> loginWithInstallation(
     String serverUrl,
     AuthCredentials credentials,
+    InstallationCredential installation,
+  ) => _login(serverUrl, credentials, installation: installation);
+
+  Future<Result<AuthToken>> _login(
+    String serverUrl,
+    AuthCredentials credentials, {
     InstallationCredential? installation,
-  ) async {
+    String? provisionalSecret,
+  }) async {
+    final hasProof = installation != null || provisionalSecret != null;
     DioException? lastFallbackError;
     try {
       final endpointAttempts = [
@@ -42,6 +60,7 @@ class AuthClient implements IAuthClient {
             'password': credentials.password,
             'agentId': credentials.agentId,
             ...?installation?.loginFields,
+            'provisionalSecret': ?provisionalSecret,
           },
         ),
         (
@@ -76,7 +95,7 @@ class AuthClient implements IAuthClient {
           final response = await _dio.post<Map<String, dynamic>>(
             url,
             data: attempt.payload,
-            options: installation == null ? null : Options(followRedirects: false),
+            options: hasProof ? Options(followRedirects: false) : null,
           );
 
           if (kDebugMode) {
@@ -114,6 +133,22 @@ class AuthClient implements IAuthClient {
 
       return Failure(domain.ValidationFailure('Login failed'));
     } on DioException catch (e, stackTrace) {
+      if (provisionalSecret != null) {
+        if (e.response?.statusCode == AppConstants.httpStatusUnauthorized) {
+          return Failure(domain.ValidationFailure('Invalid credentials'));
+        }
+        // Keep normal retry classification without retaining credentials in
+        // the request, response, error message or nested cause.
+        final request = RequestOptions(path: AppConstants.authAgentLoginPath);
+        final sanitized = DioException(
+          requestOptions: request,
+          type: e.type,
+          response: e.response == null
+              ? null
+              : Response<void>(requestOptions: request, statusCode: e.response?.statusCode),
+        );
+        return Failure(FailureConverter.convert(sanitized, stackTrace, operation: 'login'));
+      }
       if (installation != null) {
         return Failure(
           domain.ServerFailure.withContext(
@@ -150,7 +185,7 @@ class AuthClient implements IAuthClient {
         ),
       );
     } on Exception catch (e, stackTrace) {
-      if (installation != null) {
+      if (hasProof) {
         return Failure(
           domain.ServerFailure.withContext(
             message: 'Installation login failed',
