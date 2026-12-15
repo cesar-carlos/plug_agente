@@ -255,7 +255,14 @@ try {
 
 The test selects its settings independently of Compose. `RUN_AUDIT_PEAK=951`
 selects the extreme case at 20,000 files. Use `RUN_AUDIT_PEAK=1` to repeat
-the 288-event case at 10,000 files. Verify that Vitest ran the selected test.
+the 288-event case at 10,000 files. Set `RUN_AUDIT_PEAK=restart` for the
+[mid-outage restart](#controlled-restart-at-minute-20). On a hub checkout
+with immediate journaling, use `RUN_AUDIT_PEAK=crash` for the
+[abrupt exit](#abrupt-exit-at-minute-20). Use `RUN_AUDIT_PEAK=batch` to
+compare [already available batches](#burst-latency-for-already-available-batches).
+Verify that Vitest ran the
+selected test. Older checkouts may skip unrecognized modes.
+
 At deployment, verify the effective file limit on each instance using
 `plug_socket_audit_spool_max_files`.
 
@@ -292,6 +299,152 @@ in total. Synthetic metadata and recovery cadence differed between runs.
 With five-second samples, `promtool` confirmed the delay alert at 15 seconds
 and a peak capacity ratio of 0.57. No capacity, disk error, quarantine or
 overflow alert fired during the simulated outage.
+
+#### Controlled restart at minute 20
+
+Keep the same private persistent volume and stable `HUB_INSTANCE_ID`. Stop
+the old writer before starting its replacement. The hub's restart test
+recreates the audit service and relay handlers, then registers the simulated
+agent and conversation again. It uses the same 951-event peak pattern.
+
+| Checkpoint | Expected evidence |
+| --- | --- |
+| End of cycle 3,000 | The last 951 events arrive after the first shutdown flush. The final flush saves ten more batches, bringing the total to 5,700 files and 288,000 events. |
+| Restart while PostgreSQL is still unavailable | The replacement opens the same 5,700 files before accepting the next cycle. The oldest event is 1,200 seconds old. |
+| End of cycle 6,000 | The backlog reaches 11,400 files. Compare the 576,000 expected request IDs with the confirmed records after recovery. |
+| After recovery | Verify unique event IDs, one response per RPC, zero queued events, zero pending files and no quarantine or overflow. Check that another restart makes no insert attempts. |
+
+The restart run confirmed all 576,000 outage events plus 48 baseline and
+303 recovery records. All 6,351 RPCs received one response each, including
+6,000 calls during the outage. Local p95 was 0.52 ms before failure,
+0.73 ms during the outage and 0.64 ms during the 6.20-second drain.
+The virtual clock paused while the test recreated the handlers. It did
+not measure calls made while the service was offline.
+
+The hub stops its periodic writer before closing the transports. Closing
+connections can enqueue further audit records. The shutdown path flushes
+again after closing producers and before disconnecting Prisma. The drain
+check now includes records still in memory. A drained process can still
+have files awaiting PostgreSQL. Preserve those files across the restart.
+Per-process counters reset, so retain observations from both processes.
+
+A separate process test simulated a lost database acknowledgment after the
+first successful insert. The next attempt reused the same event ID and
+timestamp. The simulated unique key suppressed the duplicate. This retry
+applies only to the audit insert.
+
+#### Abrupt exit at minute 20
+
+The local hub prototype adds `SOCKET_AUDIT_SPOOL_IMMEDIATE=true`. It needs
+a private, persistent `SOCKET_AUDIT_SPOOL_DIR` and a stable, exclusive
+`HUB_INSTANCE_ID`. Verify support in the running build. The peak profile
+alone does not enable this option. The hub appends each admitted event to
+a local `.wal` segment synchronously. The segment is also the replay batch.
+Delivery to PostgreSQL remains asynchronous. Monitor disk errors, overflow,
+quarantine and relay latency even when the in-memory queue reads zero.
+
+For a process-level check, terminate the disposable writer immediately
+after admission of event 288,000 in cycle 3,000, without stopping timers
+or flushing. Start another process on the same volume, complete the next
+3,000 cycles offline and simulate a lost acknowledgment after the first
+successful insert. Retry the same audit IDs after 30 seconds. Compare
+every request ID and timestamp and verify that a third process finds no
+pending files or inserts. Never replay the underlying RPC for this check.
+
+Independent local runs on Windows with Node 26.15.0 used real temporary
+files, separate processes and a simulated database. Both runs generated
+576,000 events over 40 virtual minutes.
+
+| Admission mode | In memory at exit | Files reopened | Unique rows recovered | Missing |
+| --- | ---: | ---: | ---: | ---: |
+| Buffered | 951 | 5,690 | 575,049 | 951 |
+| Immediate, one open file per segment | 0 | 5,700 | 576,000 | 0 |
+
+The immediate run peaked at 11,400 files and 115,776,000 bytes. One
+insert was retried and the simulated unique key suppressed the duplicate.
+No overflow, quarantine or pending files remained.
+
+In a separate relay run, each of 600 bursts overlapped a health RPC.
+All 6,616 RPCs received one response each (48 before, 6,000 offline,
+568 during recovery). The sink confirmed 576,616 unique events. Local
+p95 was 1.35 ms before failure, 18.13 ms across the outage, 24.71 ms
+for burst calls alone and 1.34 ms during the 11.85-second drain. The
+slowest burst call took 162.01 ms. A paired 250-call check per mode
+measured burst p95 of 3.76 ms buffered and 19.10 ms immediate. Allow
+for this latency cost when evaluating the target volume and workload.
+
+The relay fixture recreates handlers and registers a simulated agent.
+Measure calls that overlap the 950 additional admissions separately from
+calls that finish before them. A restart interrupts a real socket. Verify
+fresh authenticated registration and readiness before resuming traffic.
+Neither test covers loss of power, disk failure or a crash partway through
+an individual write.
+
+#### Latency after optimizing immediate writes
+
+The follow-up hub build validates metadata against the UUID pattern and
+the allowed enum values, reuses an ISO timestamp within the same
+millisecond and encodes each row once. Both versions write immediately
+and keep one descriptor open per segment. Use `RUN_AUDIT_PEAK=crash`
+with a fixture that starts the health RPC before admitting the other
+950 records and reports `burstP95` and `burstMax`.
+
+Two independent comparison sequences ran the original, optimized,
+optimized and original implementations in that order. Each run covered
+40 virtual minutes and 600 overlapping peaks. The table pools all 2,400
+burst calls per version, including slow runs.
+
+| Burst RPC metric | Original immediate writes | Optimized immediate writes |
+| --- | ---: | ---: |
+| Median | 14.57 ms | 13.42 ms |
+| p95 | 23.13 ms | 24.71 ms |
+| p99 | 63.42 ms | 65.06 ms |
+| Maximum | 160.20 ms | 179.13 ms |
+| Calls above 100 ms | 7 | 7 |
+
+The median fell by 7.9%. Individual run p95 ranged from 20.44 to
+46.71 ms before and 17.90 to 59.11 ms after the change. The pooled
+results do not establish a tail latency improvement. Check the burst
+distribution separately on the target volume before enabling this mode.
+
+All 25,276 optimized RPCs received one response each. The four runs
+confirmed 2,305,276 unique audit records in total, including warm-up
+and recovery traffic. Each run checked IDs independently. A separate
+process kill on the optimized build recovered all 576,000 outage
+events, suppressed one duplicate attempt after a lost acknowledgment
+and left no work for a third process.
+
+#### Burst latency for already available batches
+
+The local hub's `recordSocketAuditEvents(inputs)` writes up to 96 rows
+per immediate write when the caller already has a group of events.
+It respects the remaining segment capacity and configured limits.
+The reviewed relay handlers call `recordSocketAuditEvent` individually.
+Do not hold individual events in memory to assemble a group. The measured
+gain applies only to producers that already own a batch.
+
+Compare `crash` and `batch` in the hub fixture. A separate Windows
+experiment used two actual worker processes per run and terminated the
+first one without a flush at cycle 3,000. Restore the virtual clock
+before registering the simulated agent in the second process. Check
+5,700 files on restart and 11,400 before recovery.
+
+Four 40-minute virtual outages ran in individual, batch, batch, individual
+order. Each burst overlapped one health RPC with 950 synthetic records.
+The two modes included input creation in the timing. The table pools
+1,200 burst calls per mode using nearest-rank percentiles.
+
+| Admission of the 950 records | p95 | p99 | Maximum | RPC replies / calls |
+| --- | ---: | ---: | ---: | ---: |
+| Individual | 43.08 ms | 64.04 ms | 95.74 ms | 12,933 / 12,933 |
+| Already available batch | 13.67 ms | 18.36 ms | 58.84 ms | 12,897 / 12,897 |
+
+Individual runs varied from 22.81 to 50.37 ms at p95 and 25.57 to
+71.55 ms at p99. Batch runs ranged from 12.53 to 14.50 ms at p95 and
+18.32 to 18.36 ms at p99. Each run recovered all 576,000 outage events
+without duplicates. RPC totals include warm-up and calls during drainage,
+whose duration varied. The clock paused during replacement. These tests
+do not measure 951 simultaneous clients or real network downtime.
 
 #### Earlier results with 10,000 files
 
