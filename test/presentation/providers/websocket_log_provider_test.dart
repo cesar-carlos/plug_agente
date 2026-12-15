@@ -204,39 +204,42 @@ void main() {
       expect(chunkMessage.data.toString(), isNot(contains('raw-row-should-not-be-retained')));
     });
 
-    test('should not retain raw materialized rpc response rows', () async {
-      final transport = _RecordingTransport();
-      final provider = WebSocketLogProvider(transportClient: transport);
+    test('should not retain raw materialized rpc response rows', () {
+      fakeAsync((async) {
+        final transport = _RecordingTransport();
+        final provider = WebSocketLogProvider(transportClient: transport);
 
-      transport.messageCallback?.call('SENT', 'rpc:response', {
-        'id': 'req-codcliente-001',
-        'result': {
-          'execution_id': 'exec-1',
-          'started_at': '2026-05-31T21:09:00.000Z',
-          'finished_at': '2026-05-31T21:09:00.045Z',
-          'row_count': 1,
-          'affected_rows': 1,
-          'rows': [
-            {'CodCliente': 1, 'raw_payload': 'raw-row-should-not-be-retained'},
-          ],
-          'column_metadata': [
-            {'name': 'CodCliente', 'type': 'int'},
-          ],
-        },
+        transport.messageCallback?.call('SENT', 'rpc:response', {
+          'id': 'req-codcliente-001',
+          'result': {
+            'execution_id': 'exec-1',
+            'started_at': '2026-05-31T21:09:00.000Z',
+            'finished_at': '2026-05-31T21:09:00.045Z',
+            'row_count': 1,
+            'affected_rows': 1,
+            'rows': [
+              {'CodCliente': 1, 'raw_payload': 'raw-row-should-not-be-retained'},
+            ],
+            'column_metadata': [
+              {'name': 'CodCliente', 'type': 'int'},
+            ],
+          },
+        });
+
+        async.elapse(const Duration(milliseconds: 60));
+
+        final responseMessage = provider.messages.single;
+        expect(responseMessage.formattedData, contains('row_count=1'));
+        expect(responseMessage.formattedData, contains('columns=1'));
+        expect(responseMessage.formattedData, contains('row payload omitted'));
+        expect(responseMessage.formattedData, isNot(contains('raw-row-should-not-be-retained')));
+        expect(responseMessage.data.toString(), isNot(contains('raw-row-should-not-be-retained')));
+        final data = responseMessage.data as Map;
+        final result = data['result'] as Map;
+        expect(result['rows'], 'omitted');
+        expect(result['column_metadata_count'], 1);
+        provider.dispose();
       });
-
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-
-      final responseMessage = provider.messages.single;
-      expect(responseMessage.formattedData, contains('row_count=1'));
-      expect(responseMessage.formattedData, contains('columns=1'));
-      expect(responseMessage.formattedData, contains('row payload omitted'));
-      expect(responseMessage.formattedData, isNot(contains('raw-row-should-not-be-retained')));
-      expect(responseMessage.data.toString(), isNot(contains('raw-row-should-not-be-retained')));
-      final data = responseMessage.data as Map;
-      final result = data['result'] as Map;
-      expect(result['rows'], 'omitted');
-      expect(result['column_metadata_count'], 1);
     });
 
     test('should not retain raw sql.executeBatch item rows', () async {
