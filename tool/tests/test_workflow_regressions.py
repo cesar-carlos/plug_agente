@@ -52,6 +52,21 @@ class WorkflowRegressionTests(unittest.TestCase):
                         versions.append(step['with'].get('flutter-version'))
         self.assertEqual(set(versions), {'3.50.3'})
 
+    def test_flutter_shards_cover_the_suite_and_keep_the_required_check(self):
+        jobs = workflow("flutter_ci.yml")["jobs"]
+        shards = jobs["test-shard"]
+        indices = shards["strategy"]["matrix"]["shard"]
+        self.assertEqual(indices, list(range(len(indices))))
+        self.assertGreater(len(indices), 1)
+        self.assertFalse(shards["strategy"]["fail-fast"])
+        command = next(step["run"] for step in shards["steps"] if step["name"] == "Test")
+        self.assertIn('--exclude-tags "live || slow || perf"', command)
+        self.assertIn("--total-shards=${{ strategy.job-total }}", command)
+        self.assertIn("--shard-index=${{ matrix.shard }}", command)
+        self.assertEqual(jobs["test"]["needs"], "test-shard")
+        self.assertEqual(jobs["test"]["if"], "always()")
+        self.assertIn('test "${{ needs.test-shard.result }}" = success', jobs["test"]["steps"][0]["run"])
+
     def test_expensive_benchmark_runs_only_in_a_separate_manual_workflow(self):
         ci = workflow('flutter_ci.yml')
         benchmark = workflow('transport-benchmark.yml')

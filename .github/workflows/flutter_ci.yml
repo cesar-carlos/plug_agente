@@ -60,7 +60,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts/analyze
-          flutter analyze 2>&1 | tee artifacts/analyze/flutter-analyze.log
+          flutter analyze --no-pub 2>&1 | tee artifacts/analyze/flutter-analyze.log
 
       - name: Install elevated runner dependencies
         working-directory: tool/plug_agente_elevated_runner
@@ -82,7 +82,11 @@ jobs:
           path: artifacts/analyze/**/*
           if-no-files-found: warn
 
-  test:
+  test-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -109,7 +113,19 @@ jobs:
       # Optional pre-release ODBC gate (local / workflow_dispatch):
       #   python tool/odbc/run_odbc_release_gate.py --offline-only
       - name: Test
-        run: flutter test --exclude-tags "live || slow || perf"
+        run: >-
+          flutter test --no-pub --exclude-tags "live || slow || perf"
+          --total-shards=${{ strategy.job-total }}
+          --shard-index=${{ matrix.shard }}
+
+  # Keep the existing check name and fail if any shard is skipped or fails.
+  test:
+    if: always()
+    needs: test-shard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Flutter shards
+        run: test "${{ needs.test-shard.result }}" = success
 
   communication-contract:
     runs-on: ubuntu-latest
@@ -148,7 +164,7 @@ jobs:
         run: |
           flutter pub get
           python tool/odbc/prepare_package_native.py --github-env "${{ github.env }}"
-          flutter test test/docs/openrpc_contract_test.dart test/docs/communication test/infrastructure/external_services/transport/hub_inbound_catalog_codec_test.dart
+          flutter test --no-pub test/docs/openrpc_contract_test.dart test/docs/communication test/infrastructure/external_services/transport/hub_inbound_catalog_codec_test.dart
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
@@ -199,8 +215,8 @@ jobs:
           set -euo pipefail
           mapfile -t contract_paths < <(grep -v '^\s*#' tool/agent_actions/manifests/agent_actions_contract_test_paths.txt | grep -v '^\s*$')
           mapfile -t ui_paths < <(grep -v '^\s*#' tool/agent_actions/manifests/agent_actions_ui_test_paths.txt | grep -v '^\s*$')
-          flutter test "${contract_paths[@]}"
-          flutter test "${ui_paths[@]}"
+          flutter test --no-pub "${contract_paths[@]}"
+          flutter test --no-pub "${ui_paths[@]}"
 
   verify-code-generation:
     runs-on: ubuntu-latest
@@ -330,7 +346,7 @@ jobs:
           python tool/odbc/prepare_package_native.py --github-env "${{ github.env }}"
 
       - name: Build Windows debug bundle
-        run: flutter build windows --debug
+        run: flutter build windows --debug --no-pub
 
       - name: Test native updater contracts
         shell: pwsh
