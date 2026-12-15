@@ -60,7 +60,18 @@ class WorkflowRegressionTests(unittest.TestCase):
         self.assertGreater(len(indices), 1)
         self.assertFalse(shards["strategy"]["fail-fast"])
         command = next(step["run"] for step in shards["steps"] if step["name"] == "Test")
-        self.assertIn('--exclude-tags "live || slow || perf"', command)
+        from tool.ci.run_flutter_shard import shard_command
+        self.assertIn("python3 tool/ci/run_flutter_shard.py", command)
+        files = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "test").rglob("*_test.dart") if p.is_file())
+        covered = []
+        for index in indices:
+            args = shard_command(ROOT, len(indices), index)
+            self.assertEqual(args[:5], ["flutter", "test", "--no-pub", "--exclude-tags", "live || slow || perf"])
+            self.assertTrue(args[5:])
+            covered.extend(args[5:])
+        self.assertEqual(sorted(covered), files)
+        with self.assertRaises(ValueError):
+            shard_command(ROOT, len(indices), len(indices))
         self.assertIn("--total-shards=${{ strategy.job-total }}", command)
         self.assertIn("--shard-index=${{ matrix.shard }}", command)
         self.assertEqual(jobs["test"]["needs"], "test-shard")

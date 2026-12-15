@@ -114,7 +114,7 @@ jobs:
       #   python tool/odbc/run_odbc_release_gate.py --offline-only
       - name: Test
         run: >-
-          flutter test --no-pub --exclude-tags "live || slow || perf"
+          python3 tool/ci/run_flutter_shard.py
           --total-shards=${{ strategy.job-total }}
           --shard-index=${{ matrix.shard }}
 
