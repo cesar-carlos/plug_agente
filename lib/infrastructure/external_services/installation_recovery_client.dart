@@ -1,23 +1,18 @@
 import 'package:dio/dio.dart';
-import 'package:plug_agente/application/use_cases/fetch_agent_hub_profile.dart';
-import 'package:plug_agente/application/use_cases/recover_agent_installation.dart';
 import 'package:plug_agente/core/utils/url_utils.dart';
+import 'package:plug_agente/domain/entities/auth_token.dart';
+import 'package:plug_agente/domain/repositories/i_installation_recovery.dart';
 import 'package:plug_agente/domain/value_objects/auth_credentials.dart';
-import 'package:plug_agente/infrastructure/external_services/agent_hub_profile_rest_client.dart';
 import 'package:plug_agente/infrastructure/external_services/auth_client.dart';
 import 'package:plug_agente/infrastructure/stores/installation_credential_store.dart';
 import 'package:result_dart/result_dart.dart';
 
-class InstallationRecoveryClient implements InstallationRecoveryGateway {
-  InstallationRecoveryClient(this._dio, this._store)
-    : _auth = AuthClient(_dio),
-      _fetch = FetchAgentHubProfile(AgentHubProfileRestClient(_dio));
+class InstallationRecoveryClient implements InstallationRecoveryPort {
+  InstallationRecoveryClient(this._dio, this._store) : _auth = AuthClient(_dio);
 
   final Dio _dio;
   final InstallationCredentialStore _store;
   final AuthClient _auth;
-  final FetchAgentHubProfile _fetch;
-  bool _busy = false;
 
   static final _uuid = RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$');
 
@@ -83,17 +78,10 @@ class InstallationRecoveryClient implements InstallationRecoveryGateway {
   }
 
   @override
-  Future<Result<RecoveredAgent>> recover(RecoverySelection selection, OwnedAgent agent, String password) async {
-    if (_busy || !selection.agents.contains(agent)) return Failure(recoveryFailure('INSTALLATION_CHANGED'));
-    _busy = true;
+  Future<Result<AuthToken>> activate(RecoverySelection selection, OwnedAgent agent, String password) async {
     try {
       final server = selection.server;
       final id = agent.id;
-      // Never rotate an installation before verifying that its catalog can be imported.
-      final catalog = await _fetch(serverUrl: server, agentId: id, accessToken: selection.ownerToken);
-      if (catalog.isError() || catalog.getOrThrow().profile.document != agent.document) {
-        return Failure(recoveryFailure('PROFILE'));
-      }
       final current = await _store.read(server, id);
       if (current.isError()) return Failure(current.exceptionOrNull()!);
       final pending = await _store.read(server, id, pending: true);
@@ -120,16 +108,9 @@ class InstallationRecoveryClient implements InstallationRecoveryGateway {
         final stored = await _store.activate(server, id, proof);
         if (stored.isError()) return Failure(stored.exceptionOrNull()!);
       }
-      final token = session.getOrThrow();
-      final latest = await _fetch(serverUrl: server, agentId: id, accessToken: token.token);
-      if (latest.isError() || latest.getOrThrow().profile.document != agent.document) {
-        return Failure(recoveryFailure('PROFILE'));
-      }
-      return Success(RecoveredAgent(token, latest.getOrThrow()));
+      return session;
     } on DioException catch (e) {
       return Failure(recoveryFailure(_errorCode(e)));
-    } finally {
-      _busy = false;
     }
   }
 

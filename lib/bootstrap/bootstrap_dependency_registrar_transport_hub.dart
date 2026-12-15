@@ -63,10 +63,13 @@ void _registerTransportHub(GetIt getIt) {
     )
     ..registerLazySingleton(InstallationCredentialStore.new)
     ..registerLazySingleton<InstallationRecoveryGateway>(
-      () => InstallationRecoveryClient(
-        DioFactory.createDio(acceptBadCertificates: false, sensitive: true),
-        getIt<InstallationCredentialStore>(),
-      ),
+      () {
+        final dio = DioFactory.createDio(acceptBadCertificates: false, sensitive: true);
+        return RecoverAgentInstallation(
+          InstallationRecoveryClient(dio, getIt<InstallationCredentialStore>()),
+          FetchAgentHubProfile(AgentHubProfileRestClient(dio)),
+        );
+      },
     )
     ..registerLazySingleton<IAuthClient>(
       () => AuthClient(

@@ -2,9 +2,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:plug_agente/application/use_cases/fetch_agent_hub_profile.dart';
+import 'package:plug_agente/application/use_cases/recover_agent_installation.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/value_objects/auth_credentials.dart';
 import 'package:plug_agente/infrastructure/backup/flutter_secure_storage_backup_secrets_port.dart';
+import 'package:plug_agente/infrastructure/external_services/agent_hub_profile_rest_client.dart';
 import 'package:plug_agente/infrastructure/external_services/auth_client.dart';
 import 'package:plug_agente/infrastructure/external_services/installation_recovery_client.dart';
 import 'package:plug_agente/infrastructure/stores/installation_credential_store.dart';
@@ -37,7 +40,11 @@ void main() {
     'status': 'active',
   };
   late InstallationCredentialStore store;
-  late InstallationRecoveryClient client;
+  late RecoverAgentInstallation client;
+  RecoverAgentInstallation createRecovery(Dio dio, InstallationCredentialStore store) => RecoverAgentInstallation(
+    InstallationRecoveryClient(dio, store),
+    FetchAgentHubProfile(AgentHubProfileRestClient(dio)),
+  );
   late Dio dio;
   late List<String> paths;
   late Map<String, dynamic> submitted;
@@ -122,7 +129,7 @@ void main() {
         },
       ),
     );
-    client = InstallationRecoveryClient(dio, store);
+    client = createRecovery(dio, store);
   });
 
   tearDown(() => dio.close());
@@ -169,7 +176,7 @@ void main() {
     await runRecovery(error: 'VERIFY');
     expect((await store.read(server, id)).getOrThrow().value, isNull);
     refuseLogin = false;
-    client = InstallationRecoveryClient(dio, InstallationCredentialStore());
+    client = createRecovery(dio, InstallationCredentialStore());
     await runRecovery();
     expect(paths.where((p) => p.endsWith('/recover-installation')), hasLength(1));
     expect(login['installationSecret'], submitted['installationSecret']);
@@ -216,7 +223,7 @@ void main() {
   test('secure storage error prevents POST', () async {
     final storage = _Storage();
     when(() => storage.read(key: any(named: 'key'))).thenThrow(Exception('unavailable'));
-    client = InstallationRecoveryClient(dio, InstallationCredentialStore(storage: storage));
+    client = createRecovery(dio, InstallationCredentialStore(storage: storage));
     await runRecovery(error: 'STORAGE');
     expect(submitted, isEmpty);
   });
