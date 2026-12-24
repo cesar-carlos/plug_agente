@@ -65,6 +65,7 @@
           "type": "object",
           "description": "Negotiated capability extensions. parallelBatchDispatch may be a boolean shorthand (enabled=true with agent defaults) or an object with enabled, maxConcurrency, mixedReadOnlyMethods, and selectOnlySqlExecute to opt into parallel read-only JSON-RPC batch dispatch when both sides support it. sqlOperations is an opt-in versioned journal/transaction capability, not execution authorization or engine certification.",
           "properties": {
+            "actionDefinitionGuard": { "type": "integer", "const": 1 },
             "sqlOperations": {
               "type": "object",
               "required": [
@@ -78,6 +79,7 @@
                 "timeoutMs"
               ],
               "properties": {
+                "protectedBatch": {"type": "integer", "enum": [1]},
                 "enabled": {
                   "type": "boolean"
                 },

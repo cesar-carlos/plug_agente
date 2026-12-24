@@ -19,6 +19,7 @@ class RunAgentActionViaRemoteTrigger {
   Future<Result<AgentActionExecution>> call({
     required String actionId,
     required String idempotencyKey,
+    String? expectedDefinitionHash,
     String? triggerId,
     String? requestedBy,
     String? traceId,
@@ -61,6 +62,8 @@ class RunAgentActionViaRemoteTrigger {
     }
 
     return _dispatchTrigger(
+      expectedActionId: trimmedActionId,
+      expectedDefinitionHash: expectedDefinitionHash,
       triggerId: resolvedTriggerResult.getOrThrow(),
       idempotencyKey: trimmedIdempotencyKey,
       requestedBy: requestedBy?.trim(),

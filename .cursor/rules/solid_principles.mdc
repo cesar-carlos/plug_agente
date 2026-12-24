@@ -1,6 +1,5 @@
 ---
 description: SOLID principles - class and interface design guidance
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

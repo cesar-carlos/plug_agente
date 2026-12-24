@@ -52,6 +52,30 @@ class WorkflowRegressionTests(unittest.TestCase):
                         versions.append(step['with'].get('flutter-version'))
         self.assertEqual(set(versions), {'3.50.3'})
 
+    def test_flutter_analysis_checks_the_index_before_installing_flutter(self):
+        steps = workflow("flutter_ci.yml")["jobs"]["analyze"]["steps"]
+        setup = next(i for i, step in enumerate(steps)
+                     if step.get("uses", "").startswith("subosito/flutter-action@"))
+        commands = [step.get("run", "") for step in steps[:setup]
+                    if not step.get("continue-on-error") and "if" not in step]
+        self.assertIn("tool.tests.test_implementation_index",
+                      collect_unittest_modules("\n".join(commands)))
+        self.assertIn("python3 tool/ci/check_implementation_index.py",
+                      "\n".join(commands).splitlines())
+        self.assertIn("tool.tests.test_documentation_impact",
+                      collect_unittest_modules("\n".join(commands)))
+        installed = next(i for i, step in enumerate(steps) if "flutter pub get" in step.get("run", ""))
+        self.assertIn("tool.tests.test_related_checks", collect_unittest_modules(
+            "\n".join(step.get("run", "") for step in steps[installed + 1:]
+                      if not step.get("continue-on-error") and "if" not in step)))
+        review = next(step for step in steps[installed + 1:] if "check_documentation_impact" in step.get("run", ""))
+        self.assertIn("--semantic", review["run"])
+        self.assertIn("github.event.pull_request.base.sha", review["env"]["BASE"])
+        self.assertIn("github.event.before", review["env"]["BASE"])
+        self.assertIn('--base "$BASE"', review["run"])
+        self.assertFalse(review.get("continue-on-error"))
+        self.assertEqual(steps[0]["with"]["fetch-depth"], 0)
+
     def test_flutter_shards_cover_the_suite_and_keep_the_required_check(self):
         jobs = workflow("flutter_ci.yml")["jobs"]
         shards = jobs["test-shard"]

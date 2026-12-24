@@ -3,87 +3,108 @@
   "$id": "https://plugagente.dev/schemas/rpc.params.sql-execute-batch.v1.json",
   "title": "sql.executeBatch params",
   "description": "Parameters for the sql.executeBatch RPC method",
-  "type": "object",
-  "required": ["commands"],
-  "properties": {
-    "commands": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 256,
-      "description": "Array of SQL commands to execute sequentially. The static schema enforces only a coarse hard ceiling; the per-connection limit is the negotiated `max_batch_size` (default 32, may be lower).",
-      "items": {
-        "type": "object",
-        "required": ["sql"],
-        "properties": {
-          "sql": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576,
-            "description": "SQL statement to execute. Supports SELECT/INSERT/UPDATE/DELETE/MERGE/WITH plus DDL v1 (CREATE/ALTER/DROP TABLE/VIEW and TRUNCATE TABLE). Hard ceiling 1 MiB per command. Each command must contain exactly one top-level SQL statement."
-          },
-          "params": {
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "commands"
+      ],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "description": "Array of SQL commands to execute sequentially. The static schema enforces only a coarse hard ceiling; the per-connection limit is the negotiated `max_batch_size` (default 32, may be lower).",
+          "items": {
             "type": "object",
-            "description": "Named parameters for the SQL statement. The current agent and named-parameter parser do not enforce a fixed five-parameter count limit. Missing bindings, payload limits and driver constraints still apply.",
-            "additionalProperties": true
-          },
-          "execution_order": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Optional command execution order (ascending). Commands with execution_order are executed first; commands without it execute afterwards in original list order."
+            "required": [
+              "sql"
+            ],
+            "properties": {
+              "sql": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1048576,
+                "description": "SQL statement to execute. Supports SELECT/INSERT/UPDATE/DELETE/MERGE/WITH plus DDL v1 (CREATE/ALTER/DROP TABLE/VIEW and TRUNCATE TABLE). Hard ceiling 1 MiB per command. Each command must contain exactly one top-level SQL statement."
+              },
+              "params": {
+                "type": "object",
+                "description": "Named parameters for the SQL statement. The current agent and named-parameter parser do not enforce a fixed five-parameter count limit. Missing bindings, payload limits and driver constraints still apply.",
+                "additionalProperties": true
+              },
+              "execution_order": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Optional command execution order (ascending). Commands with execution_order are executed first; commands without it execute afterwards in original list order."
+              }
+            },
+            "additionalProperties": false
           }
         },
-        "additionalProperties": false
-      }
-    },
-    "client_token": {
-      "type": "string",
-      "description": "Opaque token (hex) or JWT for authorization. Required when enableClientTokenAuthorization is active. Aliases: clientToken, auth"
-    },
-    "clientToken": {
-      "type": "string",
-      "description": "Alias for client_token"
-    },
-    "auth": {
-      "type": "string",
-      "description": "Alias for client_token"
-    },
-    "idempotency_key": {
-      "type": "string",
-      "description": "Unique key for request deduplication (default entry TTL 300s; agent env RPC_IDEMPOTENCY_CACHE_TTL_SECONDS). Reusing the same key with a different request payload is rejected. When socket idempotency is enabled, the agent stores keys internally as `{method}:{idempotency_key}`, independent of the JSON-RPC `id` field."
-    },
-    "options": {
-      "type": "object",
-      "properties": {
-        "timeout_ms": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 30000,
-          "description": "Maximum ODBC execution time in milliseconds. Effective timeout is the minimum between this value and any active internal stage budget."
+        "client_token": {
+          "type": "string",
+          "description": "Opaque token (hex) or JWT for authorization. Required when enableClientTokenAuthorization is active. Aliases: clientToken, auth"
         },
-        "max_rows": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 50000,
-          "description": "Maximum number of rows per command"
+        "clientToken": {
+          "type": "string",
+          "description": "Alias for client_token"
         },
-        "transaction": {
-          "type": "boolean",
-          "default": false,
-          "description": "Whether to execute all commands in a single database transaction (begin/commit/rollback)"
+        "auth": {
+          "type": "string",
+          "description": "Alias for client_token"
         },
-        "max_parallel_read_only_batch_items": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 1,
-          "description": "Opt-in maximum parallelism for non-transactional read-only SELECT batches. The agent applies an internal safety cap based on the ODBC pool size."
+        "idempotency_key": {
+          "type": "string",
+          "description": "Unique key for request deduplication (default entry TTL 300s; agent env RPC_IDEMPOTENCY_CACHE_TTL_SECONDS). Reusing the same key with a different request payload is rejected. When socket idempotency is enabled, the agent stores keys internally as `{method}:{idempotency_key}`, independent of the JSON-RPC `id` field."
+        },
+        "options": {
+          "type": "object",
+          "properties": {
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 30000,
+              "description": "Maximum ODBC execution time in milliseconds. Effective timeout is the minimum between this value and any active internal stage budget."
+            },
+            "max_rows": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 50000,
+              "description": "Maximum number of rows per command"
+            },
+            "transaction": {
+              "type": "boolean",
+              "default": false,
+              "description": "Whether to execute all commands in a single database transaction (begin/commit/rollback)"
+            },
+            "max_parallel_read_only_batch_items": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "Opt-in maximum parallelism for non-transactional read-only SELECT batches. The agent applies an internal safety cap based on the ODBC pool size."
+            }
+          },
+          "additionalProperties": false
+        },
+        "database": {
+          "type": "string",
+          "description": "Optional target database override for this batch request. When the resolved client token payload contains payload.database, this field becomes required and must match it exactly after trim + case-insensitive normalization."
         }
       },
       "additionalProperties": false
     },
-    "database": {
-      "type": "string",
-      "description": "Optional target database override for this batch request. When the resolved client token payload contains payload.database, this field becomes required and must match it exactly after trim + case-insensitive normalization."
+    {
+      "allOf": [
+        {
+          "$ref": "https://plugagente.dev/schemas/rpc.params.sql-operation-execute.schema.json#/definitions/plan"
+        },
+        {
+          "required": [
+            "protectedOperation",
+            "expectedSource"
+          ]
+        }
+      ]
     }
-  },
-  "additionalProperties": false
+  ]
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -6,6 +8,7 @@ import 'package:plug_agente/application/actions/agent_action_runtime_state_guard
 import 'package:plug_agente/application/rpc/agent_action_remote_authorization_service.dart';
 import 'package:plug_agente/application/rpc/client_token_get_policy_rate_limiter.dart';
 import 'package:plug_agente/application/rpc/rpc_method_dispatcher.dart';
+import 'package:plug_agente/application/rpc/rpc_method_handler.dart';
 import 'package:plug_agente/application/services/health_service.dart';
 import 'package:plug_agente/application/services/query_normalizer_service.dart';
 import 'package:plug_agente/application/use_cases/authorize_sql_operation.dart';
@@ -31,8 +34,10 @@ import 'package:plug_agente/core/settings/app_settings_store.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/entities/agent_action_remote_audit_record.dart';
 import 'package:plug_agente/domain/entities/client_token_policy.dart';
+import 'package:plug_agente/domain/entities/client_token_rule.dart';
 import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
+import 'package:plug_agente/domain/protocol/action_io_rpc_call_context.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/domain/repositories/i_agent_action_remote_audit_store.dart';
 import 'package:plug_agente/domain/repositories/i_database_gateway.dart';
@@ -44,6 +49,17 @@ import 'package:result_dart/result_dart.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../helpers/rpc_method_dispatcher_test_support.dart';
+
+class _IoRoute implements RpcMethodHandler {
+  const _IoRoute(this.method);
+
+  @override
+  final String method;
+
+  @override
+  Future<RpcResponse> handle(RpcRequest request, RpcDispatchContext context) async =>
+      RpcResponse.success(id: request.id, result: {'route': method});
+}
 
 class MockDatabaseGateway extends Mock implements IDatabaseGateway {}
 
@@ -838,6 +854,315 @@ void main() {
         ),
       );
       captured.called(1);
+    });
+
+    test('routes interactive run and validation to their own handlers instead of legacy dispatch', () async {
+      final interactive = RpcMethodDispatcher(
+        streamingConnectionStringCache: rpcTestStreamingConnectionStringCache(),
+        databaseGateway: mockGateway,
+        healthService: _healthService(mockGateway),
+        normalizerService: mockNormalizer,
+        uuid: const Uuid(),
+        authorizeSqlOperation: mockAuthorize,
+        getClientTokenPolicy: mockGetPolicy,
+        getPolicyRateLimiter: ClientTokenGetPolicyRateLimiter(maxCallsPerMinute: 0),
+        featureFlags: mockFeatureFlags,
+        runAgentActionLocally: mockRun,
+        runAgentActionViaRemoteTrigger: mockRemoteRun,
+        actionIoRunHandler: const _IoRoute('agent.action.run'),
+        actionIoValidateHandler: const _IoRoute('agent.action.validateRun'),
+      );
+      for (final method in ['agent.action.run', 'agent.action.validateRun']) {
+        final response = await interactive.dispatch(
+          RpcRequest(
+            jsonrpc: '2.0',
+            id: 1,
+            method: method,
+            params: const <String, dynamic>{
+              'action_id': 'saved',
+              'idempotency_key': 'key',
+              'io': {'version': 1, 'mode': 'faithful', 'close_input': true},
+            },
+          ),
+          'agent-1',
+        );
+        expect(response.result, {'route': method});
+      }
+      verifyZeroInteractions(mockRun);
+      verifyZeroInteractions(mockRemoteRun);
+    });
+
+    test('guarded runs require exact version one and a single request before trigger resolution', () async {
+      for (final (version, batch) in [(null, false), (1.0, false), (2, false), (1, true)]) {
+        final context = ActionIoRpcCallContext(
+          connectionId: 'fixture',
+          deadline: DateTime.now().add(const Duration(seconds: 30)),
+          isBatch: batch,
+          isCancelled: () => false,
+        );
+        final response = await runZoned(
+          () => dispatcher.dispatch(
+            RpcRequest(
+              jsonrpc: '2.0',
+              method: 'agent.action.run',
+              id: 1,
+              params: <String, dynamic>{
+                'action_id': 'saved',
+                'idempotency_key': 'key',
+                'expected_definition_hash': 'a' * 64,
+              },
+            ),
+            'agent-1',
+            negotiatedExtensions: {'actionDefinitionGuard': ?version},
+          ),
+          zoneValues: {ActionIoRpcCallContext.zoneKey: context},
+        );
+        expect(response.error?.code, RpcErrorCode.invalidParams);
+        expect((response.error!.data as Map<String, dynamic>)['reason'], 'CAPABILITY_UNAVAILABLE');
+        verifyZeroInteractions(mockRemoteRun);
+      }
+    });
+
+    test('a dispatcher without an interactive runner refuses I/O instead of starting a legacy run', () async {
+      final response = await dispatcher.dispatch(
+        const RpcRequest(
+          jsonrpc: '2.0',
+          method: 'agent.action.run',
+          id: 1,
+          params: <String, dynamic>{
+            'action_id': 'saved',
+            'idempotency_key': 'key',
+            'io': <String, dynamic>{'version': 1, 'mode': 'faithful'},
+          },
+        ),
+        'agent-1',
+      );
+      expect(response.error?.code, RpcErrorCode.invalidParams);
+      expect((response.error!.data as Map<String, dynamic>)['reason'], 'CAPABILITY_UNAVAILABLE');
+      verifyZeroInteractions(mockRemoteRun);
+    });
+
+    test('rejects a malformed definition guard before reaching dry-run even with schema validation off', () async {
+      when(() => mockRun.validateRemoteRun(any())).thenAnswer(
+        (_) async => const Success(
+          AgentActionValidateRunSummary(
+            actionId: 'action-1',
+            actionType: AgentActionType.commandLine,
+          ),
+        ),
+      );
+      final response = await dispatcher.dispatch(
+        const RpcRequest(
+          jsonrpc: '2.0',
+          method: 'agent.action.validateRun',
+          id: 19,
+          params: <String, dynamic>{
+            'action_id': 'action-1',
+            'idempotency_key': 'guard-key',
+            'expected_definition_hash': 'invalid',
+          },
+        ),
+        'agent-1',
+        negotiatedExtensions: const {'actionDefinitionGuard': 1},
+      );
+      check(response.error).isNotNull();
+      verifyNever(() => mockRun.validateRemoteRun(any()));
+    });
+
+    // A permissive runner makes the rejection depend on the authorization check.
+    void allowValidationAtRunner() {
+      when(() => mockRun.validateRemoteRun(any())).thenAnswer(
+        (_) async => const Success(
+          AgentActionValidateRunSummary(actionId: 'action-1', actionType: AgentActionType.executable),
+        ),
+      );
+    }
+
+    test('guarded validation without credentials cannot reach the runner', () async {
+      allowValidationAtRunner();
+      when(() => mockFeatureFlags.enableClientTokenAuthorization).thenReturn(false);
+      final response = await dispatcher.dispatch(
+        RpcRequest(
+          jsonrpc: '2.0',
+          method: 'agent.action.validateRun',
+          id: 21,
+          params: <String, dynamic>{
+            'action_id': 'action-1',
+            'idempotency_key': 'guarded',
+            'expected_definition_hash': 'a' * 64,
+          },
+        ),
+        'agent-1',
+        negotiatedExtensions: const {'actionDefinitionGuard': 1},
+      );
+      expect(response.error?.code, RpcErrorCode.invalidParams);
+      expect((response.error!.data as Map)['detail'], 'Guarded action requires Client authorization.');
+      verifyNever(() => mockRun.validateRemoteRun(any()));
+    });
+
+    test('a run without a params object cannot dispatch a trigger', () async {
+      final response = await dispatcher.dispatch(
+        const RpcRequest(jsonrpc: '2.0', method: 'agent.action.run', id: 33),
+        'agent-1',
+      );
+      expect(response.error?.code, RpcErrorCode.invalidParams);
+      expect((response.error!.data as Map)['detail'], 'params must be an object');
+      verifyZeroInteractions(mockRemoteRun);
+    });
+
+    test('guarded validation requires both a nonblank Client and an explicit action list', () async {
+      allowValidationAtRunner();
+      when(() => mockFeatureFlags.enableClientTokenAuthorization).thenReturn(true);
+      for (final (clientId, includeIds) in [(' ', true), ('client', false)]) {
+        when(() => mockGetPolicy(any())).thenAnswer(
+          (_) async => Success(
+            ClientTokenPolicy(
+              clientId: clientId,
+              allTables: false,
+              allViews: false,
+              rules: const <ClientTokenRule>[],
+              payload: <String, dynamic>{
+                'agent_actions': <String, dynamic>{
+                  'scopes': <String>[AgentActionRpcConstants.agentActionsValidateRunScope],
+                  if (includeIds) 'action_ids': <String>['action-1'],
+                },
+              },
+            ),
+          ),
+        );
+        final response = await dispatcher.dispatch(
+          RpcRequest(
+            jsonrpc: '2.0',
+            method: 'agent.action.validateRun',
+            id: 22,
+            params: <String, dynamic>{
+              'action_id': 'action-1',
+              'idempotency_key': 'guarded',
+              'expected_definition_hash': 'a' * 64,
+            },
+          ),
+          'agent-1',
+          clientToken: 'credential',
+          negotiatedExtensions: const {'actionDefinitionGuard': 1},
+        );
+        expect(response.error?.code, RpcErrorCode.invalidParams);
+        expect((response.error!.data as Map)['detail'], 'Guarded action requires Client authorization.');
+        verifyNever(() => mockRun.validateRemoteRun(any()));
+      }
+    });
+
+    test('guarded actions require explicit local token scopes and action membership', () async {
+      allowValidationAtRunner();
+      when(() => mockFeatureFlags.enableClientTokenAuthorization).thenReturn(true);
+      final response = await dispatcher.dispatch(
+        RpcRequest(
+          jsonrpc: '2.0',
+          method: 'agent.action.validateRun',
+          id: 20,
+          params: <String, dynamic>{
+            'action_id': 'action-1',
+            'idempotency_key': 'guarded',
+            'expected_definition_hash': 'a' * 64,
+          },
+        ),
+        'agent-1',
+        clientToken: 'credential',
+        negotiatedExtensions: const {'actionDefinitionGuard': 1},
+      );
+      check(response.error).isNotNull();
+      verifyNever(() => mockRun.validateRemoteRun(any()));
+    });
+
+    test('forwards the same digest to validation and dispatch and reports guard v1', () async {
+      when(() => mockFeatureFlags.enableClientTokenAuthorization).thenReturn(true);
+      when(() => mockGetPolicy(any())).thenAnswer(
+        (_) async => const Success(
+          ClientTokenPolicy(
+            clientId: 'client',
+            allTables: false,
+            allViews: false,
+            rules: [],
+            payload: <String, dynamic>{
+              'agent_actions': <String, dynamic>{
+                'scopes': <String>[
+                  AgentActionRpcConstants.agentActionsRunScope,
+                  AgentActionRpcConstants.agentActionsValidateRunScope,
+                ],
+                'action_ids': <String>['action-1'],
+              },
+            },
+          ),
+        ),
+      );
+      final digest = 'a' * 64;
+      final params = <String, dynamic>{
+        'action_id': 'action-1',
+        'idempotency_key': 'guarded',
+        'expected_definition_hash': digest,
+      };
+      when(() => mockRun.validateRemoteRun(any())).thenAnswer(
+        (_) async => Success(
+          AgentActionValidateRunSummary(
+            actionId: 'action-1',
+            actionType: AgentActionType.executable,
+            definitionSnapshotHash: 'sha256:$digest',
+          ),
+        ),
+      );
+      final noPeer = await dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', method: 'agent.action.validateRun', id: 21, params: params),
+        'agent-1',
+        clientToken: 'credential',
+      );
+      check(noPeer.error).isNotNull();
+      final response = await dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', method: 'agent.action.validateRun', id: 21, params: params),
+        'agent-1',
+        clientToken: 'credential',
+        negotiatedExtensions: const {'actionDefinitionGuard': 1},
+      );
+      expect(response.error, isNull);
+      expect(response.result, isA<Map<String, dynamic>>());
+      check((response.result! as Map<String, dynamic>)['definition_guard_version']).equals(1);
+      final request =
+          verify(() => mockRun.validateRemoteRun(captureAny())).captured.single as AgentActionExecutionRequest;
+      check(request.expectedDefinitionHash).equals(digest);
+      when(
+        () => mockRemoteRun(
+          actionId: 'action-1',
+          idempotencyKey: 'guarded',
+          expectedDefinitionHash: digest,
+          triggerId: any(named: 'triggerId'),
+          requestedBy: any(named: 'requestedBy'),
+          traceId: any(named: 'traceId'),
+        ),
+      ).thenAnswer(
+        (_) async => Success(
+          AgentActionExecution(
+            id: 'e1',
+            actionId: 'action-1',
+            actionType: AgentActionType.executable,
+            status: AgentActionExecutionStatus.queued,
+            requestedAt: DateTime.utc(2026),
+            source: AgentActionRequestSource.remoteHub,
+            definitionSnapshotHash: 'sha256:$digest',
+            redactionApplied: true,
+            stdoutText: 'private output',
+            stderrText: 'private error',
+          ),
+        ),
+      );
+      final run = await dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', method: 'agent.action.run', id: 22, params: params),
+        'agent-1',
+        clientToken: 'credential',
+        negotiatedExtensions: const {'actionDefinitionGuard': 1},
+      );
+      expect(run.error, isNull);
+      expect(run.result, isA<Map<String, dynamic>>());
+      check((run.result! as Map<String, dynamic>)['execution_id']).equals('e1');
+      check(run.result.toString().contains('private output')).isFalse();
+      check(run.result.toString().contains('private error')).isFalse();
     });
 
     test('should route agent.action.validateRun to validateRemoteRun', () async {
@@ -1791,6 +2116,15 @@ void main() {
           requestFingerprint: 'fingerprint-action-a',
         ),
       );
+      when(
+        () => mockRemoteRun(
+          actionId: 'action-2',
+          idempotencyKey: 'idem-shared',
+          triggerId: any(named: 'triggerId'),
+          requestedBy: any(named: 'requestedBy'),
+          traceId: any(named: 'traceId'),
+        ),
+      ).thenAnswer((_) async => Failure(ActionValidationFailure.withContext(message: 'Unexpected dispatch')));
 
       final response = await dispatcher.dispatch(
         const RpcRequest(

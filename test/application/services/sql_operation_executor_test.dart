@@ -404,9 +404,9 @@ void main() {
     );
     expect((await run()).state, SqlOperationJournalState.rolledBack);
   });
-  test('dispatcher adds durable operation handlers without replacing existing methods', () async {
+  RpcMethodDispatcher createDispatcher() {
     final gateway = MockDatabaseGateway();
-    final dispatcher = RpcMethodDispatcher(
+    return RpcMethodDispatcher(
       streamingConnectionStringCache: rpcTestStreamingConnectionStringCache(),
       databaseGateway: gateway,
       healthService: HealthService(metricsCollector: MetricsCollector(), gateway: gateway),
@@ -424,6 +424,186 @@ void main() {
           SqlOperationRpcHandler(method, executor, enabled: () => true),
       ],
     );
+  }
+
+  test('[fault injection] a protected batch delivered to a status handler stops before authorization', () async {
+    final request = RpcRequest(
+      jsonrpc: '2.0',
+      id: 'misrouted',
+      method: 'sql.executeBatch',
+      params: envelope()
+        ..['protectedOperation'] = 1
+        ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64},
+    );
+    const context = RpcDispatchContext(
+      agentId: 'agent',
+      clientToken: 'token',
+      streamEmitter: null,
+      limits: TransportLimits(),
+      negotiatedExtensions: {SqlOperationCapability.key: SqlOperationCapability.advertisement, 'sourceIdentity': 1},
+    );
+    final misrouted = SqlOperationRpcHandler('sql.operation.get', executor, enabled: () => true);
+    final rejected = await misrouted.handle(request, context);
+    expect((rejected.error!.data as Map)['failure_code'], 'CAPABILITY_UNAVAILABLE');
+    expect(authorizer.calls, 0);
+    expect(transactions.opened, 0);
+    expect((await journal.get(plan.operationId, 'a' * 64, plan.fingerprint)).isError(), isTrue);
+
+    final correct = SqlOperationRpcHandler('sql.operation.execute', executor, enabled: () => true);
+    expect((await correct.handle(request, context)).error, isNull);
+    expect(transactions.commits, 1);
+  });
+
+  test('the transport batch limit applies only to protected batches with a step list', () async {
+    final dispatcher = createDispatcher();
+    final params = envelope()
+      ..['protectedOperation'] = 1
+      ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
+    Future<String?> refusal(String method, Map<String, dynamic> payload) async {
+      final response = await dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', id: 'size', method: method, params: payload),
+        'agent',
+        clientToken: 'token',
+        limits: const TransportLimits(maxBatchSize: 1),
+        negotiatedExtensions: {SqlOperationCapability.key: SqlOperationCapability.advertisement, 'sourceIdentity': 1},
+      );
+      return (response.error?.data as Map?)?['failure_code'] as String?;
+    }
+
+    expect(await refusal('sql.executeBatch', params), 'SQL_OPERATION_NEGOTIATED_LIMIT');
+    expect(await refusal('sql.executeBatch', {...params, 'steps': 'invalid'}), 'SQL_OPERATION_INVALID');
+    // The protected marker is invalid on the ordinary route, after the size check.
+    expect(await refusal('sql.operation.execute', params), 'SQL_OPERATION_INVALID');
+    expect(authorizer.calls, 0);
+    expect(transactions.opened, 0);
+  });
+
+  for (final method in ['sql.bulkInsert', 'sql.executeBatch']) {
+    test('$method enforces negotiated limits and identity before opening a transaction', () async {
+      final dispatcher = createDispatcher();
+      final raw = envelope()
+        ..['protectedOperation'] = 1
+        ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
+      Future<String?> refusal(
+        Map<String, dynamic> params, {
+        int batchSize = 2,
+        num identity = 1,
+      }) async {
+        final response = await dispatcher.dispatch(
+          RpcRequest(jsonrpc: '2.0', id: 'limit', method: method, params: params),
+          'agent',
+          clientToken: 'token',
+          limits: TransportLimits(maxBatchSize: batchSize),
+          negotiatedExtensions: {
+            SqlOperationCapability.key: SqlOperationCapability.advertisement,
+            'sourceIdentity': identity,
+          },
+        );
+        return (response.error?.data as Map?)?['failure_code'] as String?;
+      }
+
+      expect(await refusal(raw, identity: 1.0), 'CAPABILITY_UNAVAILABLE');
+      expect(await refusal({...raw}..remove('expectedSource'), identity: 2), 'CAPABILITY_UNAVAILABLE');
+      expect(await refusal(raw, batchSize: 1), 'SQL_OPERATION_NEGOTIATED_LIMIT');
+      for (final field in ['maxAffectedRows', 'timeoutMs']) {
+        expect(
+          await refusal({...raw, field: SqlOperationCapability.limits[field]! + 1}),
+          'SQL_OPERATION_NEGOTIATED_LIMIT',
+        );
+      }
+      for (final field in ['steps', 'maxAffectedRows', 'timeoutMs']) {
+        expect(await refusal({...raw, field: 'invalid'}), 'SQL_OPERATION_INVALID');
+      }
+      expect(transactions.opened, 0);
+      expect(await refusal(raw), isNull);
+      expect(transactions.commits, 1);
+    });
+
+    test('$method rolls back the entire plan when its second step loses authority', () async {
+      final dispatcher = createDispatcher();
+      authorizer.denyAt = 3;
+      final raw = envelope()
+        ..['protectedOperation'] = 1
+        ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
+      final result = await dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', id: 'revoke', method: method, params: raw),
+        'agent',
+        clientToken: 'token',
+        negotiatedExtensions: {SqlOperationCapability.key: SqlOperationCapability.advertisement, 'sourceIdentity': 1},
+      );
+      expect(result.error, isNull);
+      expect((result.result as Map)['state'], 'rollback_confirmado');
+      expect(transactions.executed, hasLength(1));
+      expect(transactions.rollbacks, 1);
+      expect(transactions.commits, 0);
+    });
+
+    test('$method uses the durable journal, never a second transaction or fallback', () async {
+      final dispatcher = createDispatcher();
+      final raw = envelope()
+        ..['protectedOperation'] = 1
+        ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
+      final negotiated = <String, dynamic>{
+        SqlOperationCapability.key: SqlOperationCapability.advertisement,
+        'sourceIdentity': 1,
+      };
+      Future<RpcResponse> send(Map<String, dynamic> params, {String? route, String? id = 'one'}) => dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', id: id, method: route ?? method, params: params),
+        'agent',
+        clientToken: 'token',
+        negotiatedExtensions: negotiated,
+      );
+      expect((await send(raw, id: null)).error, isNotNull);
+      for (final field in ['protectedOperation', 'expectedSource', 'operationId']) {
+        expect((await send({...raw}..remove(field))).error, isNotNull);
+      }
+      for (final extra in [
+        {'protectedOperation': 1.0},
+        {'commands': <Object?>[]},
+        {
+          'options': {'transaction': false},
+        },
+        {'table': 'x', 'rows': <Object?>[], 'columns': <Object?>[]},
+      ]) {
+        expect((await send({...raw, ...extra})).error, isNotNull);
+      }
+      negotiated[SqlOperationCapability.key] = {...SqlOperationCapability.advertisement}..remove('protectedBatch');
+      expect((await send(raw)).error, isNotNull);
+      negotiated[SqlOperationCapability.key] = SqlOperationCapability.advertisement;
+      negotiated.remove('sourceIdentity');
+      expect((await send(raw)).error, isNotNull);
+      negotiated['sourceIdentity'] = 1;
+      if (method == 'sql.bulkInsert') {
+        final first = (raw['steps'] as List).first as Map;
+        first['effect'] = 'update';
+        expect((await send(raw)).error, isNotNull);
+        first['effect'] = 'insert';
+      }
+      expect(transactions.opened, 0);
+      transactions.loseCommit = method == 'sql.executeBatch';
+      final result = await send(raw);
+      expect(result.error, isNull);
+      final receipt = result.result as Map;
+      expect(receipt['state'], transactions.loseCommit ? 'resultado_desconhecido' : 'concluida');
+      expect((await send(raw, id: 'again')).result, receipt);
+      expect(
+        (await send(raw, route: method == 'sql.executeBatch' ? 'sql.bulkInsert' : 'sql.executeBatch')).error,
+        isNotNull,
+      );
+      expect((await send({...raw, 'maxAffectedRows': 3})).error, isNotNull);
+      final reference = {...raw}
+        ..remove('protectedOperation')
+        ..remove('steps')
+        ..remove('timeoutMs')
+        ..remove('maxAffectedRows');
+      expect((await send(reference, route: 'sql.operation.get')).result, receipt);
+      expect(transactions.executed, hasLength(2));
+      expect(transactions.opened, 1);
+      expect(transactions.commits, 1);
+    });
+  }
+  test('dispatcher adds durable operation handlers without replacing existing methods', () async {
+    final dispatcher = createDispatcher();
     final result = await dispatcher.dispatch(
       RpcRequest(jsonrpc: '2.0', id: 'dispatch', method: 'sql.operation.execute', params: envelope()),
       'agent',
@@ -444,6 +624,32 @@ void main() {
     expect(denied.error, isNotNull);
     expect(transactions.opened, 1);
   });
+  for (final field in ['maxSteps', 'maxAffectedRows', 'timeoutMs']) {
+    test('RPC accepts the exact negotiated $field and refuses one unit over it', () async {
+      final raw = envelope();
+      final requested = field == 'maxSteps' ? (raw['steps'] as List).length : raw[field] as int;
+      final dispatcher = createDispatcher();
+      Future<RpcResponse> send(int limit) => dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', id: 'limit-$field', method: 'sql.operation.execute', params: raw),
+        'agent',
+        clientToken: 'token',
+        negotiatedExtensions: {
+          SqlOperationCapability.key: {...SqlOperationCapability.advertisement, field: limit},
+        },
+      );
+
+      final rejected = await send(requested - 1);
+      expect(rejected.error, isNotNull);
+      expect((rejected.error!.data as Map)['failure_code'], 'SQL_OPERATION_NEGOTIATED_LIMIT');
+      expect(authorizer.calls, 0);
+      expect(transactions.opened, 0);
+      final accepted = await send(requested);
+      expect(accepted.error, isNull);
+      expect((accepted.result as Map)['state'], 'concluida');
+      expect(transactions.commits, 1);
+    });
+  }
+
   test('RPC requires live opt-in and negotiated capability before opening a transaction', () async {
     var enabled = false;
     final handler = SqlOperationRpcHandler('sql.operation.execute', executor, enabled: () => enabled);

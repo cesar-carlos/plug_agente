@@ -9,9 +9,11 @@ The supported databases are SQL Server, PostgreSQL and SQL Anywhere.
 | Goal | Where to start |
 | --- | --- |
 | Install or upgrade | [Windows requirements](docs/install/requirements.md) and [installation guide](docs/install/installation_guide.md) |
+| Reinstall after a format or resolve a duplicate CPF/CNPJ | [Recover the original agent ID](docs/install/installation_guide.md#recover-the-original-agent-id) |
 | Connect a database | [ODBC settings and driver examples](docs/database/readme.md) |
 | Integrate a hub | [Socket.IO and JSON-RPC contracts](docs/communication/readme.md) |
 | Develop and test | [Windows development setup](docs/testing/readme.md#run-on-windows) and [local checks](docs/testing/readme.md#local-checks) |
+| Resume work on a feature | [Implementation index by task, source and test](docs/implemente/readme.md) |
 | Build a test installer without publishing | [Local Windows build](docs/install/release_guide.md#instalador-local-para-testes) |
 | Review a release | [Changelog](CHANGELOG.md) and [publication criteria](docs/install/release_guide.md#release-eligibility) |
 

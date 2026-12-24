@@ -119,6 +119,7 @@ dependencies:
   timezone: ^0.11.2
 
 dev_dependencies:
+  analyzer: ^14.7.0
   path_provider_platform_interface: ^2.1.3
   flutter_secure_storage_windows: ^4.2.2
   flutter_test:

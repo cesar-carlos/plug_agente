@@ -2,6 +2,9 @@
 
 [Documentation](../readme.md) · [Release eligibility](release_guide.md#release-eligibility) · [Stable build exceptions](release_guide.md#stable-release-exceptions)
 
+For changes to the installer, feed or service, see the
+[Windows implementation and tests](../implemente/index/windows.md).
+
 For an existing installation, use the [full installer](auto_update_setup.md#update-an-installed-agent).
 Optional repair skips application files. The Windows service still cannot apply
 automatic updates. See the [remaining acceptance work](../implemente/plano_auto_update_evolution.md#trabalho-restante--homologação-e-liberação).
@@ -19,6 +22,7 @@ automatic updates. See the [remaining acceptance work](../implemente/plano_auto_
 | --- | --- |
 | Check Windows compatibility, prerequisites and startup behavior | [Requirements](requirements.md) |
 | Install, uninstall and verify the application | [Installation guide](installation_guide.md) |
+| Replace a lost installation and keep existing hub links | [Recover the original agent ID](installation_guide.md#recover-the-original-agent-id) |
 | Build a local test installer without publishing | [One-command Windows build](release_guide.md#instalador-local-para-testes) |
 | Prepare versions, signing, builds and release publication | [Release guide](release_guide.md) |
 | Choose service enrollment or optional repair | [Installer modes and switches](installation_guide.md#updater-authorization) |

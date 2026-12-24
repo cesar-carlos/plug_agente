@@ -19,6 +19,32 @@ use cases em `lib/application/use_cases/`. Tabela de auditoria append-only:
 Drift `agent_action_remote_audit`. Capability:
 `AgentActionsRemoteCapabilityBuilder`.
 
+## Ações publicadas com definição vinculada (F07)
+
+O Hub e o agente negociam `extensions.actionDefinitionGuard = 1` na sessão
+que recebe o comando. Para `agent.action.validateRun` e `agent.action.run`,
+envie `expected_definition_hash` com os 64 caracteres hexadecimais minúsculos
+do SHA-256 da definição aprovada, sem o prefixo `sha256:`. O resultado preserva
+o prefixo em `definition_snapshot_hash`. A prévia retorna
+`definition_guard_version = 1` e não reserva o direito de execução.
+
+Exige requisição individual com identificação, autorização de token Client
+ativa, escopo da operação e lista explícita `agent_actions.action_ids`.
+A extensão exclui I/O interativo e execução elevada. O agente confere a ação
+do gatilho remoto, recalcula o hash na admissão e volta a conferir a definição
+ao sair da fila. A versão executada é a mesma que passou pela admissão. O hash
+identifica o cadastro, sem atestar bytes de executáveis externos.
+
+A primeira admissão cria a tabela auxiliar SQLite `action_guard_keys_v1` se
+necessário. O resumo da chave de idempotência é gravado na mesma transação
+da execução em fila. Apenas uma admissão pode consumir a chave. A resposta
+inicial `queued` não confirma o efeito. Consulte `getExecution` com saída
+desligada. Em caso de resposta perdida, consulte `validateRun` com a mesma
+chave para localizar o ID quando disponível. Não reenvie o comando. A guarda
+desativa tentativas automáticas e o cache RPC legado. O expurgo do histórico
+preserva o resumo da chave e impede nova admissão. A perda do armazenamento
+local invalida essa garantia e exige conciliação externa.
+
 ## Escopo: contrato legado e I/O fiel
 
 As seções de run/validateRun/getExecution/cancel abaixo descrevem o fluxo legado

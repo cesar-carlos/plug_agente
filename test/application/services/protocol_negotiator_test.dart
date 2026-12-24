@@ -15,6 +15,21 @@ void main() {
       negotiator = ProtocolNegotiator();
     });
 
+    test('definition guard requires both peers to advertise version one', () {
+      ProtocolCapabilities caps(int? version) => ProtocolCapabilities(
+        protocols: const ['jsonrpc-v2'],
+        encodings: const ['json'],
+        compressions: const ['none'],
+        extensions: {'actionDefinitionGuard': ?version},
+      );
+      for (final local in [null, 1, 2]) {
+        for (final remote in [null, 1, 2]) {
+          final negotiated = negotiator.negotiate(agentCapabilities: caps(local), serverCapabilities: caps(remote));
+          expect(negotiated.negotiatedExtensions['actionDefinitionGuard'], local == 1 && remote == 1 ? 1 : null);
+        }
+      }
+    });
+
     test('deadline clock is enabled only by both peers with faithful I/O', () {
       ProtocolCapabilities caps(int? clock) => ProtocolCapabilities(
         protocols: const ['jsonrpc-v2'],

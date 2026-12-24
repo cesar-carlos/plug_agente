@@ -8,6 +8,9 @@ Confirm [Windows compatibility](requirements.md), the 64-bit driver for the targ
 database and access to administrative credentials for a machine-wide install.
 Setup includes the Visual C++ runtime.
 
+If you lost the previous installation and the hub already knows the CPF/CNPJ,
+follow [Recover the original agent ID](#recover-the-original-agent-id) after Setup.
+
 ## Before upgrading
 
 Check the target build's [release notes](../../CHANGELOG.md). The following
@@ -161,6 +164,65 @@ Se você utilizar o **Monitor de Portas** (PlugPortMon) para impressão:
 Follow the [post-installation checks](requirements.md#verificação-pós-instalação).
 Confirm the displayed version, test the configured [ODBC connection](../database/readme.md)
 and follow the [hub connection checklist](../communication/readme.md#connect-the-desktop-agent).
+
+## Recover the original agent ID
+
+Use this procedure when replacing a lost installation for the **same company
+and database**. It requires a [compatible agent and hub](../testing/e2e_hub.md#agent-installation-recovery).
+The hub keeps the original `agentId` and its client links. Recovery replaces
+the installation allowed to use that ID. **The previous installation loses
+access** and requests for that company can now reach the selected database.
+
+1. Configure, save and test the local database connection. Verify the HTTPS
+   address of the hub and have the original agent owner's credentials ready.
+   Stop the old installation and disable its automatic reconnection. If the
+   new installation has not yet connected, you can start recovery directly
+   in the WebSocket settings without registering a temporary ID.
+2. If saving the profile shows **CPF/CNPJ já cadastrado**, the changes were
+   saved locally. If you mistyped the number, cancel and correct it. For a
+   replacement, choose **Recuperar agente existente**. You can also open this
+   action directly in the WebSocket settings.
+3. Enter the owner's account email and password, then select **Buscar agentes**.
+   A CPF/CNPJ already entered locally filters the results. Compare the company,
+   document and original ID with your records. Check the displayed local host
+   and database before selecting **Confirmar recuperação**, even for one match.
+4. Wait for reconnection. Verify the original ID, the profile and the
+   [hub session](../communication/readme.md#connect-the-desktop-agent). Confirm
+   that the same clients still have access on the hub. Review local client
+   authorizations before allowing requests. Recovery cannot restore lost
+   database settings, local history or client credentials from the hub.
+   Reconcile operations with unknown results before resuming work.
+   Never replay them as part of recovery.
+
+### If recovery stops
+
+| What you see | What to do |
+| --- | --- |
+| No matching agent or access denied | Check the owner account, hub and CPF/CNPJ. The original record must be active and have a document. |
+| Recovery unavailable | Check the hub URL and ask the administrator to verify the [recovery routes and installation version](../communication/socket_communication_standard.md#agent-installation-recovery). |
+| The agent is connected elsewhere | Cancel if you do not recognize it. After an abrupt stop, a PostgreSQL session reservation can last up to 60 seconds from its last renewal. Wait for release and search again. |
+| The original profile could not be validated | Ask the administrator to check the original catalog entry, including the trade name, document type, mobile, email and full address. The agent checks the profile before and after the transfer. Check the [recovery event](../testing/e2e_hub.md#agent-installation-recovery) before assuming that access is unchanged. |
+| The installation changed or the configuration is already in use | Refresh the list and check whether another local configuration already uses that ID on the same hub. |
+| The transfer could not be verified | Keep the Windows account and vault intact. Resume with the same owner, hub and original ID so the agent can verify the saved credential. |
+| Identity recovered but connection failed | Check connectivity and reconnect with the recovered ID. |
+
+### If a provisional ID remains
+
+A new installation may register a temporary ID before you recover the original.
+After the original reconnects, the hub can remove the empty provisional record
+created by this installation. The warning in the dialog describes a possible
+cleanup. It does not confirm deletion.
+
+The hub keeps records created without proof, records with dependencies and
+any record whose origin or inactivity it cannot verify. On an updated hub,
+the automatic profile check and a verified session refresh preserve eligibility
+while the record stays empty. Saving a profile or receiving a client request
+protects the record. Older sessions can lack the required proof. Updating
+the hub does not remove those records retroactively.
+
+Ask the administrator to check the [two audit events](../testing/e2e_hub.md#agent-installation-recovery)
+and the [cleanup conditions](../communication/socket_communication_standard.md#provisional-registration-cleanup).
+Avoid deleting records manually or repeating recovery to force cleanup.
 
 ---
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:plug_agente/application/actions/action_execution_queue.dart';
 import 'package:plug_agente/application/actions/agent_action_dangerous_command_policy_enforcer.dart';
+import 'package:plug_agente/application/actions/agent_action_definition_snapshotter.dart';
 import 'package:plug_agente/application/actions/agent_action_execution_gate_chain.dart';
 import 'package:plug_agente/application/actions/agent_action_execution_metrics_collector.dart';
 import 'package:plug_agente/application/actions/agent_action_failure_process_metadata.dart';
@@ -105,6 +106,7 @@ class AgentActionExecutionOrchestrator {
           final persistedExecutionResult = await _findPersistedIdempotentExecution(
             actionId: definition.id,
             idempotencyKey: _canonicalOptionalRequestString(request.idempotencyKey)!,
+            expected: request.expectedDefinitionHash,
           );
           if (persistedExecutionResult.isError()) {
             return Failure(persistedExecutionResult.exceptionOrNull()!);
@@ -114,7 +116,12 @@ class AgentActionExecutionOrchestrator {
             return Success(persistedExecutions.first);
           }
         }
-        return existing;
+        final replay = await existing;
+        final expected = request.expectedDefinitionHash;
+        if (expected != null && replay.isSuccess() && !_matchesGuard(replay.getOrThrow(), definition.id, expected)) {
+          return Failure(_changedDefinition());
+        }
+        return replay;
       }
 
       reservedCompleter = Completer<Result<AgentActionExecution>>();
@@ -128,6 +135,7 @@ class AgentActionExecutionOrchestrator {
       final persistedExecutionResult = await _findPersistedIdempotentExecution(
         actionId: definition.id,
         idempotencyKey: _canonicalOptionalRequestString(request.idempotencyKey)!,
+        expected: request.expectedDefinitionHash,
       );
       if (persistedExecutionResult.isError()) {
         final failure = persistedExecutionResult.exceptionOrNull()!;
@@ -201,7 +209,8 @@ class AgentActionExecutionOrchestrator {
 
     final idempotencyKey = _idempotencyKeyFor(request);
     if (idempotencyKey != null) {
-      if (_idempotentExecutions.containsKey(idempotencyKey)) {
+      final busy = _idempotentExecutions.containsKey(idempotencyKey);
+      if (busy && request.expectedDefinitionHash == null) {
         return Success(
           AgentActionValidateRunSummary(
             actionId: definition.id,
@@ -214,19 +223,23 @@ class AgentActionExecutionOrchestrator {
       final persistedExecutionResult = await _findPersistedIdempotentExecution(
         actionId: definition.id,
         idempotencyKey: _canonicalOptionalRequestString(request.idempotencyKey)!,
+        expected: request.expectedDefinitionHash,
       );
       if (persistedExecutionResult.isError()) {
         return Failure(persistedExecutionResult.exceptionOrNull()!);
       }
       final persistedExecutions = persistedExecutionResult.getOrThrow();
-      if (persistedExecutions.isNotEmpty) {
+      // A lost acknowledgement must not hide a running execution from a
+      // guarded Client. While the first insert is pending, report replay
+      // without an ID rather than announcing a fresh admission.
+      if (busy || persistedExecutions.isNotEmpty) {
         return Success(
           AgentActionValidateRunSummary(
             actionId: definition.id,
             actionType: definition.type,
             definitionSnapshotHash: definition.definitionSnapshotHash,
             wouldReplayExistingExecution: true,
-            existingExecutionId: persistedExecutions.first.id,
+            existingExecutionId: persistedExecutions.firstOrNull?.id,
           ),
         );
       }
@@ -265,9 +278,20 @@ class AgentActionExecutionOrchestrator {
     );
   }
 
+  ActionValidationFailure _changedDefinition() => ActionValidationFailure.withContext(
+    message: 'The action definition no longer matches the approved request.',
+    context: const {'reason': 'ACTION_DEFINITION_MISMATCH', 'retryable': false},
+  );
+
+  bool _matchesGuard(AgentActionExecution entry, String actionId, String expected) =>
+      entry.source == AgentActionRequestSource.remoteHub &&
+      entry.actionId == actionId &&
+      entry.definitionSnapshotHash == 'sha256:$expected';
+
   Future<Result<List<AgentActionExecution>>> _findPersistedIdempotentExecution({
     required String actionId,
     required String idempotencyKey,
+    required String? expected,
   }) async {
     final result = await _repository.listExecutions(
       actionId: actionId,
@@ -276,6 +300,10 @@ class AgentActionExecutionOrchestrator {
     );
     if (result.isError()) {
       return Failure(result.exceptionOrNull()!);
+    }
+
+    if (expected != null && result.getOrThrow().any((entry) => !_matchesGuard(entry, actionId, expected))) {
+      return Failure(_changedDefinition());
     }
 
     return result;
@@ -297,6 +325,7 @@ class AgentActionExecutionOrchestrator {
       actionId: definition.id,
       actionType: definition.type,
       status: AgentActionExecutionStatus.queued,
+      consumeGuardedKey: request.expectedDefinitionHash != null,
       requestedAt: requestedAt,
       source: request.source,
       idempotencyKey: persistedIdempotencyKey,
@@ -449,6 +478,20 @@ class AgentActionExecutionOrchestrator {
     required AgentActionExecutionRequest request,
     required AgentActionLocalRunner runner,
   }) async {
+    final expected = request.expectedDefinitionHash;
+    if (expected != null) {
+      final current = await _repository.getDefinition(request.actionId);
+      if (current.isError()) return Failure(current.exceptionOrNull()!);
+      final saved = current.getOrThrow();
+      const snapshotter = AgentActionDefinitionSnapshotter();
+      if (!saved.canRun ||
+          saved.policies.elevated.runElevated ||
+          saved.definitionSnapshotHash != 'sha256:$expected' ||
+          snapshotter.snapshotHash(saved) != 'sha256:$expected' ||
+          snapshotter.snapshotHash(definition) != 'sha256:$expected') {
+        return Failure(_changedDefinition());
+      }
+    }
     final initialGuardCheck = _runtimeStateGuard?.ensureCanAcceptExecution(
       request: request,
       actionType: definition.type,
@@ -469,10 +512,12 @@ class AgentActionExecutionOrchestrator {
     await _remoteLifecycleAudit?.recordStarted(runningExecution);
 
     final retryPolicy = definition.policies.retry;
-    final maxAttempts = retryPolicy.effectiveMaxAttempts(
-      request,
-      runElevated: definition.policies.elevated.runElevated,
-    );
+    final maxAttempts = request.expectedDefinitionHash != null
+        ? 1
+        : retryPolicy.effectiveMaxAttempts(
+            request,
+            runElevated: definition.policies.elevated.runElevated,
+          );
     var terminalExecution = runningExecution;
     final stopAt = definition.policies.timeout.nextStopAt(runningExecution.processStartedAt!);
 

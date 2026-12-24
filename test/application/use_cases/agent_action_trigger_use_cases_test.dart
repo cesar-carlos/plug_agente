@@ -455,6 +455,32 @@ void main() {
       expect((failure! as ActionValidationFailure).code, AgentActionFailureCode.triggerActionIdBlank);
     });
 
+    test('rejects changed action, trigger identity or type before remote dispatch', () async {
+      const trigger = AgentActionTrigger(
+        id: 'remote-trigger',
+        actionId: 'approved',
+        type: AgentActionTriggerType.remote,
+      );
+      final runner = ControlledAgentActionLocalRunner();
+      final dispatch = DispatchAgentActionTrigger(
+        repository,
+        RunAgentActionLocally(repository, AgentActionLocalRunnerRegistry([runner]), const Uuid()),
+      );
+      for (final changed in [
+        trigger.copyWith(actionId: 'substituted'),
+        trigger.copyWith(id: 'different'),
+        trigger.copyWith(type: AgentActionTriggerType.manual),
+      ]) {
+        repository.triggers[trigger.id] = changed;
+        final result = await dispatch(triggerId: trigger.id, expectedActionId: trigger.actionId);
+        final failure = result.exceptionOrNull();
+        expect(failure, isA<ActionValidationFailure>());
+        expect((failure! as ActionValidationFailure).message, contains('binding changed'));
+      }
+      expect(repository.savedExecutions, isEmpty);
+      expect(runner.startedCount, 0);
+    });
+
     test('should dispatch remote trigger through the same local action runner flow', () async {
       repository.definitions['action-1'] = AgentActionDefinition(
         id: 'action-1',

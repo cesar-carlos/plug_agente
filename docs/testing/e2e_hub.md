@@ -10,10 +10,120 @@ auditoria usam arquivos temporários e simulam o banco e as conexões.
 | Objetivo | Onde começar |
 | --- | --- |
 | Verificar a conexão e o registro | [Smoke](#smoke-hub_socket_live_e2e_testdart), [assinatura](#payloadframe-assinado) e [comandos](#executar) |
+| Replace an installation and verify provisional cleanup | [Recovery checks and manual evidence](#agent-installation-recovery) |
 | Investigar uma resposta sem registro de auditoria | [Correlação](#correlate-a-missing-event) e [disponibilidade do banco](#check-database-availability) |
 | Conferir a recuperação após uma falha | [Retomada automática e quarentena](#verify-automatic-recovery) |
 | Configurar a fila no hub | [Modos de gravação](#verify-the-hubs-persistent-audit-queue), [dimensionamento](#size-the-queue-per-hub-instance) e [alertas](#validate-alerts-before-deployment) |
 | Reproduzir a carga em ambiente isolado | [Perfis de 40 minutos](#forty-minute-burst-and-relay-checks), [encerramento abrupto](#abrupt-exit-at-minute-20) e [latência dos handlers individuais](#individual-writes-with-longer-segments) |
+
+## Agent installation recovery
+
+On 2026-12-16 the operator reported a successful manual test of original
+`agentId` recovery and automatic provisional cleanup with local Windows
+build `1.9.6+5` (agent `0b7aca3f`) and hub `af5c912`. This records the
+successful path only. The installer was a [local test build](../install/release_guide.md#instalador-local-para-testes).
+The [release gates](../install/release_guide.md#release-eligibility) remain unchanged.
+
+### Verify recovery and cleanup independently
+
+Use a clean Windows VM, a dedicated test owner and a disposable PostgreSQL
+hub with migrations `20261215190000_agent_installation_recovery` and
+`20261215213000_provisional_cleanup`. Confirm the
+[HTTP contract](../communication/socket_communication_standard.md#agent-installation-recovery)
+on the running hub. A successful health check alone cannot verify recovery.
+
+1. Start with a complete, valid test profile. Record the active original ID,
+   CPF/CNPJ, installation version and client links. Close the old agent and
+   wait for session release.
+2. Connect the clean installation to the same hub as the same owner. Wait for
+   registration and record the new ID. Complete the negotiated handshake,
+   including `agent:ready` in explicit mode. Leave the provisional record empty.
+   Do not grant access, issue client tokens or run client RPCs against it.
+   Record whether the hub itself requests the profile.
+3. Save the original document on the new installation. Expect **CPF/CNPJ já
+   cadastrado**. Follow [the recovery procedure](../install/installation_guide.md#recover-the-original-agent-id)
+   and let the original ID register within ten minutes.
+4. Check the owner's full list and PostgreSQL `audit_events` separately.
+   A successful recovery response does not confirm retirement. If the
+   provisional record remains, run the [session checks](#provisional-session-checks).
+
+| Outcome | Expected evidence |
+| --- | --- |
+| Original identity recovered | Original ID and links remain. The installation version increases by one. `agent.installation.recovered` references the original ID. |
+| Provisional ID retired | The new ID disappears from the list. `agent.provisional.retired` references that ID with the matching `originalAgentId` and `installationVersion`. |
+
+### Provisional session checks
+
+The [hub deployment](../communication/socket_communication_roadmap.md#provisional-cleanup-after-reconnect--2026-12-16)
+included both fixes. The remaining manual check with local installer
+`1.9.6+5` needs a fresh provisional ID. Between steps 2 and 3 of the
+[recovery procedure](#verify-recovery-and-cleanup-independently), verify
+the automatic profile request, restart the agent and confirm a successful
+token refresh and new registration. A password login alone leaves the
+refresh path untested. Check both identities and their audit events.
+No post-deployment manual result is recorded here.
+
+The [Dart regression](../../test/integration/hub_installation_recovery_live_e2e_test.dart)
+uses the agent's HTTP clients, Socket.IO data source and framed transport with
+mock secure storage. It completes `agent:ready`, answers the hub's automatic
+`agent.getProfile` with an incomplete-profile error, disconnects, refreshes
+the session and repeats registration and profile sync. It then checks the
+document conflict, recovery, removal from the full owner list, rejection of
+the retired session's refresh and a new login with the stored credential.
+
+On 2026-12-16 separate loopback runs used synthetic data and PostgreSQL
+16.16 with 46 hub migrations. Database checks were performed outside the
+Dart test. The original profile stayed at version 6 and the installation
+version advanced from 0 to 1 in each case.
+
+| Hub under test | Provisional rows left | Retired IDs | Recovery events | Retirement events |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline `a197241` | 1 | 0 | 1 | 0 |
+| Same revision with local profile sync and refresh fixes | 0 | 1 | 1 | 1 |
+| Corrected hub with an extra external `agent.getProfile` dispatch | 1 | 0 | 1 | 0 |
+| Corrected hub with a profile revision linked to the provisional ID | 1 | 0 | 1 | 0 |
+
+The last two rows are separate negative controls. The harness verified the
+external RPC reply in one run and the retained revision in the other. In
+each case the positive test's removal assertion failed as expected, and the
+database confirmed that the protected ID was preserved.
+
+To repeat, prepare a disposable PostgreSQL hub on `http://127.0.0.1:<port>`
+with unsigned test frames and a dedicated owner whose email ends in `.test`.
+Seed a complete offline original CNPJ profile at installation version zero.
+Supply a temporary JSON file outside source control containing `url` (origin
+only), `email`, `password`, `agentId` and `document` (digits only). This test
+rotates the original credential. Use a fresh fixture for every run.
+
+After [native preparation](e2e_setup.md#executar), run in a test shell.
+
+```powershell
+$env:RUN_LIVE_HUB_RECOVERY_TESTS = 'true'
+$env:E2E_HUB_RECOVERY_FIXTURE = 'C:\path\to\disposable-fixture.json'
+flutter test --no-pub --reporter expanded test/integration/hub_installation_recovery_live_e2e_test.dart
+```
+
+Confirm the test ran without a skip, verify both audit events and dispose of
+the fixture and database. Never record tokens, secrets or hashes. For the
+negative control, issue a separate client `agent.getProfile` against a fresh
+provisional ID. This must prevent retirement even when the method and
+parameters match the automatic request.
+
+### Additional checks
+
+- Restart the recovered agent and verify it reconnects under the original ID
+  without another version increment. Verify the superseded installation is denied.
+- With a fresh fixture, leave the original online. Expect `SESSION_ACTIVE`
+  and no change of identity. Cancel on a wrong document or company.
+- List an active original with a document but incomplete contact or address
+  fields. The first catalog check should block the recovery POST. In a separate
+  test, fail only the second catalog read and verify the existing credential
+  can resume recovery once the catalog is available.
+- Repeat with a dependency on the provisional record. Verify the original
+  recovers while the provisional ID stays listed without a retirement event.
+- For a lost response, use the [client tests](../../test/infrastructure/external_services/installation_recovery_client_test.dart)
+  and [dialog and controller tests](../../test/presentation/pages/installation_recovery_test.dart)
+  to check resumption and confirmation without rotating a live installation.
 
 ## Smoke (`hub_socket_live_e2e_test.dart`)
 

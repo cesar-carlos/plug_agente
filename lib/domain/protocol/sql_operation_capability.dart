@@ -12,7 +12,7 @@ abstract final class SqlOperationCapability {
     ...limits,
   };
 
-  static const advertisement = <String, dynamic>{..._baseAdvertisement, 'structureGuard': 1};
+  static const advertisement = <String, dynamic>{..._baseAdvertisement, 'structureGuard': 1, 'protectedBatch': 1};
 
   static Map<String, dynamic>? negotiate(Object? local, Object? remote) {
     if (!supported(local) || !supported(remote)) return null;
@@ -21,10 +21,30 @@ abstract final class SqlOperationCapability {
     return {
       ..._baseAdvertisement,
       if (supportsStructure(a) && supportsStructure(b)) 'structureGuard': 1,
+      if (supportsProtectedBatch(a) && supportsProtectedBatch(b)) 'protectedBatch': 1,
       for (final entry in limits.entries)
         entry.key: [a[entry.key] as int, b[entry.key] as int, entry.value].reduce((x, y) => x < y ? x : y),
     };
   }
+
+  static bool supportsProtectedBatch(Object? raw) =>
+      raw is Map && raw['protectedBatch'] is int && raw['protectedBatch'] == 1;
+
+  /// A malformed operation must never fall through to the legacy SQL routes,
+  /// even when optional JSON Schema checks are disabled.
+  static bool isProtectedBatch(Object? method, Object? params) =>
+      (method == 'sql.executeBatch' || method == 'sql.bulkInsert') &&
+      params is Map &&
+      const [
+        'protectedOperation',
+        'operationId',
+        'steps',
+        'fingerprint',
+        'sourcePhysicalId',
+        'expectedSource',
+        'expectedStructure',
+        'contractVersion',
+      ].any(params.containsKey);
 
   static bool supportsStructure(Object? raw) =>
       raw is Map && raw['structureGuard'] is int && raw['structureGuard'] == 1;

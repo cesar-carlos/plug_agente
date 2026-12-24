@@ -32,6 +32,9 @@ presence does not bypass feature flags, authorization or capability negotiation.
 
 ## Layers
 
+Use the [implementation index](implemente/readme.md) to locate a feature
+across layers and find its focused tests.
+
 ```text
 lib/
 |- domain/         # entities, ports, failures and protocol
@@ -70,7 +73,11 @@ and cancellation handlers.
   use this store for pool size, timeouts and buffering.
 - Local backup export omits secure-storage secrets by default. Explicit opt-in
   includes eligible secrets; the [backup manifest](backup/local_backup_manifest.schema.json)
-  records the selected scope.
+  records the selected scope. The [installation credential store](../lib/infrastructure/stores/installation_credential_store.dart)
+  keeps provisional, pending and active installation secrets outside portable
+  backups even with that opt-in. After losing the vault, use
+  [owner recovery](install/installation_guide.md#recover-the-original-agent-id)
+  to regain access to the original hub identity.
 
 ## Desktop and security
 
@@ -87,6 +94,6 @@ Action-specific approval, redaction and execution controls are indexed in
 ## Development and release status
 
 Use the [testing guide](testing/readme.md) for local checks and the
-[implementation plans](implemente/readme.md) for acceptance evidence.
+[implementation index](implemente/readme.md) for the relevant acceptance evidence.
 The [release criteria](install/release_guide.md#release-eligibility) distinguish
 individual builds from coordinated persona-v2 acceptance and automatic updates.

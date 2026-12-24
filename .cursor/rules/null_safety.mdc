@@ -1,6 +1,5 @@
 ---
 description: Null safety - modeling nullability and safe access patterns
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

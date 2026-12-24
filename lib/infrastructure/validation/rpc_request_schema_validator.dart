@@ -1,6 +1,7 @@
 import 'package:plug_agente/core/constants/agent_action_rpc_constants.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/protocol_capabilities.dart';
+import 'package:plug_agente/domain/protocol/sql_operation_capability.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_request_schema_agent_params_validator.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_request_schema_sql_params_validator.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_request_schema_validation_support.dart';
@@ -58,6 +59,18 @@ class RpcRequestSchemaValidator {
       }
     }
 
+    if (SqlOperationCapability.isProtectedBatch(method, data['params'])) {
+      final params = data['params'] as Map;
+      if (data['id'] == null ||
+          params['protectedOperation'] is! int ||
+          params['protectedOperation'] != 1 ||
+          params['expectedSource'] is! Map ||
+          params['steps'] is! List ||
+          (params['steps'] as List).length > limits.maxBatchSize) {
+        return RpcRequestSchemaValidationSupport.invalidRequest('Invalid protected SQL operation');
+      }
+      return const Success(unit);
+    }
     return switch (method) {
       'sql.execute' => _sqlParamsValidator.validateSqlExecuteParams(
         data['params'],

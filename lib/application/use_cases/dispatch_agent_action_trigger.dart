@@ -19,6 +19,8 @@ class DispatchAgentActionTrigger {
 
   Future<Result<AgentActionExecution>> call({
     required String triggerId,
+    String? expectedActionId,
+    String? expectedDefinitionHash,
     DateTime? scheduledAt,
     String? idempotencyKey,
     String? requestedBy,
@@ -45,6 +47,12 @@ class DispatchAgentActionTrigger {
 
     final trigger = triggerResult.getOrThrow();
     final actionId = trigger.actionId.trim();
+    if (expectedActionId != null &&
+        (actionId != expectedActionId ||
+            trigger.id != trimmedTriggerId ||
+            trigger.type != AgentActionTriggerType.remote)) {
+      return Failure(ActionValidationFailure('Remote trigger binding changed before dispatch.'));
+    }
     if (actionId.isEmpty) {
       return Failure(
         ActionValidationFailure.withContext(
@@ -96,6 +104,8 @@ class DispatchAgentActionTrigger {
     return _runAction(
       AgentActionExecutionRequest(
         actionId: actionId,
+        expectedDefinitionHash: expectedDefinitionHash,
+        returnWhenQueued: expectedDefinitionHash != null,
         source: _sourceFor(trigger.type),
         idempotencyKey: _idempotencyKeyFor(
           trigger: trigger,

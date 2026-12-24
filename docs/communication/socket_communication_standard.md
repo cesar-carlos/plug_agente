@@ -214,11 +214,12 @@ in order. All requests use HTTP POST with a JSON body.
 
 | Operation | Primary route | Compatibility routes in order | Body fields |
 | --- | --- | --- | --- |
-| Login | `/api/v1/auth/agent-login` | `/auth/agent-login`, then `/auth/login` | `username`, `password`, `agentId`. The last route omits `agentId`. |
+| Login before recovery | `/api/v1/auth/agent-login` | `/auth/agent-login`, then `/auth/login` | `username`, `password`, `agentId`. Only the primary route can receive `provisionalSecret`. The last route omits `agentId`. |
+| Login after recovery | `/api/v1/auth/agent-login` | None | `username`, `password`, original `agentId`, `installationId`, `installationSecret` |
 | Refresh | `/api/v1/auth/refresh` | `/auth/refresh` | `refreshToken` |
 
-Only HTTP 404 or 405 errors advance to the next route. For a 401, check
-credentials or token validity. For both operations, a successful HTTP 200
+Where a fallback exists, only HTTP 404 or 405 advances to the next route.
+For a 401, check credentials or token validity. For login and refresh, a successful HTTP 200
 response must contain nonempty strings for `accessToken` (legacy alias
 `token`) and `refreshToken`.
 
@@ -229,6 +230,94 @@ on reconnect. A reverse proxy must allow WebSocket upgrades. The `/agents`
 namespace is separate from the HTTP login routes and the underlying
 Engine.IO transport path. Keep the agent session token separate from
 per-request [client authorization](#client-token-authorization-implementado).
+
+### Agent installation recovery
+
+The [recovery client](../../lib/infrastructure/external_services/installation_recovery_client.dart)
+uses the normalized HTTPS base URL. Plain HTTP is restricted to `localhost`,
+`127.0.0.1` or `::1` for local tests. Keep passwords and installation secrets
+out of Socket.IO payloads, logs and support bundles.
+
+| Step | HTTP request | Required checks |
+| --- | --- | --- |
+| Authenticate the owner | `POST /api/v1/auth/login` | Send `email` or `username` and `password`. The hub resolves both fields by email. Use the owner's access token as Bearer for the next three requests. |
+| Discover | `GET /api/v1/me/agents` | Without pagination parameters the current hub returns the full list. Every item needs a nonnegative integer `installationVersion`. Offer active records with a document for explicit selection and confirmation. |
+| Check the selected profile | `GET /api/v1/agents/catalog/{agentId}` | Verify the original ID, document, `profileVersion` and [required profile fields](../../lib/domain/validation/agent_profile_schema.dart). The hub can return incomplete records that the desktop cannot import. |
+| Replace the installation | `POST /api/v1/agents/{agentId}/recover-installation` | Send `password`, `expectedInstallationVersion`, `installationId`, `installationSecret` and optionally [`provisional`](#provisional-registration-cleanup). Expect HTTP 200 with both matching IDs and `installationVersion` incremented by one. |
+| Restore the session | `POST /api/v1/auth/agent-login`, then the catalog GET | Use the new installation credential for login and the agent token for the second profile check. Disconnect the provisional session and replace its tokens before connecting the original ID. |
+
+The [recovery use case](../../lib/application/use_cases/recover_agent_installation.dart)
+checks the catalog twice. Failure on the first read stops the POST. Failure on
+the second can occur after the hub has already replaced the installation.
+Check the recovery audit event before diagnosing a failed transfer.
+`installationVersion` tracks access to the ID independently of `profileVersion`.
+
+Before the recovery POST, the [secure store](../../lib/infrastructure/stores/installation_credential_store.dart)
+stages a UUID v4 and a random 32-byte secret encoded as 64 lowercase hex
+characters for the hub and original ID. On timeout or a server error, the
+agent checks the ID, document and expected new version in a fresh list and
+requires successful login with the staged credential. On restart, a matching
+active or pending version allows verification by login when the operator resumes
+recovery. The hub accepts an authenticated replay with the same installation
+pair while the current version equals the expected version plus one. The desktop
+does not automatically replay the POST. Reusing a credential does not schedule
+another cleanup.
+
+HTTP 409 `SESSION_ACTIVE` blocks replacement while the original session is
+live. For 409 `INSTALLATION_CHANGED`, refresh the list. For 403, verify
+ownership and credentials. See the [operator procedure](../install/installation_guide.md#recover-the-original-agent-id).
+
+### Provisional registration cleanup
+
+Recovery works without cleanup support. If the hub omits
+`supportsProvisionalCleanup` or returns `false`, the agent omits
+`provisional` from the recovery request. A missing `installationVersion`
+blocks recovery itself.
+
+1. Before login with a new UUID v4, the agent stores and verifies a separate
+   random 32-byte secret for that hub and UUID. It reuses `provisionalSecret`
+   on primary login. If storage fails, login can continue without cleanup.
+   The hub records the proof hash only when registration creates the record.
+2. The recovery request can include `provisional: {agentId, secret}` only for
+   the current, distinct ID. Its unique owner-list entry must advertise
+   `supportsProvisionalCleanup: true`, be active at installation version zero,
+   have the default name `Agent <UUID>` and have no document. The
+   [controller](../../lib/presentation/pages/websocket_settings/installation_recovery_controller.dart)
+   requires the same hub, one local configuration for that ID and no saved hub
+   profile version. A client token for that ID or without an ID, a failed token
+   lookup or missing proof skips cleanup.
+3. On successful registration of the recovered ID, the PostgreSQL hub can
+   claim the request once within ten minutes of the identity update. The
+   service checks immediately and can wait another 150 ms and then 500 ms
+   for the provisional session to clear. Pending REST or relay work stops the
+   attempt. It checks ownership, proof, an empty profile, sessions, RPC activity,
+   client links or requests, revisions, idempotency records, diagnostics and
+   latency traces.
+4. The hub retires an eligible UUID and records `agent.provisional.retired`
+   in the same transaction. Otherwise it preserves the record. There is no
+   separate delete request or retroactive cleanup.
+
+#### Profile synchronization and token refresh
+
+`supportsProvisionalCleanup` advertises the feature. It cannot confirm
+eligibility for a particular ID or distinguish older hubs with incomplete
+refresh support. Verify the [PostgreSQL regression](../testing/e2e_hub.md#provisional-session-checks)
+on the target build.
+
+- **Automatic sync.** When the [registration profile](../../lib/application/services/agent_register_profile_provider.dart)
+  is missing, the hub can request `agent.getProfile` after `agent:ready`.
+  The corrected hub recognizes its own local registration request and retries
+  of that frame. A client request counts as use even for the same method.
+  A profile that was actually saved also prevents removal.
+- **Refresh after registration.** The [startup session coordinator](../../lib/application/services/hub_session_coordinator.dart)
+  tries refresh first. The corrected hub carries `provisional_hash` in signed
+  tokens for a provisional login. It only forwards the hash on refresh for
+  the same owner and version-zero ID with a matching stored proof. The agent
+  still sends only `refreshToken` to the refresh endpoint.
+- **Older sessions.** A refresh token without the claim cannot supply proof
+  for a new registration. A missing, different or revoked proof cannot be
+  recovered from an ID or account. Updating the hub does not retroactively
+  qualify old records for deletion.
 
 ### Handshake / negociacao
 
@@ -275,9 +364,12 @@ per-request [client authorization](#client-token-authorization-implementado).
 
 - `agent:profile.update` / `agent:profile.updated`
   - self-service de cadastro via socket no hub (`PayloadFrame`)
-  - o runtime atual do agente sincroniza perfil via **REST**
-    (`PATCH /api/v1/agents/{agentId}/profile`); o canal socket e contrato do hub
-    para clientes que preferirem o mesmo namespace `/agents`
+  - The [desktop REST client](../../lib/infrastructure/external_services/agent_hub_profile_rest_client.dart)
+    writes with `PATCH /api/v1/agents/{agentId}/profile` and reloads with
+    `GET /api/v1/agents/catalog/{agentId}`.
+  - A PATCH returning HTTP 409 `AGENT_DOCUMENT_CONFLICT` offers correction or
+    [installation recovery](#agent-installation-recovery). Other profile
+    conflicts offer a reload of the current ID's catalog entry.
 
 ### Requisicoes de execucao
 
@@ -1014,6 +1106,13 @@ Com extensao v2.1 (quando `enableSocketApiVersionMeta` ativo):
 ```
 
 ## Batch (implementado)
+
+### Protected SQL batch variants
+
+For the opt-in journaled forms of `sql.executeBatch` and `sql.bulkInsert`,
+see [Protected batch v1](sql_operations.md#protected-batch-v1). They require
+a single request, a bound operation plan and a durable receipt. The examples
+below use the legacy command and native bulk formats.
 
 ### Request (`sql.executeBatch`)
 

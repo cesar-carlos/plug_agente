@@ -212,6 +212,7 @@ final class RpcRequestSchemaAgentParamsValidator {
     }
     const allowedKeys = {
       'action_id',
+      AgentActionRpcConstants.expectedHash,
       'idempotency_key',
       'io',
       AgentActionRpcConstants.agentActionRpcParamTriggerId,
@@ -241,6 +242,9 @@ final class RpcRequestSchemaAgentParamsValidator {
         'Field "params" contains unsupported properties: '
         '${extraKeys.join(", ")}',
       );
+    }
+    if (!AgentActionRpcConstants.validDefinitionGuard(params)) {
+      return RpcRequestSchemaValidationSupport.invalidParams('Invalid action definition guard');
     }
     final actionId = params['action_id'];
     if (actionId is! String || actionId.trim().isEmpty) {

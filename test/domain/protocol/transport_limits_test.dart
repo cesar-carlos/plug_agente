@@ -196,6 +196,8 @@ void main() {
       );
 
       check(withoutActions.extensions.containsKey('agentActions')).isFalse();
+      check(withoutActions.extensions.containsKey('actionDefinitionGuard')).isFalse();
+      check(withActions.extensions['actionDefinitionGuard']).equals(1);
       check(withActions.extensions['agentActions']).isA<Map<String, dynamic>>();
       check(
         ((withActions.extensions['agentActions'] as Map<String, dynamic>)['supportedMethods'] as List<String>).first,

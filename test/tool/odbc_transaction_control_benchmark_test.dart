@@ -31,6 +31,7 @@ void main() async {
     },
     skip: skipReason,
     timeout: Timeout.none,
-    tags: const ['perf'],
+    // This benchmark opens the configured ODBC connection, even for SELECT 1.
+    tags: const ['live', 'perf'],
   );
 }

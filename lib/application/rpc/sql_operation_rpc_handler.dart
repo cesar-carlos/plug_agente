@@ -28,6 +28,14 @@ class SqlOperationRpcHandler implements RpcMethodHandler {
         return _error(request, 'CAPABILITY_UNAVAILABLE');
       }
       final raw = request.params;
+      final protectedBatch = SqlOperationCapability.isProtectedBatch(request.method, raw);
+      if (protectedBatch &&
+          (method != 'sql.operation.execute' ||
+              !SqlOperationCapability.supportsProtectedBatch(capability) ||
+              context.negotiatedExtensions['sourceIdentity'] is! int ||
+              context.negotiatedExtensions['sourceIdentity'] != 1)) {
+        return _error(request, 'CAPABILITY_UNAVAILABLE');
+      }
       if (raw is Map && raw.containsKey('expectedStructure')) {
         final structure = raw['expectedStructure'];
         final resources = structure is Map ? structure['resources'] : null;
@@ -50,7 +58,9 @@ class SqlOperationRpcHandler implements RpcMethodHandler {
       }
       if (method == 'sql.operation.execute' && params is Map<String, dynamic>) {
         final limits = capability! as Map;
-        if (params['steps'] is List && (params['steps'] as List).length > (limits['maxSteps'] as int) ||
+        if (params['steps'] is List &&
+                ((params['steps'] as List).length > (limits['maxSteps'] as int) ||
+                    protectedBatch && (params['steps'] as List).length > context.limits.maxBatchSize) ||
             params['maxAffectedRows'] is int &&
                 (params['maxAffectedRows'] as int) > (limits['maxAffectedRows'] as int) ||
             params['timeoutMs'] is int && (params['timeoutMs'] as int) > (limits['timeoutMs'] as int)) {
@@ -58,7 +68,11 @@ class SqlOperationRpcHandler implements RpcMethodHandler {
         }
       }
       final result = switch (method) {
-        'sql.operation.execute' => await _executor.execute(reader.plan(request.params), token, context.agentId),
+        'sql.operation.execute' => await _executor.execute(
+          reader.plan(request.params, protectedMethod: protectedBatch ? request.method : null),
+          token,
+          context.agentId,
+        ),
         'sql.operation.get' => await _executor.get(reader.reference(request.params), token, context.agentId),
         'sql.operation.cancel' => await _executor.cancel(reader.reference(request.params), token, context.agentId),
         _ => Failure<SqlOperationJournalEntry, Exception>(

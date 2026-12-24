@@ -50,6 +50,7 @@ void main() {
   late _MockDispatcher dispatcher;
   late ProtocolConfig protocol;
   late List<dynamic> emittedResponses;
+  late List<int> validationErrors;
   late RpcBatchInboundHandler batchHandler;
   var testPoolSize = ConnectionConstants.defaultPoolSize;
 
@@ -86,7 +87,9 @@ void main() {
         emittedResponses.add(response);
       },
       emitEvent: (_, _) async {},
-      sendSchemaValidationError: (_, _, _, {errorReason, method}) async {},
+      sendSchemaValidationError: (_, code, _, {errorReason, method}) async {
+        validationErrors.add(code);
+      },
       validateBatchRequestJsonSchemasOrEmit: (_) async => true,
       hasNullIdCompatibilityViolation: (_) => false,
       poolSizeProvider: () => testPoolSize,
@@ -117,8 +120,72 @@ void main() {
       },
     );
     emittedResponses = [];
+    validationErrors = [];
     testPoolSize = ConnectionConstants.defaultPoolSize;
     batchHandler = createBatchHandler();
+  });
+
+  test('an array containing a protected operation is refused before dispatch with schema checks off', () async {
+    await batchHandler.handleBatchRequest([
+      _batchItem(id: 'health', method: 'agent.getHealth'),
+      _batchItem(id: 'operation', method: 'sql.bulkInsert', params: {'protectedOperation': 1}),
+    ]);
+    expect(validationErrors, [RpcErrorCode.invalidRequest]);
+    verifyZeroInteractions(dispatcher);
+  });
+
+  for (final method in ['agent.action.run', 'agent.action.validateRun']) {
+    test('rejects guarded $method before dispatch even without an interactive session', () async {
+      when(
+        () => dispatcher.dispatch(
+          any(),
+          any(),
+          clientToken: any(named: 'clientToken'),
+          limits: any(named: 'limits'),
+          negotiatedExtensions: any(named: 'negotiatedExtensions'),
+        ),
+      ).thenAnswer((invocation) async {
+        final request = invocation.positionalArguments.first as RpcRequest;
+        return RpcResponse.success(id: request.id, result: <String, dynamic>{});
+      });
+      await batchHandler.handleBatchRequest([
+        _batchItem(id: 'health', method: 'agent.getHealth'),
+        _batchItem(
+          id: 'guarded',
+          method: method,
+          params: {'action_id': 'saved', 'idempotency_key': 'key', 'expected_definition_hash': 'a' * 64},
+        ),
+      ]);
+      expect(validationErrors, [RpcErrorCode.invalidRequest]);
+      verifyZeroInteractions(dispatcher);
+    });
+  }
+
+  test('batch precheck leaves unguarded validation and missing parameters to the dispatcher', () async {
+    final dispatched = <Object?>[];
+    when(
+      () => dispatcher.dispatch(
+        any(),
+        any(),
+        clientToken: any(named: 'clientToken'),
+        limits: any(named: 'limits'),
+        negotiatedExtensions: any(named: 'negotiatedExtensions'),
+      ),
+    ).thenAnswer((invocation) async {
+      final request = invocation.positionalArguments.first as RpcRequest;
+      dispatched.add(request.id);
+      return RpcResponse.error(
+        id: request.id,
+        error: RpcError(code: RpcErrorCode.invalidParams, message: RpcErrorCode.getMessage(RpcErrorCode.invalidParams)),
+      );
+    });
+    await batchHandler.handleBatchRequest([
+      _batchItem(id: 'missing', method: 'agent.action.validateRun'),
+      _batchItem(id: 'unguarded', method: 'agent.action.validateRun', params: {'action_id': 'saved'}),
+    ]);
+    expect(validationErrors, isEmpty);
+    expect(dispatched, ['missing', 'unguarded']);
+    expect(emittedResponses, hasLength(1));
   });
 
   group('parallel JSON-RPC batch dispatch', () {

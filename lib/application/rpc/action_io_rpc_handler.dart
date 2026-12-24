@@ -81,6 +81,9 @@ final class ActionIoRpcHandler implements RpcMethodHandler {
       }
       _contract.validateParams(method, request.params).getOrThrow();
       final params = request.params as Map<String, dynamic>;
+      if (params.containsKey('expected_definition_hash')) {
+        throw _invalid('ACTION_IO_INVALID_REQUEST');
+      }
       if (call.isBatch &&
           (method == 'agent.action.run' ||
               method == 'agent.action.cancel' ||

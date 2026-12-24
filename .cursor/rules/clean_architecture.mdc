@@ -1,6 +1,5 @@
 ---
 description: Clean Architecture - layer boundaries and dependency direction
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

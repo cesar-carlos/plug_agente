@@ -1,145 +1,38 @@
 ---
-description: General rules - cross-cutting principles and code hygiene
+description: Cross-cutting collaboration, documentation and code hygiene
 alwaysApply: true
 ---
 
-# Regras Gerais do Projeto
+# General rules
 
-## Escopo
+## Documentation
 
-Este arquivo e a fonte de verdade para principios universais de escrita,
-manutencao e colaboracao em codigo.
+Follow the [index](rules_index.mdc) for authorization, including READMEs,
+guides and changelogs. Keep requested documentation concise and in English.
+Prefer self-explanatory names and focused code. Omit obvious comments.
+When naming or extraction cannot explain a tradeoff, workaround, external
+constraint or risk, document the reason and impact in English.
 
-Ele deve permanecer agnostico de linguagem e framework. Para regras de
-Dart/Flutter, use `coding_style.mdc`, `null_safety.mdc`,
-`flutter_widgets.mdc`, `ui_ux_design.mdc` e `testing_dart_flutter.mdc`.
+## Code
 
-## Principios Fundamentais
+- Keep modules predictable and responsibilities small. Prefer composition
+  over inheritance and declarative code when clearer.
+- Use descriptive, consistent names. Avoid generic helpers, vague verbs,
+  long parameter lists and primitive values that hide domain meaning.
+- Separate validation, transformations, I/O, business decisions and
+  presentation when they compete. Use guard clauses to simplify the main path.
+- On the second occurrence of the same intent, extract a small named
+  abstraction. Reuse components, mappers and policies. Remove dead code,
+  obsolete comments and commented-out code.
+- Name business values, technical limits and visual tokens. Centralize shared
+  constants and policies with their owner.
 
-- Escreva codigo conciso, tecnico e facil de manter
-- Prefira composicao a heranca
-- Prefira padroes declarativos quando isso simplificar o fluxo
-- Use nomes descritivos e consistentes
-- Organize arquivos e modulos de forma previsivel
-- Prefira mensagens de erro acionaveis em vez de falhas genericas
-- Mantenha responsabilidades pequenas e fronteiras claras
+## Refactoring
 
-## Documentacao e Comentarios
-
-### Nao criar automaticamente
-
-- Nao criar `README.md`, changelog, guias ou arquivos `.md` sem solicitacao
-  explicita
-- Nao adicionar documentacao extensa por padrao
-- Evite comentarios por padrao; prefira codigo claro e autoexplicativo
-- Nao comentar o obvio
-
-### Quando comentar
-
-- Comente apenas quando o codigo sozinho nao explica o motivo da decisao
-- Antes de comentar, prefira renomear, extrair funcoes ou reorganizar o codigo
-- Use comentarios para tradeoffs, workarounds, restricoes externas ou riscos
-- Prefira explicar "por que" e "qual impacto existe", nao "o que o codigo faz"
-- Quando comentarios forem necessarios, escreva-os em ingles
-- Quando documentacao for realmente solicitada ou necessaria, escreva-a em ingles
-
-```text
-Bom:
-- Mantemos cache local porque a operacao remota custa caro e falha com frequencia
-
-Evite:
-- Busca item do cache
-```
-
-## Codigo Autoexplicativo
-
-- Prefira clareza por nomenclatura e extracao de funcoes pequenas
-- O codigo deve ser claro e autoexplicativo sem depender de comentarios
-- Remova codigo morto, comentarios desatualizados e trechos comentados
-- Se um trecho exige explicacao longa, reestruture antes de comentar
-
-## Heuristicas de Clean Code
-
-- Prefira funcoes pequenas que revelem uma unica intencao
-- Separe validacao, transformacao, IO, decisao de negocio e apresentacao quando
-  essas responsabilidades comecarem a competir dentro do mesmo bloco
-- Use guard clauses para reduzir aninhamento quando o fluxo principal ficar mais
-  claro
-- Evite parametros demais; quando varios valores sempre viajam juntos, modele
-  um value object, request ou configuracao nomeada
-- Evite nomes genericos como `handle`, `process`, `data`, `manager` ou `helper`
-  quando eles escondem a responsabilidade real
-- Prefira tipos e nomes que expressem a regra do dominio em vez de comentarios
-  explicando como interpretar valores primitivos
-
-## Duplicacao e Reuso
-
-- Extraia uma abstracao quando o mesmo padrao aparecer pela segunda vez com a
-  mesma intencao
-- Prefira helpers, componentes, modulos ou mapeadores reutilizaveis a copiar e
-  colar
-- Mantenha abstracoes pequenas e estaveis; nao crie "helpers genericos" vagos
-- Nao replique a mesma regra em mais de um arquivo de `.cursor/rules`
-
-```text
-Evite:
-- repetir a mesma politica de retry em varios pontos
-
-Prefira:
-- uma abstracao nomeada ou constante compartilhada para essa politica
-```
-
-## Refatoracao
-
-### Quando refatorar
-
-- Aplique a regra do escoteiro: ao tocar um arquivo, deixe-o um pouco melhor
-- Antes de adicionar feature, refatore a area se a estrutura atual atrapalhar a
-  mudanca
-- Pela regra de dois, extraia quando o mesmo padrao reaparecer com a mesma
-  intencao
-- Trate como sinais de refatoracao: funcao longa, responsabilidades misturadas,
-  parametros em excesso e condicionais aninhados
-
-### Como refatorar com seguranca
-
-- Siga `testing.mdc` para caracterizacao previa, evidencia de revisao/melhoria,
-  testes de regressao e comprovacao de desempenho
-- Refatore em passos pequenos: renomear, extrair, mover, simplificar e so entao
-  alterar comportamento quando a tarefa exigir
-- Nao misture limpeza estrutural com mudanca de regra no mesmo passo
-
-### O que evitar
-
-- Nao faca big bang refactor sem etapas revisaveis
-- Nao refatore por especulacao de um uso futuro
-- Nao misture renomeacao, formatacao e mudanca de comportamento no mesmo passo
-
-## Constantes e Valores Literais
-
-- Nao use numeros, strings ou duracoes "magicas" quando representarem regra de
-  negocio, limite tecnico ou token visual
-- Promova valores repetidos para constantes nomeadas
-- Centralize limites e politicas compartilhadas no modulo adequado
-
-## Referencias Cruzadas
-
-- Arquitetura e dependencias: `clean_architecture.mdc`
-- Design de classes e interfaces: `solid_principles.mdc`
-- Testes universais: `testing.mdc`
-- Regras Dart/Flutter: `coding_style.mdc`, `null_safety.mdc`,
-  `flutter_widgets.mdc`, `ui_ux_design.mdc`, `testing_dart_flutter.mdc`
-- Decisoes especificas do repositorio: `project_specifics.mdc`
-
-## Checklist
-
-- [ ] Refatoracao e mudanca de comportamento foram separadas quando necessario
-- [ ] O codigo esta claro sem depender de comentarios longos
-- [ ] Comentarios foram evitados quando uma melhoria de codigo resolveria
-- [ ] Nao foram criados docs/READMEs sem pedido explicito
-- [ ] Comentarios explicam motivo, nao a mecanica do codigo
-- [ ] Comentarios e documentacao necessarios foram escritos em ingles
-- [ ] Valores literais com significado foram nomeados
-- [ ] Padroes repetidos viraram abstracoes pequenas e reutilizaveis
-- [ ] Funcoes e tipos nao misturam responsabilidades independentes
-- [ ] Nomes genericos foram substituidos por nomes que revelam intencao
+Improve the touched area in small, reviewable steps. Address obstructive
+structure before adding behavior. Long methods, mixed responsibilities,
+repeated conditionals and excessive arguments are reasons to investigate.
+Avoid speculative abstractions and sweeping rewrites. Keep formatting,
+renames, moves and extraction separate from behavior changes.
+Follow [testing](testing.mdc) for characterization before refactoring,
+regressions, evidence and performance comparisons.

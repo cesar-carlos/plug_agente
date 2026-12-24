@@ -38,6 +38,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check implementation index
+        run: |
+          python3 -m unittest tool.tests.test_implementation_index tool.tests.test_documentation_impact
+          python3 tool/ci/check_implementation_index.py
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -54,6 +61,21 @@ jobs:
         run: |
           flutter pub get
           python tool/odbc/prepare_package_native.py --github-env "${{ github.env }}"
+
+      - name: Check related test selection and Dart parser
+        run: python3 -m unittest tool.tests.test_related_checks
+
+      - name: Review documentation impact and plan focused tests
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          if [[ "$BASE" == "0000000000000000000000000000000000000000" ]]; then
+            echo "::notice::Initial push has no previous revision. Static index checks only."
+          else
+            python3 -m tool.ci.check_documentation_impact --semantic --base "$BASE"
+          fi
 
       - name: Analyze application
         shell: bash

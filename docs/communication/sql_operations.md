@@ -4,6 +4,28 @@
 disconnect follows dispatch, use `sql.operation.get` and reconcile the
 business result. A cancellation request cannot establish rollback.
 
+## Protected batch v1
+
+With SQL operations enabled and negotiated, both peers must advertise
+`sqlOperations.protectedBatch: 1` and `sourceIdentity: 1` on the current
+connection. Use one JSON-RPC object with a non-null ID. For `sql.executeBatch`
+or `sql.bulkInsert`, supply the exact approved `sql.operation.execute` plan
+plus `protectedOperation: 1` and mandatory `expectedSource`. Supply
+`expectedStructure` whenever the approved plan includes a structural guard.
+Normal limits and the negotiated batch size apply. The insert variant accepts
+only insert steps. The batch variant requires at least one write. The MCP
+owns Client approval of the exact plan. The agent independently enforces
+current policy, transaction semantics and the enrolled physical identity.
+
+The protected route excludes legacy commands, options, raw row arrays,
+parallel loading and BCP. It binds the method and ordered steps to the durable
+operation content digest, uses one transaction and returns the same receipt
+shape as `sql.operation.execute`. A changed method with the same ID conflicts.
+Use the original reference with `sql.operation.get` or `sql.operation.cancel`.
+Never fall back to another method, split the request, or retry an uncertain
+outcome. Receipt durability and the business commit are separate. Native
+engine acceptance requires the isolated matrix.
+
 | Task | Reference |
 | --- | --- |
 | Verify physical identity and metadata | [Source discovery](source_discovery.md) and [structural guard](#structural-operation-guard-in-development) |

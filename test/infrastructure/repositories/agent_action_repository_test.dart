@@ -2,6 +2,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/actions/agent_action_captured_output_chunker.dart';
+import 'package:plug_agente/domain/errors/failures.dart' show DatabaseFailure;
+import 'package:plug_agente/domain/repositories/i_agent_action_history_page.dart';
 import 'package:plug_agente/infrastructure/repositories/agent_action_drift_mapper.dart';
 import 'package:plug_agente/infrastructure/repositories/agent_action_repository.dart';
 import 'package:plug_agente/infrastructure/repositories/agent_config_drift_database.dart';
@@ -18,6 +20,141 @@ void main() {
 
     tearDown(() async {
       await database.close();
+    });
+
+    test('an unused key has no receipt on a fresh database', () async {
+      final result = await repository.listExecutions(actionId: 'saved', idempotencyKey: 'fresh');
+      expect(result.getOrThrow(), isEmpty);
+    });
+
+    test('persists an unguarded queue record without inventing an idempotency key', () async {
+      // Storage accepts nullable history fields. Hub dispatch validates the key separately.
+      final entry = AgentActionExecution(
+        id: 'keyless',
+        actionId: 'saved',
+        actionType: AgentActionType.executable,
+        status: AgentActionExecutionStatus.queued,
+        requestedAt: DateTime.utc(2026),
+        source: AgentActionRequestSource.remoteHub,
+      );
+
+      expect((await repository.saveExecution(entry)).getOrThrow().id, entry.id);
+      final stored = (await AgentActionRepository(database).getExecution(entry.id)).getOrThrow();
+      expect(stored.source, AgentActionRequestSource.remoteHub);
+      expect(stored.status, AgentActionExecutionStatus.queued);
+      expect(stored.idempotencyKey, isNull);
+      expect(stored.consumeGuardedKey, isFalse);
+    });
+
+    test('an unused key on an ordinary queued record stays available after cleanup', () async {
+      final entry = AgentActionExecution(
+        id: 'ordinary',
+        actionId: 'saved',
+        actionType: AgentActionType.executable,
+        status: AgentActionExecutionStatus.queued,
+        requestedAt: DateTime.utc(2026),
+        source: AgentActionRequestSource.remoteHub,
+        idempotencyKey: 'ordinary-key',
+      );
+      expect((await repository.saveExecution(entry)).getOrThrow().idempotencyKey, 'ordinary-key');
+      final terminal = entry.copyWith(
+        status: AgentActionExecutionStatus.succeeded,
+        finishedAt: DateTime.utc(2026, 1, 2),
+      );
+      expect((await repository.saveExecution(terminal)).isSuccess(), isTrue);
+      expect((await repository.cleanupExecutions(olderThan: DateTime.utc(2026, 2))).getOrThrow(), 1);
+      final lookup = await repository.listExecutions(actionId: entry.actionId, idempotencyKey: entry.idempotencyKey);
+      expect(lookup.getOrThrow(), isEmpty);
+    });
+
+    test('invalid guarded admissions leave no execution or consumed key behind', () async {
+      AgentActionExecution admission(
+        String id, {
+        String? key = 'valid',
+        AgentActionRequestSource source = AgentActionRequestSource.remoteHub,
+        AgentActionExecutionStatus status = AgentActionExecutionStatus.queued,
+      }) => AgentActionExecution(
+        id: id,
+        actionId: 'saved',
+        actionType: AgentActionType.executable,
+        status: status,
+        requestedAt: DateTime.utc(2026),
+        source: source,
+        idempotencyKey: key,
+        consumeGuardedKey: true,
+      );
+      for (final invalid in [
+        admission('missing', key: null),
+        admission('empty', key: '  '),
+        admission('local', source: AgentActionRequestSource.localUi),
+        admission('late', status: AgentActionExecutionStatus.running),
+      ]) {
+        final result = await repository.saveExecution(invalid);
+        final failure = result.exceptionOrNull();
+        expect(failure, isA<DatabaseFailure>());
+        expect((failure! as DatabaseFailure).cause, isA<FormatException>());
+      }
+      expect((await repository.listExecutions()).getOrThrow(), isEmpty);
+      final accepted = await repository.saveExecution(admission('accepted'));
+      expect(accepted.isSuccess(), isTrue);
+      expect(accepted.getOrThrow().id, 'accepted');
+    });
+
+    test('consumes the guarded key with queue admission and keeps it after history cleanup', () async {
+      AgentActionExecution queued(String id, {bool guarded = true}) => AgentActionExecution(
+        id: id,
+        actionId: 'a1',
+        actionType: AgentActionType.executable,
+        status: AgentActionExecutionStatus.queued,
+        requestedAt: DateTime.utc(2026),
+        source: AgentActionRequestSource.remoteHub,
+        idempotencyKey: 'opaque-key',
+        consumeGuardedKey: guarded,
+      );
+      final concurrent = await Future.wait([
+        repository.saveExecution(queued('first')),
+        repository.saveExecution(queued('second')),
+      ]);
+      expect(concurrent.where((v) => v.isSuccess()), hasLength(1));
+      final execution = concurrent.firstWhere((v) => v.isSuccess()).getOrThrow();
+      final terminal = execution.copyWith(
+        status: AgentActionExecutionStatus.succeeded,
+        finishedAt: DateTime.utc(2026, 1, 2),
+      );
+      expect((await repository.saveExecution(terminal)).isSuccess(), isTrue);
+      expect((await repository.cleanupExecutions(olderThan: DateTime.utc(2026, 2))).getOrThrow(), 1);
+      final reopened = AgentActionRepository(database);
+      // Only an exact lookup can distinguish a purged receipt from a filtered page.
+      for (final query in [
+        reopened.listExecutions(actionId: 'a1'),
+        reopened.listExecutions(idempotencyKey: 'opaque-key'),
+        reopened.listExecutions(actionId: 'a1', idempotencyKey: 'unused-key'),
+        reopened.listExecutions(
+          actionId: 'a1',
+          idempotencyKey: 'opaque-key',
+          statuses: {AgentActionExecutionStatus.queued},
+        ),
+        reopened.listExecutions(actionId: 'a1', idempotencyKey: 'opaque-key', requestedAfter: DateTime.utc(2026)),
+        reopened.listExecutions(
+          actionId: 'a1',
+          idempotencyKey: 'opaque-key',
+          after: AgentActionHistoryCursor(DateTime.utc(2026), 'last'),
+        ),
+      ]) {
+        expect((await query).getOrThrow(), isEmpty);
+      }
+      final check = await reopened.listExecutions(actionId: 'a1', idempotencyKey: 'opaque-key', limit: 1);
+      expect(check.exceptionOrNull(), isA<ActionValidationFailure>());
+      final missing = check.exceptionOrNull()! as ActionValidationFailure;
+      expect(missing.context['reason'], 'ACTION_RECEIPT_UNAVAILABLE');
+      expect(missing.context['retryable'], isFalse);
+      expect((await reopened.saveExecution(queued('third'))).isError(), isTrue);
+      final downgrade = await reopened.saveExecution(queued('downgrade', guarded: false));
+      expect(downgrade.exceptionOrNull(), isA<DatabaseFailure>());
+      final failure = downgrade.exceptionOrNull()! as DatabaseFailure;
+      expect(failure.cause, isA<FormatException>());
+      expect(failure.cause.toString(), contains('cannot be downgraded'));
+      expect((await reopened.listExecutions()).getOrThrow(), isEmpty);
     });
 
     test('should save and load action definition with config and policies', () async {

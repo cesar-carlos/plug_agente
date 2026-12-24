@@ -2,11 +2,16 @@
 
 [Repository](../readme.md) · [Project overview](project_overview.md) · [Changelog](../CHANGELOG.md)
 
+For a code change, [find the implementation](implemente/readme.md#find-one-task)
+by key or symptom. Each row leads to source, a focused check and the relevant
+guide section. For installation or support, use the procedures below.
+
 ## Install and operate
 
 | Task | Guide |
 | --- | --- |
 | Check Windows support, install, repair or uninstall | [Windows installation](install/readme.md) |
+| Recover an agent after losing the installation or check why a provisional ID remains | [Original agent ID and CPF/CNPJ conflicts](install/installation_guide.md#recover-the-original-agent-id) |
 | Update an existing installation or investigate an interrupted update | [Manual upgrade](install/auto_update_setup.md#update-an-installed-agent) and [service records](install/auto_update_setup.md#windows-service-records) |
 | Verify the hub connection after installation | [Registration and heartbeat](communication/readme.md#connect-the-desktop-agent) |
 | Configure a 64-bit ODBC driver | [SQL Server](database/sql_server_connection.md), [PostgreSQL](database/postgresql_connection.md) or [SQL Anywhere](database/sql_anywhere_connection.md) |
@@ -33,7 +38,7 @@ capabilities, feature flags and authorization.
 | Run the desktop app from source | [Windows development setup](testing/readme.md#run-on-windows) |
 | Find a layer or follow a SQL request | [Code layout](project_overview.md#layers) and [architecture](architecture/readme.md) |
 | Prepare local checks, integration tests or benchmarks | [Testing](testing/readme.md) and [ODBC validation](architecture/odbc_operational_validation_runbook.md) |
-| Check feature status and outstanding work | [Implementation plans](implemente/readme.md) and [SQL acceptance matrix](communication/sql_operations.md#mandatory-real-engine-matrix) |
+| Continue a feature or check remaining work | [Implementation handoffs](implemente/readme.md#continuing-work) and [SQL acceptance matrix](communication/sql_operations.md#mandatory-real-engine-matrix) |
 | Prepare a build, review exceptions or validate a feed | [Release guide](install/release_guide.md) and [installer build](../installer/readme.md) |
 
 ## Current release boundary
@@ -52,5 +57,5 @@ Dated Firebird results are historical evidence only.
 - [Repository rules](../.cursor/rules/rules_index.mdc) define development conventions.
 - OpenRPC and [JSON schemas](communication/schemas/) define the wire format. The [communication standard](communication/socket_communication_standard.md) explains the implementation.
 - Topic guides own procedures. Link to them from indexes using relative paths and stable section anchors.
-- Update feature status in the relevant plan. Keep [pending protocol work](communication/socket_communication_backlog.md) separate from [delivered changes](communication/socket_communication_roadmap.md).
+- Update feature status in the owning plan and [keep its index entry current](implemente/readme.md#continuing-work).
 - Preserve dates, versions and limitations in historical reports. Refer to the release guide for current publication criteria.

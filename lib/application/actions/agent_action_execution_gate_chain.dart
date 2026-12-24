@@ -102,6 +102,20 @@ class AgentActionExecutionGateChain {
       return Failure(definitionResult.exceptionOrNull()!);
     }
     final definition = definitionResult.getOrThrow();
+    final expected = request.expectedDefinitionHash;
+    if (expected != null &&
+        (request.source != AgentActionRequestSource.remoteHub ||
+            definition.id != request.actionId ||
+            definition.policies.elevated.runElevated ||
+            definition.definitionSnapshotHash != 'sha256:$expected' ||
+            const AgentActionDefinitionSnapshotter().snapshotHash(definition) != 'sha256:$expected')) {
+      return Failure(
+        ActionValidationFailure.withContext(
+          message: 'Action definition changed. Review it before dispatch.',
+          context: const {'reason': 'ACTION_DEFINITION_MISMATCH', 'retryable': false},
+        ),
+      );
+    }
     if (!definition.canRun) {
       return Failure(
         ActionValidationFailure.withContext(

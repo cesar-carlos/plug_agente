@@ -35,7 +35,7 @@
     },
     {
       "name": "sql.executeBatch",
-      "summary": "Execute multiple SQL statements in a batch with optional per-command execution order and DDL v1 support",
+      "summary": "Execute legacy commands or a negotiated protectedOperation v1 plan. Protected plans use one transaction, durable SQL operation receipts and no automatic replay.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -55,7 +55,7 @@
     },
     {
       "name": "sql.bulkInsert",
-      "summary": "Insert many rows using native ODBC bulk insert",
+      "summary": "Insert rows through legacy ODBC bulk insert or a negotiated protectedOperation v1 insert-only plan. Protected plans require one journaled transaction without BCP or parallel execution.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -134,7 +134,7 @@
     {
       "name": "agent.action.run",
       "summary": "Dispatch an enabled remote logical trigger for a saved action approved for remote execution (requires idempotency_key; optional trigger_id when multiple remote triggers exist); requires client_token when client-token authorization is enabled; optional trace_id and requested_by for correlation",
-      "description": "Optional io selects faithful agentActions.io v1 with exact negotiation, local opt-in and saved-action approval. Idempotency uses the durable I/O journal and stable principal, not the legacy RPC/session cache; a duplicate key can return the original terminal execution. Input bytes are opaque and never treated as command parameters. For faithful I/O executions, authorization is mandatory regardless of the legacy authorization flag: a current locally provisioned local Client credential, stable Client ownership, agent binding, I/O and operation scopes, and action allowlist are required. See docs/communication/action_io.md. Catalog presence does not enable execution; production remains disabled.",
+      "description": "expected_definition_hash pins the approved saved action with actionDefinitionGuard v1. Guarded admission records a one-use key before launch, returns queued status and prohibits automatic retry. Optional io selects faithful agentActions.io v1 with exact negotiation, local opt-in and saved-action approval. Idempotency uses the durable I/O journal and stable principal, not the legacy RPC/session cache; a duplicate key can return the original terminal execution. Input bytes are opaque and never treated as command parameters. For faithful I/O executions, authorization is mandatory regardless of the legacy authorization flag: a current locally provisioned local Client credential, stable Client ownership, agent binding, I/O and operation scopes, and action allowlist are required. See docs/communication/action_io.md. Catalog presence does not enable execution; production remains disabled.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -155,7 +155,7 @@
     {
       "name": "agent.action.validateRun",
       "summary": "Dry-run validation for agent.action.run; requires client_token when client-token authorization is enabled; optional trace_id and requested_by; no execution persisted",
-      "description": "Optional io and trigger_id validate the same faithful selection as run without starting a process. Exact agentActions.io v1 negotiation and local opt-in are required; legacy validation fields remain unchanged. For faithful I/O executions, authorization is mandatory regardless of the legacy authorization flag: a current locally provisioned local Client credential, stable Client ownership, agent binding, I/O and operation scopes, and action allowlist are required. See docs/communication/action_io.md. Catalog presence does not enable execution; production remains disabled.",
+      "description": "expected_definition_hash checks the exact saved definition and reports definition_guard_version 1. This does not reserve execution. Optional io and trigger_id validate the same faithful selection as run without starting a process. Exact agentActions.io v1 negotiation and local opt-in are required; legacy validation fields remain unchanged. For faithful I/O executions, authorization is mandatory regardless of the legacy authorization flag: a current locally provisioned local Client credential, stable Client ownership, agent binding, I/O and operation scopes, and action allowlist are required. See docs/communication/action_io.md. Catalog presence does not enable execution; production remains disabled.",
       "paramStructure": "by-name",
       "params": [
         {

@@ -30,6 +30,7 @@ import 'package:plug_agente/core/runtime/agent_runtime_identity.dart';
 import 'package:plug_agente/core/settings/agent_action_retention_settings.dart';
 import 'package:plug_agente/domain/protocol/action_io_rpc_call_context.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
+import 'package:plug_agente/domain/protocol/sql_operation_capability.dart';
 import 'package:plug_agente/domain/repositories/i_active_config_query_cache.dart';
 import 'package:plug_agente/domain/repositories/i_agent_action_remote_audit_store.dart';
 import 'package:plug_agente/domain/repositories/i_agent_config_repository.dart';
@@ -205,8 +206,11 @@ class RpcMethodDispatcher implements IRpcRequestDispatcher {
     TransportLimits? limits,
     Map<String, dynamic> negotiatedExtensions = const {},
   }) async {
+    final protectedBatch = SqlOperationCapability.isProtectedBatch(request.method, request.params);
     final hasIo = request.params is Map<String, dynamic> && (request.params as Map<String, dynamic>).containsKey('io');
-    final handler = hasIo && request.method == 'agent.action.run' && _actionIoRunHandler != null
+    final handler = protectedBatch
+        ? _handlersByMethod['sql.operation.execute']
+        : hasIo && request.method == 'agent.action.run' && _actionIoRunHandler != null
         ? _actionIoRunHandler
         : hasIo && request.method == 'agent.action.validateRun' && _actionIoValidateHandler != null
         ? _actionIoValidateHandler
@@ -215,7 +219,7 @@ class RpcMethodDispatcher implements IRpcRequestDispatcher {
       return _methodNotFound(request);
     }
     final concurrency = _methodConcurrencyLimiter.tryAcquire(
-      method: request.method,
+      method: protectedBatch ? 'sql.operation.execute' : request.method,
       agentId: agentId,
       clientToken: clientToken,
     );
@@ -224,7 +228,7 @@ class RpcMethodDispatcher implements IRpcRequestDispatcher {
       return _methodConcurrencyLimited(request, concurrency.limit);
     }
     final lease = concurrency.lease;
-    final sqlRequestId = _sqlRequestIdForTracking(request);
+    final sqlRequestId = protectedBatch ? null : _sqlRequestIdForTracking(request);
     if (sqlRequestId != null &&
         !_sqlStreamingCoordinator.reserveRequestOwner(
           requestId: sqlRequestId,

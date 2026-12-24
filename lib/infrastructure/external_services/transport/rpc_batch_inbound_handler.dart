@@ -13,6 +13,7 @@ import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/action_io_rpc_call_context.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/domain/protocol/rpc_wire_ack_id.dart';
+import 'package:plug_agente/domain/protocol/sql_operation_capability.dart';
 import 'package:plug_agente/domain/repositories/i_rpc_request_dispatcher.dart';
 import 'package:plug_agente/domain/validation/sql_validator.dart';
 import 'package:plug_agente/infrastructure/external_services/rpc_request_guard.dart';
@@ -172,6 +173,22 @@ class RpcBatchInboundHandler {
           return;
         }
 
+        if (data.whereType<Map<String, dynamic>>().any((item) {
+          final method = item['method'];
+          final params = item['params'];
+          return SqlOperationCapability.isProtectedBatch(method, params) ||
+              (method == AgentActionRpcConstants.agentActionRunRpcMethodName ||
+                      method == AgentActionRpcConstants.agentActionValidateRunRpcMethodName) &&
+                  params is Map &&
+                  params.containsKey(AgentActionRpcConstants.expectedHash);
+        })) {
+          await _sendSchemaValidationError(
+            null,
+            RpcErrorCode.invalidRequest,
+            'Protected SQL operations and guarded actions require a single request.',
+          );
+          return;
+        }
         if (_featureFlags.enableSocketSchemaValidation) {
           final validation = _schemaValidator.validateBatch(
             data,

@@ -1,48 +1,40 @@
 ---
-description: Index of available Cursor rules in this repo
+description: Canonical rule selection for Plug Agente
 alwaysApply: true
 ---
 
-# Rules Index
+# Rules index
 
-## Behavioral Guardrails
+## Always
 
-- Nao faca commit, push nem crie documentacao nova sem pedido explicito
-- Nao crie branch git sem pedido explicito
-- Prefira codigo autoexplicativo por nome, estrutura e abstracoes focadas
-- Nunca engula erro em silencio
-- Prefira falha clara e acionavel a mensagem generica
-- Leia `testing.mdc` em toda revisao, correcao, refatoracao ou melhoria de
-  codigo, mesmo que a tarefa ainda nao toque arquivos de teste. Ela define
-  a evidencia exigida, os testes de regressao e a comprovacao de desempenho
-- Nao duplique a mesma regra em varios arquivos; um tema tem um dono e os
-  demais fazem referencia curta
+- Require an explicit request for a branch, commit, push or new documentation.
+- Follow [general rules](general_rules.mdc) for collaboration, documentation
+  and code hygiene. Never swallow errors. Make failures actionable.
+- Keep one owner per subject. The [implementation index](../../docs/implemente/readme.md)
+  locates code, focused checks and handoffs. It does not set policy.
 
-## Ownership
+## Select by change
 
-Cada tema tem um unico arquivo dono. Quando a regra tiver parte generica e
-parte local, a parte generica fica na rule tematica e `project_specifics.mdc`
-guarda so o delta deste repositorio.
+- **Code or tests**, including reviews and test-only work, require
+  [project specifics](project_specifics.mdc) even without a path match.
+  Also use its [topic table](project_specifics.mdc#required-by-topic) before
+  live checks, packaging, updates or release work.
+- **Every code review, fix, refactor or improvement**, even without a test edit,
+  requires [testing](testing.mdc) for isolation, regression evidence and
+  performance verification. For documentation alone verify consistency,
+  references and the diff.
+- Add the matching owners below, even outside automatic file patterns.
+  Read the sections relevant to the change. Universal rules apply across
+  stacks. Local decisions prevail for this app.
 
-Carregue somente o dono da tarefa. Rules universais valem em qualquer stack.
-Rules de Dart e Flutter valem so para codigo Dart/Flutter.
+| Concern | Owner |
+| --- | --- |
+| Layers, imports across layers, dependency direction | [Architecture](clean_architecture.mdc) |
+| Class and interface design, SOLID, code smells | [Design](solid_principles.mdc) |
+| Dart naming, syntax, imports, formatting, async, logging and tooling | [Dart style](coding_style.mdc) |
+| Nullable types and safe access | [Null safety](null_safety.mdc) |
+| Flutter components, layout, rebuilds and Provider state | [Widgets](flutter_widgets.mdc) |
+| Fluent desktop interactions, resizing, visual design and accessibility | [UX](ui_ux_design.mdc) |
+| Dart and Flutter tests, widget harnesses, assertions and fakes | [Framework tests](testing_dart_flutter.mdc) |
 
-- `general_rules.mdc`: comportamento transversal, Clean Code, docs/comentarios,
-  reuso, duplicacao, numeros magicos, refatoracao
-- `clean_architecture.mdc`: fronteira de camadas e direcao de dependencia
-- `solid_principles.mdc`: SRP/OCP/LSP/ISP/DIP e heuristicas de code smell
-- `testing.mdc`: estrategia universal de teste, isolamento, mock, caminho de
-  falha, evidencia de revisoes/melhorias, regressao e benchmarks de desempenho
-- `coding_style.mdc`: sintaxe Dart, nomes, imports, formatacao, async, logging,
-  tooling e recursos modernos da linguagem
-- `null_safety.mdc`: modelagem de nulabilidade e acesso seguro
-- `flutter_widgets.mdc`: composicao de widget, componente compartilhado, estado
-  local, rebuild, layout e composicao compativel com Provider
-- `ui_ux_design.mdc`: design system desktop, interacao, acessibilidade,
-  janela redimensionavel e Fluent como linguagem principal
-- `testing_dart_flutter.mdc`: teste Dart/Flutter, widget test, harness,
-  assertion, mock e fake
-- `project_specifics.mdc`: stack, transporte Plug, failures tipadas, runtime
-  desktop, persistencia, l10n e ambiente de teste
-
-Reaproveitar este conjunto em outro repositorio: `.cursor/rules/readme.md`.
+[Maintaining or porting these rules](readme.md)

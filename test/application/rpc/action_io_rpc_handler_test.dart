@@ -307,6 +307,31 @@ void main() {
     expect(ActionIoCapability.negotiate(ActionIoCapability.advertisement, ActionIoCapability.advertisement), isNotNull);
   });
 
+  test('guarded requests cannot enter the I/O handlers even if routed there without io', () async {
+    for (final suffix in ['run', 'validateRun']) {
+      final params = <String, dynamic>{
+        'action_id': 'saved',
+        'idempotency_key': 'key',
+        'expected_definition_hash': 'a' * 64,
+      };
+      final method = 'agent.action.$suffix';
+      expect(contract.validateParams(method, params).isSuccess(), isTrue);
+      expect(
+        contract.validateParams(method, {
+          ...params,
+          'io': {'version': 1, 'mode': 'faithful', 'close_input': true},
+        }).isError(),
+        isTrue,
+      );
+      final response = await call(suffix, params);
+      final data = response.error!.data as Map<String, dynamic>;
+      expect(data['failure_code'], 'ACTION_IO_INVALID_REQUEST');
+      expect(data['retryable'], isFalse);
+    }
+    verifyZeroInteractions(tokens);
+    expect(await db.select(db.actionIoMessages).get(), isEmpty);
+  });
+
   test('faithful validation preserves legacy result fields without resolving stream access', () async {
     var validations = 0;
     final handler = ActionIoRpcHandler(

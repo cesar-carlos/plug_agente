@@ -17,6 +17,12 @@
 
 ## Local checks
 
+Before Flutter setup, run `python -m tool.ci.check_documentation_impact` for
+[changed code](../implemente/readme.md#review-behavior-changes). This includes
+the [static index check](../implemente/readme.md#check-coverage-after-a-change).
+After setup, use [focused verification](../implemente/readme.md#verify-related-tests)
+to select related tests and inspect coverage for the changed lines.
+
 From the repository root, use the shell where you completed
 [native preparation](e2e_setup.md#executar). The standard Flutter checks
 exclude the `live`, `slow` and `perf` tags.
@@ -31,10 +37,14 @@ flutter test --no-pub --exclude-tags "live || slow || perf"
 
 ## Select a test family
 
+For a specific change, find the [focused check by implementation](../implemente/readme.md#find-one-task)
+first. Use the family guide for prerequisites and wider validation.
+
 | Scope | Guide |
 | --- | --- |
 | OpenRPC, schemas, framing and hub fixtures | [Communication checks](../communication/readme.md#contract-validation) |
 | API or Socket.IO against a test hub | [HTTP authentication](e2e_api.md) and [hub scenarios](e2e_hub.md) |
+| Reinstall and verify the original agent ID and provisional cleanup | [Recovery checks](e2e_hub.md#agent-installation-recovery) |
 | Investigate missing hub audit events | [Delivery checks](e2e_hub.md#correlate-a-missing-event) and [test isolation](e2e_hub.md#test-isolation-and-readiness) |
 | Plan for a hub database outage | [Write modes](e2e_hub.md#verify-the-hubs-persistent-audit-queue), [capacity](e2e_hub.md#size-the-queue-per-hub-instance) and [alerts](e2e_hub.md#validate-alerts-before-deployment) |
 | Compare recovery and latency under burst traffic | [Load profiles](e2e_hub.md#hub-audit-load-tests) and [individual handler measurements](e2e_hub.md#individual-writes-with-longer-segments) |
@@ -92,7 +102,7 @@ The canonical requirements live in
 review evidence and performance sections for every code review or improvement.
 Use [`testing_dart_flutter.mdc`](../../.cursor/rules/testing_dart_flutter.mdc)
 for framework conventions and
-[`project_specifics.mdc`](../../.cursor/rules/project_specifics.mdc)
+[the live test rules](../../.cursor/rules/plug/integration.md)
 for local integration requirements.
 
 Report the affected contract, commands, results and remaining limitations.

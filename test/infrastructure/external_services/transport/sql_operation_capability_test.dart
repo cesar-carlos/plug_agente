@@ -5,6 +5,43 @@ import 'package:plug_agente/domain/protocol/sql_operation_capability.dart';
 import 'package:plug_agente/infrastructure/external_services/transport/transport_local_capabilities_builder.dart';
 
 void main() {
+  test('the same steps select protected batching only on the two batch routes', () {
+    const payload = {'steps': <Object?>[]};
+    expect(SqlOperationCapability.isProtectedBatch('sql.operation.execute', payload), isFalse);
+    expect(SqlOperationCapability.isProtectedBatch('sql.executeBatch', payload), isTrue);
+    expect(SqlOperationCapability.isProtectedBatch('sql.bulkInsert', payload), isTrue);
+  });
+
+  test('each protected field prevents fallback, even when its value is invalid', () {
+    for (final method in ['sql.executeBatch', 'sql.bulkInsert']) {
+      for (final field in [
+        'protectedOperation',
+        'operationId',
+        'steps',
+        'fingerprint',
+        'sourcePhysicalId',
+        'expectedSource',
+        'expectedStructure',
+        'contractVersion',
+      ]) {
+        expect(SqlOperationCapability.isProtectedBatch(method, {field: null}), isTrue, reason: '$method $field');
+      }
+      expect(SqlOperationCapability.isProtectedBatch(method, {'commands': <Object?>[]}), isFalse);
+      expect(SqlOperationCapability.isProtectedBatch(method, null), isFalse);
+    }
+    expect(SqlOperationCapability.isProtectedBatch('sql.execute', {'steps': <Object?>[]}), isFalse);
+  });
+
+  test('protectedBatch needs exact v1 support on both ends', () {
+    const local = SqlOperationCapability.advertisement;
+    expect(SqlOperationCapability.supportsProtectedBatch(null), isFalse);
+    for (final v in [null, true, '1', 1.0, 2]) {
+      final remote = {...local, 'protectedBatch': v};
+      expect(SqlOperationCapability.negotiate(local, remote)!.containsKey('protectedBatch'), isFalse);
+      expect(SqlOperationCapability.negotiate(remote, local)!.containsKey('protectedBatch'), isFalse);
+    }
+    expect(SqlOperationCapability.negotiate(local, local)!['protectedBatch'], 1);
+  });
   test('structure guard is negotiated only when both peers explicitly support it', () {
     expect(
       SqlOperationCapability.supportsStructure({...SqlOperationCapability.advertisement, 'structureGuard': 1.0}),

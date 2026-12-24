@@ -2,6 +2,10 @@
 
 [Documentation](../readme.md) · [OpenRPC](openrpc.json) · [JSON schemas](schemas/) · [Contract tests](#contract-validation)
 
+Find implementation and tests by [agent identity](../implemente/index/identity.md),
+[transport](../implemente/index/transport.md), [SQL](../implemente/index/sql.md)
+or [actions](../implemente/index/actions.md).
+
 ## Connect the desktop agent
 
 1. Verify the [hub base URL and HTTP login](socket_communication_standard.md#hub-url-and-authentication).
@@ -16,6 +20,10 @@
 3. If registration succeeds but the session drops, check [heartbeat acknowledgments](socket_communication_standard.md#heartbeat-de-sessao)
    for matching trace IDs. Use the [hub integration scenarios](../testing/e2e_hub.md)
    to verify an actual deployment.
+
+For a replacement installation, follow the [operator procedure](../install/installation_guide.md#recover-the-original-agent-id).
+The [recovery contract](socket_communication_standard.md#agent-installation-recovery)
+explains owner authentication, installation credentials and provisional cleanup.
 
 ## Integrate a client
 

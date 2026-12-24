@@ -150,6 +150,45 @@ void main() {
       verifyZeroInteractions(local);
     });
 
+    test('run rejects invalid guards and missing Client authority before dispatch', () async {
+      when(() => featureFlags.enableClientTokenAuthorization).thenReturn(false);
+      final remote = MockRunAgentActionViaRemoteTrigger();
+      when(
+        () => remote(
+          actionId: 'saved',
+          idempotencyKey: 'key',
+          expectedDefinitionHash: any(named: 'expectedDefinitionHash'),
+          triggerId: any(named: 'triggerId'),
+          requestedBy: any(named: 'requestedBy'),
+          traceId: any(named: 'traceId'),
+        ),
+      ).thenAnswer((_) async => Failure(ActionValidationFailure.withContext(message: 'Unexpected dispatch')));
+      final operations = _buildOperations(featureFlags: featureFlags, remoteRunner: remote);
+      for (final (digest, credential, detail) in [
+        ('invalid', null, 'Invalid action definition guard'),
+        ('a' * 64, null, 'Guarded action requires Client authorization.'),
+        ('a' * 64, 'credential-without-policy', 'Guarded action requires Client authorization.'),
+      ]) {
+        final response = await operations.handleAgentActionRun(
+          RpcRequest(
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'agent.action.run',
+            params: <String, dynamic>{
+              'action_id': 'saved',
+              'idempotency_key': 'key',
+              'expected_definition_hash': digest,
+            },
+          ),
+          'agent',
+          credential,
+        );
+        expect(response.error?.code, RpcErrorCode.invalidParams);
+        expect((response.error!.data as Map<String, dynamic>)['detail'], detail);
+      }
+      verifyZeroInteractions(remote);
+    });
+
     test('handleAgentActionRun returns internal error when remote runner is not configured', () async {
       final operations = _buildOperations(featureFlags: featureFlags);
 
@@ -203,7 +242,41 @@ void main() {
       );
     });
 
-    test('handleAgentActionRun returns sanitized execution on success', () async {
+    test('a missing key reaches remote validation without consulting the optional response cache', () async {
+      when(() => featureFlags.enableSocketIdempotency).thenReturn(true);
+      final remote = MockRunAgentActionViaRemoteTrigger();
+      when(
+        () => remote(
+          actionId: 'saved',
+          idempotencyKey: '',
+          requestedBy: any(named: 'requestedBy'),
+          traceId: any(named: 'traceId'),
+        ),
+      ).thenAnswer(
+        (_) async => Failure(
+          ActionValidationFailure.withContext(
+            message: 'Remote agent action run requires an idempotency key.',
+            code: AgentActionFailureCode.remoteIdempotencyRequired,
+          ),
+        ),
+      );
+      final operations = _buildOperations(featureFlags: featureFlags, remoteRunner: remote);
+      final response = await operations.handleAgentActionRun(
+        const RpcRequest(
+          jsonrpc: '2.0',
+          method: 'agent.action.run',
+          id: 19,
+          params: <String, dynamic>{'action_id': 'saved'},
+        ),
+        'agent',
+        null,
+      );
+      expect(response.error?.code, RpcErrorCode.invalidParams);
+      verifyNever(() => featureFlags.enableSocketIdempotency);
+    });
+
+    test('handleAgentActionRun returns sanitized execution without an optional cache store', () async {
+      when(() => featureFlags.enableSocketIdempotency).thenReturn(true);
       final remoteRunner = MockRunAgentActionViaRemoteTrigger();
       final execution = AgentActionExecution(
         id: 'exec-ops-1',

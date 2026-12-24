@@ -1,6 +1,6 @@
 ---
 description: Flutter widgets - composition, local state, layout, and rebuild performance
-globs: ["lib/presentation/**/*.dart", "lib/shared/**/*.dart"]
+globs: ["lib/presentation/app/**/*.dart", "lib/presentation/pages/**/*.dart", "lib/presentation/widgets/**/*.dart", "lib/shared/widgets/**/*.dart"]
 alwaysApply: false
 ---
 
@@ -31,44 +31,7 @@ Nao repita aqui regras de design system e UX desktop. Para isso, use
 - Quando o estado vier de `Provider`, prefira `context.select`, `Selector` ou
   subwidgets menores para limitar rebuilds
 
-```dart
-class CounterPanel extends StatefulWidget {
-  const CounterPanel({super.key});
-
-  @override
-  State<CounterPanel> createState() => _CounterPanelState();
-}
-
-class _CounterPanelState extends State<CounterPanel> {
-  final FocusNode _focusNode = FocusNode();
-  int _counter = 0;
-
-  void _increment() {
-    setState(() {
-      _counter++;
-    });
-  }
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text('Counter: $_counter'),
-        ElevatedButton(
-          onPressed: _increment,
-          child: const Text('Increment'),
-        ),
-      ],
-    );
-  }
-}
-```
+[Example](reference/examples.md#widget-state)
 
 ## Composicao e Estrutura
 
@@ -91,42 +54,7 @@ class _CounterPanelState extends State<CounterPanel> {
 - Para composicao vs heranca e evolucao de componentes base, veja
   "Evolucao de Componentes Base" abaixo
 
-```dart
-class UserListPage extends StatelessWidget {
-  final List<User> users;
-
-  const UserListPage({
-    super.key,
-    required this.users,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.builder(
-      itemCount: users.length,
-      itemBuilder: (BuildContext context, int index) {
-        return _UserListItem(user: users[index]);
-      },
-    );
-  }
-}
-
-class _UserListItem extends StatelessWidget {
-  final User user;
-
-  const _UserListItem({
-    required this.user,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      title: Text(user.name),
-      subtitle: Text(user.email),
-    );
-  }
-}
-```
+[Example](reference/examples.md#composition)
 
 ## Layout
 
@@ -141,22 +69,7 @@ class _UserListItem extends StatelessWidget {
 - Em desktop, prefira layouts com paineis claros, secoes persistentes e
   comportamento previsivel ao redimensionar
 
-```dart
-Row(
-  children: [
-    const Expanded(
-      child: Text('Query result'),
-    ),
-    const SizedBox(width: 8),
-    Flexible(
-      child: ElevatedButton(
-        onPressed: () {},
-        child: const Text('Retry'),
-      ),
-    ),
-  ],
-)
-```
+[Example](reference/examples.md#layout)
 
 ## Performance de Build
 
@@ -170,15 +83,7 @@ Row(
 - Nao leia providers amplos no topo da pagina se apenas pequenos trechos da UI
   dependem daquele estado
 
-```dart
-Future<List<int>> _process(List<int> values) async {
-  return compute(_squareValues, values);
-}
-
-List<int> _squareValues(List<int> values) {
-  return values.map((int value) => value * value).toList();
-}
-```
+[Example](reference/examples.md#rebuilds)
 
 ## Custos de Renderizacao
 
@@ -200,14 +105,7 @@ List<int> _squareValues(List<int> values) {
 - Prefira componentes de formulario compartilhados quando o projeto ja tiver um
   padrao estabelecido para campos, dropdowns e mensagens
 
-```dart
-TextField(
-  textCapitalization: TextCapitalization.none,
-  keyboardType: TextInputType.emailAddress,
-  textInputAction: TextInputAction.next,
-  onSubmitted: (_) => FocusScope.of(context).nextFocus(),
-)
-```
+[Example](reference/examples.md#inputs)
 
 ## Consumo de Tema
 
@@ -216,7 +114,8 @@ TextField(
   `AppThemeColorsContext` em `lib/core/theme/app_colors.dart`
 - Nao hardcode design system em widgets compartilhados
 - Em superficies Fluent, prefira tokens e componentes do tema Fluent do app em
-  vez de adaptar APIs Material por conveniencia
+  vez de adaptar APIs Material por conveniencia. Nao use `ThemeData` nem
+  `Colors` de Material como atalho
 
 ## Evolucao de Componentes Base
 

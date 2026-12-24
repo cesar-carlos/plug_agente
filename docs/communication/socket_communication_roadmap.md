@@ -13,6 +13,17 @@ itens.
 
 ## Itens concluidos
 
+### Provisional cleanup after reconnect — 2026-12-16
+
+[Hub revision 2ec5682a](https://github.com/cesar-carlos/plug_server/commit/2ec5682aa65ccde821df40ceacd883c9e238feb3)
+was deployed on 2026-12-16. It distinguishes its own registration profile pull from a client
+request and preserves verified provisional proof across refresh. The agent's
+HTTP requests and Socket.IO frames are unchanged. See the
+[recovery contract](socket_communication_standard.md#profile-synchronization-and-token-refresh)
+and [PostgreSQL regression](../testing/e2e_hub.md#provisional-session-checks).
+The [earlier manual test](../testing/e2e_hub.md#agent-installation-recovery)
+used a different hub revision.
+
 ### Faithful action I/O v1 — development implementation, 2026-10-30
 
 The additive `agentActions.io` v1 contract, dedicated method schemas/OpenRPC,

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:plug_agente/core/constants/agent_action_rpc_constants.dart';
 import 'package:plug_agente/core/constants/agent_action_runtime_state_constants.dart';
@@ -379,6 +382,49 @@ class AgentActionRepository implements IAgentActionRepository, IAgentActionHisto
     });
   }
 
+  // This append-only extension survives execution retention. No credential,
+  // command, arguments, output or raw key are retained in the guard table.
+  String _keyDigest(String key) => sha256.convert(utf8.encode(key.trim())).toString();
+
+  Future<bool> _alreadyConsumed(String key) async {
+    final exists = await _database
+        .customSelect(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='action_guard_keys_v1'",
+        )
+        .getSingleOrNull();
+    if (exists == null) return false;
+    final row = await _database
+        .customSelect(
+          'SELECT 1 FROM action_guard_keys_v1 WHERE digest = ?',
+          variables: [Variable.withString(_keyDigest(key))],
+        )
+        .getSingleOrNull();
+    return row != null;
+  }
+
+  Future<void> _consumeGuardedKey(AgentActionExecution execution) async {
+    final key = execution.idempotencyKey;
+    if (execution.consumeGuardedKey) {
+      if (execution.source != AgentActionRequestSource.remoteHub ||
+          execution.status != AgentActionExecutionStatus.queued ||
+          key == null ||
+          key.trim().isEmpty) {
+        throw const FormatException('Invalid guarded action admission');
+      }
+      // Create atomically on first use, including on upgraded installations.
+      // Duplicate INSERT must abort this transaction before the queue sees it.
+      await _database.customStatement(
+        'CREATE TABLE IF NOT EXISTS action_guard_keys_v1 (digest TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID',
+      );
+      await _database.customStatement('INSERT INTO action_guard_keys_v1 (digest) VALUES (?)', [_keyDigest(key)]);
+    } else if (execution.status == AgentActionExecutionStatus.queued &&
+        execution.source == AgentActionRequestSource.remoteHub &&
+        key != null &&
+        await _alreadyConsumed(key)) {
+      throw const FormatException('Guarded action admission cannot be downgraded');
+    }
+  }
+
   @override
   Future<Result<AgentActionExecution>> saveExecution(
     AgentActionExecution execution,
@@ -392,6 +438,7 @@ class AgentActionRepository implements IAgentActionRepository, IAgentActionHisto
         // the FK constraint when PRAGMA foreign_keys=ON.
         late AgentActionExecution finalState;
         await _database.transaction(() async {
+          await _consumeGuardedKey(execution);
           final preparedState = _prepareExecutionCapturedOutputState(execution);
           final row = _mapper.executionToData(preparedState);
           await _database.into(_database.agentActionExecutionTable).insertOnConflictUpdate(row);
@@ -541,6 +588,20 @@ class AgentActionRepository implements IAgentActionRepository, IAgentActionHisto
         }
 
         final rows = await query.get();
+        if (rows.isEmpty &&
+            actionId != null &&
+            idempotencyKey != null &&
+            statuses == null &&
+            requestedAfter == null &&
+            after == null &&
+            await _alreadyConsumed(idempotencyKey)) {
+          return Failure(
+            ActionValidationFailure.withContext(
+              message: 'Action key has already been consumed. Its execution is unavailable.',
+              context: const {'reason': 'ACTION_RECEIPT_UNAVAILABLE', 'retryable': false},
+            ),
+          );
+        }
         return Success(
           rows.map(_mapper.executionFromData).toList(growable: false),
         );

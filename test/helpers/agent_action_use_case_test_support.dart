@@ -156,6 +156,7 @@ class FakeAgentActionRepository implements IAgentActionRepository {
   final Map<String, AgentActionTrigger> triggers = {};
   final Map<String, AgentActionExecution> executions = {};
   final List<AgentActionExecution> savedExecutions = [];
+  final firstExecutionFailure = Completer<void>();
   DateTime? lastCleanupOlderThan;
   DateTime? lastClearCapturedOutputOlderThan;
 
@@ -285,6 +286,9 @@ class FakeAgentActionRepository implements IAgentActionRepository {
   ) async {
     savedExecutions.add(execution);
     executions[execution.id] = execution;
+    if (execution.status == AgentActionExecutionStatus.failed && !firstExecutionFailure.isCompleted) {
+      firstExecutionFailure.complete();
+    }
     return Success(execution);
   }
 
@@ -578,9 +582,9 @@ class ControlledAgentActionLocalRunner implements AgentActionLocalRunner {
 
   final AgentActionType actionType;
   final List<Completer<Result<AgentActionProcessResult>>> completions = <Completer<Result<AgentActionProcessResult>>>[];
-  final List<Completer<void>> starts = <Completer<void>>[];
+  Completer<void> _nextStart = Completer<void>();
 
-  int get startedCount => starts.length;
+  int get startedCount => completions.length;
 
   @override
   AgentActionType get type => actionType;
@@ -591,12 +595,10 @@ class ControlledAgentActionLocalRunner implements AgentActionLocalRunner {
     required AgentActionDefinition definition,
     required AgentActionExecutionRequest request,
   }) {
-    final started = Completer<void>();
-    starts.add(started);
-    started.complete();
-
     final completion = Completer<Result<AgentActionProcessResult>>();
     completions.add(completion);
+    _nextStart.complete();
+    _nextStart = Completer<void>();
     return completion.future;
   }
 
@@ -671,9 +673,8 @@ Future<void> waitForRunnerStarts(
   int expectedCount,
 ) async {
   while (runner.startedCount < expectedCount) {
-    await Future<void>.delayed(Duration.zero);
+    await runner._nextStart.future;
   }
-  await runner.starts[expectedCount - 1].future;
 }
 
 class NoOpElevatedBridge implements IElevatedActionRunnerBridge {

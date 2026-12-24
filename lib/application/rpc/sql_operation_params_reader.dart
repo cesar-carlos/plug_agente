@@ -9,7 +9,7 @@ import 'package:uuid/uuid.dart';
 /// Strict contract-v1 decoding; content digest is calculated locally, never supplied by the caller.
 class SqlOperationParamsReader {
   const SqlOperationParamsReader();
-  SqlOperationReference reference(Object? raw, {bool execution = false}) {
+  SqlOperationReference reference(Object? raw, {bool execution = false, bool protectedBatch = false}) {
     final p = _object(raw);
     _keys(p, {
       'contractVersion',
@@ -21,6 +21,7 @@ class SqlOperationParamsReader {
       'client_token',
       'clientToken',
       'auth',
+      if (protectedBatch) 'protectedOperation',
       if (execution) ...{'steps', 'maxAffectedRows', 'timeoutMs', 'expectedStructure'},
     });
     if (p['contractVersion'] != 1 || !Uuid.isValidUUID(fromString: _string(p['operationId']))) _invalid();
@@ -40,9 +41,16 @@ class SqlOperationParamsReader {
     );
   }
 
-  SqlOperationPlan plan(Object? raw) {
-    final ref = reference(raw, execution: true);
+  SqlOperationPlan plan(Object? raw, {String? protectedMethod}) {
+    final ref = reference(raw, execution: true, protectedBatch: protectedMethod != null);
     final p = _object(raw);
+    if (protectedMethod != null &&
+        (!const {'sql.executeBatch', 'sql.bulkInsert'}.contains(protectedMethod) ||
+            p['protectedOperation'] is! int ||
+            p['protectedOperation'] != 1 ||
+            ref.expectedSource == null)) {
+      _invalid();
+    }
     if (p.containsKey('expectedStructure') && ref.expectedSource == null) _invalid();
     if (utf8.encode(jsonEncode(p)).length > 2 * 1024 * 1024) _invalid();
     final max = _integer(p['maxAffectedRows'], 1, 100000);
@@ -57,7 +65,7 @@ class SqlOperationParamsReader {
       final id = _name(s['id']);
       if (previous.containsKey(id)) _invalid();
       final effect = SqlOperationEffect.values.where((e) => e.name == s['effect']).firstOrNull;
-      if (effect == null) _invalid();
+      if (effect == null || (protectedMethod == 'sql.bulkInsert' && effect != SqlOperationEffect.insert)) _invalid();
       final sql = _string(s['sql']);
       if (utf8.encode(sql).length > 1024 * 1024) _invalid();
       final params = <String, SqlOperationBinding>{};
@@ -107,6 +115,7 @@ class SqlOperationParamsReader {
       ..remove('client_token')
       ..remove('clientToken')
       ..remove('auth');
+    if (protectedMethod != null) executionContent['method'] = protectedMethod;
     return SqlOperationPlan(
       operationId: ref.operationId,
       fingerprint: ref.fingerprint,

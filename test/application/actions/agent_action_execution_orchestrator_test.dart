@@ -15,6 +15,248 @@ void main() {
   });
 
   group('AgentActionExecutionOrchestrator', () {
+    group('guarded admission', () {
+      late ControlledAgentActionLocalRunner runner;
+      late AgentActionExecutionOrchestrator orchestrator;
+      late AgentActionDefinition approved;
+
+      AgentActionDefinition withDigest(String name) {
+        final definition = AgentActionDefinition(
+          id: 'action',
+          name: name,
+          state: AgentActionState.active,
+          config: const CommandLineActionConfig(command: 'dir'),
+        );
+        return definition.copyWith(
+          definitionSnapshotHash: const AgentActionDefinitionSnapshotter().snapshotHash(definition),
+        );
+      }
+
+      AgentActionGatedExecutionContext context(AgentActionDefinition definition) =>
+          AgentActionGatedExecutionContext(definition: definition, runner: runner);
+
+      AgentActionExecutionRequest request(AgentActionDefinition definition) => AgentActionExecutionRequest(
+        actionId: definition.id,
+        source: AgentActionRequestSource.remoteHub,
+        idempotencyKey: 'same-key',
+        expectedDefinitionHash: definition.definitionSnapshotHash!.substring(7),
+      );
+
+      void expectMismatch(Object? error) {
+        expect(error, isA<ActionValidationFailure>());
+        final failure = error! as ActionValidationFailure;
+        expect(failure.context['reason'], 'ACTION_DEFINITION_MISMATCH');
+        expect(failure.context['retryable'], isFalse);
+      }
+
+      setUp(() {
+        approved = withDigest('Approved');
+        repository.definitions[approved.id] = approved;
+        runner = ControlledAgentActionLocalRunner();
+        orchestrator = AgentActionExecutionOrchestrator(repository, const Uuid());
+      });
+
+      test('a removed definition prevents queued work from reaching the runner', () async {
+        repository.definitions.remove(approved.id);
+        final result = await orchestrator.run(gatedContext: context(approved), request: request(approved));
+        final error = result.exceptionOrNull()! as ActionNotFoundFailure;
+        expect(error.context['action_id'], approved.id);
+        expect(runner.startedCount, 0);
+        expect(repository.savedExecutions.first.status, AgentActionExecutionStatus.queued);
+        expect(repository.savedExecutions.last.failureCode, error.code);
+      });
+
+      for (final change in ['disabled', 'elevated', 'replaced digest', 'stale queue snapshot']) {
+        test('blocks guarded execution before starting the runner after a change to $change', () async {
+          repository.definitions[approved.id] = switch (change) {
+            'disabled' => approved.copyWith(state: AgentActionState.disabled),
+            'elevated' => approved.copyWith(
+              policies: approved.policies.copyWith(elevated: const AgentActionElevatedPolicy(runElevated: true)),
+            ),
+            'replaced digest' => approved.copyWith(definitionSnapshotHash: 'sha256:${'b' * 64}'),
+            _ => approved,
+          };
+          final queued = change == 'stale queue snapshot' ? approved.copyWith(name: 'Stale') : approved;
+          final result = await orchestrator.run(gatedContext: context(queued), request: request(approved));
+          expectMismatch(result.exceptionOrNull());
+          expect(runner.startedCount, 0);
+          expect(repository.savedExecutions.last.failureCode, 'ACTION_VALIDATION_ERROR');
+        });
+      }
+
+      test('refuses stale approval when the configuration changes before leaving the queue', () async {
+        repository.definitions[approved.id] = approved.copyWith(name: 'Edited after approval');
+        final result = await orchestrator.run(gatedContext: context(approved), request: request(approved));
+        expectMismatch(result.exceptionOrNull());
+        expect(runner.startedCount, 0);
+        expect(repository.savedExecutions.first.status, AgentActionExecutionStatus.queued);
+        expect(repository.savedExecutions.last.failureCode, 'ACTION_VALIDATION_ERROR');
+      });
+
+      test('guarded execution stops after one failure even when remote retry is enabled', () async {
+        final configured = approved.copyWith(
+          policies: const AgentActionDefinitionPolicies(
+            retry: AgentActionRetryPolicy(maxAttempts: 2, allowRemote: true),
+          ),
+        );
+        final definition = configured.copyWith(
+          definitionSnapshotHash: const AgentActionDefinitionSnapshotter().snapshotHash(configured),
+        );
+        repository.definitions[definition.id] = definition;
+        final process = RetryThenSucceedAgentActionLocalRunner();
+        final result = await orchestrator.run(
+          gatedContext: AgentActionGatedExecutionContext(definition: definition, runner: process),
+          request: request(definition),
+        );
+        expect(process.callCount, 1);
+        expect(result.getOrThrow().status, AgentActionExecutionStatus.failed);
+        expect(repository.savedExecutions.last.exitCode, 1);
+      });
+
+      test('propagates receipt lookup failure without submitting a replacement execution', () async {
+        final store = _UnavailableHistory();
+        final execution = AgentActionExecutionOrchestrator(store, const Uuid());
+        final results = await Future.wait([
+          execution.run(gatedContext: context(approved), request: request(approved)),
+          execution.run(gatedContext: context(approved), request: request(approved)),
+        ]);
+        for (final result in results) {
+          expect(result.exceptionOrNull(), same(store.failure));
+        }
+        expect(store.lookups, 1);
+        expect(runner.startedCount, 0);
+        expect(store.savedExecutions, isEmpty);
+      });
+
+      test('a matching key and snapshot from a local run cannot satisfy remote admission', () async {
+        repository.executions['local'] = AgentActionExecution(
+          id: 'local',
+          actionId: approved.id,
+          actionType: approved.type,
+          status: AgentActionExecutionStatus.succeeded,
+          requestedAt: DateTime.utc(2026),
+          source: AgentActionRequestSource.localUi,
+          idempotencyKey: request(approved).idempotencyKey,
+          definitionSnapshotHash: approved.definitionSnapshotHash,
+        );
+        final result = await orchestrator.run(gatedContext: context(approved), request: request(approved));
+        expectMismatch(result.exceptionOrNull());
+        expect(runner.startedCount, 0);
+        expect(repository.savedExecutions, isEmpty);
+      });
+
+      Future<void> expectRunnerStarted(Future<Result<AgentActionExecution>> execution) async {
+        await Future.any<void>([waitForRunnerStarts(runner, 1), execution.then<void>((_) {})]);
+        expect(runner.startedCount, 1, reason: 'The approved action must reach the runner before finishing.');
+      }
+
+      void completeRunner() {
+        runner.completions.single.complete(
+          Success(
+            AgentActionProcessResult(
+              status: AgentActionExecutionStatus.succeeded,
+              exitCode: 0,
+              pid: 1234,
+              processStartedAt: DateTime.utc(2026),
+              finishedAt: DateTime.utc(2026, 1, 1, 0, 1),
+              stdout: AgentActionCapturedOutput.disabled,
+              stderr: AgentActionCapturedOutput.disabled,
+              redactionApplied: true,
+            ),
+          ),
+        );
+      }
+
+      test('[fault injection] rejects an inconsistent action ID while waiting for an in-flight receipt', () async {
+        final first = orchestrator.run(gatedContext: context(approved), request: request(approved));
+        await expectRunnerStarted(first);
+        final matching = orchestrator.run(gatedContext: context(approved), request: request(approved));
+        // Simulate a stale caller context. Keep the request, key and digest identical.
+        final stale = orchestrator.run(
+          gatedContext: context(approved.copyWith(id: 'other')),
+          request: request(approved),
+        );
+        completeRunner();
+        final original = (await first).getOrThrow();
+        final replay = await matching;
+        expect(replay.isSuccess(), isTrue);
+        expect(replay.getOrThrow().id, original.id);
+        expectMismatch((await stale).exceptionOrNull());
+        expect(runner.startedCount, 1);
+        expect(repository.executions.keys, [original.id]);
+      });
+
+      test('[fault injection] rejects a history response for another action with the same key and digest', () async {
+        AgentActionExecution receipt(String actionId) => AgentActionExecution(
+          id: 'receipt',
+          actionId: actionId,
+          actionType: approved.type,
+          status: AgentActionExecutionStatus.succeeded,
+          requestedAt: DateTime.utc(2026),
+          source: AgentActionRequestSource.remoteHub,
+          idempotencyKey: request(approved).idempotencyKey,
+          definitionSnapshotHash: approved.definitionSnapshotHash,
+        );
+        for (final id in [approved.id, 'other']) {
+          final store = _FixedHistory(receipt(id));
+          final execution = AgentActionExecutionOrchestrator(store, const Uuid());
+          final result = await execution.run(gatedContext: context(approved), request: request(approved));
+          expect(store.requestedAction, approved.id);
+          if (id == approved.id) {
+            expect(result.isSuccess(), isTrue);
+            expect(result.getOrThrow().id, store.receipt.id);
+          } else {
+            expectMismatch(result.exceptionOrNull());
+          }
+          expect(store.savedExecutions, isEmpty);
+          expect(runner.startedCount, 0);
+        }
+      });
+
+      test('a pending local execution cannot satisfy a concurrent guarded remote request', () async {
+        final local = orchestrator.run(
+          gatedContext: context(approved),
+          request: const AgentActionExecutionRequest(
+            actionId: 'action',
+            source: AgentActionRequestSource.localUi,
+            idempotencyKey: 'same-key',
+          ),
+        );
+        final remote = orchestrator.run(
+          gatedContext: context(approved),
+          request: request(approved).copyWith(returnWhenQueued: true),
+        );
+        await expectRunnerStarted(local);
+        completeRunner();
+        expect((await local).getOrThrow().source, AgentActionRequestSource.localUi);
+        expectMismatch((await remote).exceptionOrNull());
+        expect(runner.startedCount, 1);
+      });
+
+      test('never returns another revision from persisted or in-flight replay', () async {
+        final first = orchestrator.run(gatedContext: context(approved), request: request(approved));
+        await expectRunnerStarted(first);
+        final sameRevision = orchestrator.run(gatedContext: context(approved), request: request(approved));
+        final revised = withDigest('New approval');
+        repository.definitions[approved.id] = revised;
+        final persisted = await orchestrator.validateRemoteAdmission(
+          gatedContext: context(revised),
+          request: request(revised),
+        );
+        expectMismatch(persisted.exceptionOrNull());
+        final replay = orchestrator.run(gatedContext: context(revised), request: request(revised));
+        completeRunner();
+        final completed = (await first).getOrThrow();
+        expect(completed.definitionSnapshotHash, approved.definitionSnapshotHash);
+        final matching = await sameRevision;
+        expect(matching.isSuccess(), isTrue);
+        expect(matching.getOrThrow().id, completed.id);
+        expectMismatch((await replay).exceptionOrNull());
+        expect(runner.startedCount, 1);
+        expect(repository.executions, hasLength(1));
+      });
+    });
+
     test('faithful session cannot fall through legacy replay or text runner', () async {
       final runner = ControlledAgentActionLocalRunner();
       final orchestrator = AgentActionExecutionOrchestrator(repository, const Uuid());
@@ -482,6 +724,41 @@ void main() {
       expect(runner.startedCount, 0);
     });
   });
+}
+
+class _FixedHistory extends FakeAgentActionRepository {
+  _FixedHistory(this.receipt);
+  final AgentActionExecution receipt;
+  String? requestedAction;
+
+  @override
+  Future<Result<List<AgentActionExecution>>> listExecutions({
+    String? actionId,
+    String? idempotencyKey,
+    Set<AgentActionExecutionStatus>? statuses,
+    DateTime? requestedAfter,
+    int? limit,
+  }) async {
+    requestedAction = actionId;
+    return Success([receipt]);
+  }
+}
+
+class _UnavailableHistory extends FakeAgentActionRepository {
+  final failure = ActionRuntimeFailure('History unavailable');
+  int lookups = 0;
+
+  @override
+  Future<Result<List<AgentActionExecution>>> listExecutions({
+    String? actionId,
+    String? idempotencyKey,
+    Set<AgentActionExecutionStatus>? statuses,
+    DateTime? requestedAfter,
+    int? limit,
+  }) async {
+    lookups++;
+    return Failure(failure);
+  }
 }
 
 class _CountingCommandLineActionAdapter implements AgentActionAdapter {

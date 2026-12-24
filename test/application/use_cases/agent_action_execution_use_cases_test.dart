@@ -665,6 +665,71 @@ void main() {
       expect(repository.executions[queuedExecution.id]?.status, AgentActionExecutionStatus.succeeded);
     });
 
+    test('a guarded dispatch rechecks content after approval even if the stored digest is stale', () async {
+      final definition = AgentActionDefinition(
+        id: 'action-1',
+        name: 'Approved',
+        state: AgentActionState.active,
+        config: _structuredTestConfig,
+        policies: AgentActionDefinitionPolicies(
+          remote: AgentActionRemotePolicy(
+            isEnabled: true,
+            approvedAt: DateTime(2026, 5, 15, 8),
+            approvedBy: 'local-admin',
+          ),
+        ),
+      );
+      final digest = const AgentActionDefinitionSnapshotter().snapshotHash(definition);
+      final approved = definition.copyWith(definitionSnapshotHash: digest);
+      repository.definitions[approved.id] = approved;
+      final flags = FeatureFlags(InMemoryAppSettingsStore());
+      await flags.setEnableRemoteAgentActions(true);
+      final runner = RunAgentActionLocally(
+        repository,
+        AgentActionLocalRunnerRegistry([
+          FakeAgentActionLocalRunner(
+            actionType: AgentActionType.executable,
+            result: Failure(ActionRuntimeFailure('must not invoke runner')),
+          ),
+        ]),
+        const Uuid(),
+        featureFlags: flags,
+        now: () => DateTime(2026, 5, 15, 9),
+      );
+      final request = AgentActionExecutionRequest(
+        actionId: approved.id,
+        source: AgentActionRequestSource.remoteHub,
+        idempotencyKey: 'guarded',
+        expectedDefinitionHash: digest.substring(7),
+      );
+      final accepted = await runner.validateRemoteRun(request);
+      expect(accepted.isSuccess(), isTrue);
+      expect(accepted.getOrThrow().definitionSnapshotHash, digest);
+      for (final (candidate, stored) in [
+        (request.copyWith(source: AgentActionRequestSource.localUi), approved),
+        (request, approved.copyWith(id: 'different')),
+        (
+          request,
+          approved.copyWith(
+            policies: approved.policies.copyWith(elevated: const AgentActionElevatedPolicy(runElevated: true)),
+          ),
+        ),
+        (request, approved.copyWith(definitionSnapshotHash: 'sha256:${'b' * 64}')),
+      ]) {
+        repository.definitions[approved.id] = stored;
+        final rejected = await runner.validateRemoteRun(candidate);
+        expect(rejected.exceptionOrNull(), isA<ActionValidationFailure>());
+        final failure = rejected.exceptionOrNull()! as ActionValidationFailure;
+        expect(failure.context['reason'], 'ACTION_DEFINITION_MISMATCH');
+        expect(failure.context['retryable'], isFalse);
+      }
+      repository.definitions[approved.id] = approved.copyWith(name: 'Changed after approval');
+      final refusal = await runner(request);
+      expect(refusal.exceptionOrNull(), isA<ActionValidationFailure>());
+      expect((await runner.validateRemoteRun(request)).isError(), isTrue);
+      expect(repository.savedExecutions, isEmpty);
+    });
+
     test('should return validateRemoteRun summary without persisting an execution', () async {
       repository.definitions['action-1'] = AgentActionDefinition(
         id: 'action-1',
@@ -982,73 +1047,82 @@ void main() {
       expect(auditStore.rows.first.traceId, 'trace-lifecycle');
     });
 
-    test('should treat validateRemoteRun as would replay when same idempotency run is in flight', () async {
-      repository.definitions['action-1'] = AgentActionDefinition(
-        id: 'action-1',
-        name: 'Run command',
-        state: AgentActionState.active,
-        config: _structuredTestConfig,
-        definitionSnapshotHash: 'snap-in-flight',
-        policies: AgentActionDefinitionPolicies(
-          remote: AgentActionRemotePolicy(
-            isEnabled: true,
-            approvedAt: DateTime(2026, 5, 15, 8),
-            approvedBy: 'local-admin',
+    for (final guarded in [false, true]) {
+      test('identifies in-flight replay and recovers the queued ID for guarded requests (guarded=$guarded)', () async {
+        repository.definitions['action-1'] = AgentActionDefinition(
+          id: 'action-1',
+          name: 'Run command',
+          state: AgentActionState.active,
+          config: _structuredTestConfig,
+          definitionSnapshotHash: 'snap-in-flight',
+          policies: AgentActionDefinitionPolicies(
+            remote: AgentActionRemotePolicy(
+              isEnabled: true,
+              approvedAt: DateTime(2026, 5, 15, 8),
+              approvedBy: 'local-admin',
+            ),
           ),
-        ),
-      );
-      final flags = FeatureFlags(InMemoryAppSettingsStore());
-      await flags.setEnableRemoteAgentActions(true);
-      final runner = ControlledAgentActionLocalRunner(
-        actionType: AgentActionType.executable,
-      );
-      final useCase = RunAgentActionLocally(
-        repository,
-        AgentActionLocalRunnerRegistry([runner]),
-        const Uuid(),
-        featureFlags: flags,
-        now: () => DateTime(2026, 5, 15, 9),
-      );
+        );
+        final active = repository.definitions['action-1']!;
+        final hash = const AgentActionDefinitionSnapshotter().snapshotHash(active);
+        if (guarded) repository.definitions['action-1'] = active.copyWith(definitionSnapshotHash: hash);
+        final flags = FeatureFlags(InMemoryAppSettingsStore());
+        await flags.setEnableRemoteAgentActions(true);
+        final runner = ControlledAgentActionLocalRunner(
+          actionType: AgentActionType.executable,
+        );
+        final useCase = RunAgentActionLocally(
+          repository,
+          AgentActionLocalRunnerRegistry([runner]),
+          const Uuid(),
+          featureFlags: flags,
+          now: () => DateTime(2026, 5, 15, 9),
+        );
 
-      await useCase(
-        const AgentActionExecutionRequest(
-          actionId: 'action-1',
-          source: AgentActionRequestSource.remoteHub,
-          idempotencyKey: 'idem-in-flight',
-          returnWhenQueued: true,
-        ),
-      );
-      await waitForRunnerStarts(runner, 1);
-
-      final validateResult = await useCase.validateRemoteRun(
-        const AgentActionExecutionRequest(
-          actionId: 'action-1',
-          source: AgentActionRequestSource.remoteHub,
-          idempotencyKey: 'idem-in-flight',
-        ),
-      );
-
-      expect(validateResult.isSuccess(), isTrue);
-      final summary = validateResult.getOrThrow();
-      expect(summary.wouldReplayExistingExecution, isTrue);
-      expect(summary.existingExecutionId, isNull);
-
-      runner.completions.first.complete(
-        Success(
-          AgentActionProcessResult(
-            status: AgentActionExecutionStatus.succeeded,
-            pid: 1234,
-            exitCode: 0,
-            processStartedAt: DateTime(2026, 5, 15, 10),
-            finishedAt: DateTime(2026, 5, 15, 10, 1),
-            stdout: AgentActionCapturedOutput.disabled,
-            stderr: AgentActionCapturedOutput.disabled,
-            redactionApplied: true,
+        final queued = await useCase(
+          AgentActionExecutionRequest(
+            expectedDefinitionHash: guarded ? hash.substring(7) : null,
+            actionId: 'action-1',
+            source: AgentActionRequestSource.remoteHub,
+            idempotencyKey: 'idem-in-flight',
+            returnWhenQueued: true,
           ),
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-    });
+        );
+        expect(queued.isSuccess(), isTrue);
+        await Future.any<void>([waitForRunnerStarts(runner, 1), repository.firstExecutionFailure.future]);
+        expect(runner.startedCount, 1, reason: 'The queued action must start before replay validation.');
+
+        final validateResult = await useCase.validateRemoteRun(
+          AgentActionExecutionRequest(
+            expectedDefinitionHash: guarded ? hash.substring(7) : null,
+            actionId: 'action-1',
+            source: AgentActionRequestSource.remoteHub,
+            idempotencyKey: 'idem-in-flight',
+          ),
+        );
+
+        expect(validateResult.isSuccess(), isTrue);
+        final summary = validateResult.getOrThrow();
+        expect(summary.wouldReplayExistingExecution, isTrue);
+        expect(summary.existingExecutionId, guarded ? queued.getOrThrow().id : null);
+
+        runner.completions.first.complete(
+          Success(
+            AgentActionProcessResult(
+              status: AgentActionExecutionStatus.succeeded,
+              pid: 1234,
+              exitCode: 0,
+              processStartedAt: DateTime(2026, 5, 15, 10),
+              finishedAt: DateTime(2026, 5, 15, 10, 1),
+              stdout: AgentActionCapturedOutput.disabled,
+              stderr: AgentActionCapturedOutput.disabled,
+              redactionApplied: true,
+            ),
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+      });
+    }
 
     test('should persist failed execution when local runner fails', () async {
       repository.definitions['action-1'] = const AgentActionDefinition(

@@ -1,12 +1,71 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plug_agente/domain/errors/failures.dart' show ValidationFailure;
+import 'package:plug_agente/domain/protocol/protocol_capabilities.dart';
+import 'package:plug_agente/domain/protocol/rpc_error_code.dart';
 import 'package:plug_agente/infrastructure/external_services/sql_operation_connection_string.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_method_schema_catalog.dart';
+import 'package:plug_agente/infrastructure/validation/rpc_request_schema_validator.dart';
 import 'package:plug_agente/infrastructure/validation/schema_loader.dart';
 
 import '../../application/services/sql_operation_executor_test.dart' show envelope;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('protected wire plans require marker and source; legacy shapes stay separate', () async {
+    final loader = TransportSchemaLoader();
+    await loader.loadAll();
+    final raw = envelope()
+      ..['protectedOperation'] = 1
+      ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
+    expect(loader.get(TransportSchemaIds.paramsSqlOperationExecute)!.validate(raw).isValid, isFalse);
+    for (final method in ['sql.bulkInsert', 'sql.executeBatch']) {
+      const catalog = RpcMethodSchemaCatalog();
+      const gate = RpcRequestSchemaValidator();
+      final request = {'id': 'id', 'method': method, 'params': raw, 'jsonrpc': '2.0'};
+      const limits = TransportLimits(maxBatchSize: 2);
+      expect(gate.validateSingle(request, limits: limits).isSuccess(), isTrue);
+      expect(gate.validateSingle({...request}..remove('id')).isError(), isTrue);
+      for (final change in <Map<String, dynamic>>[
+        {'protectedOperation': 1.0},
+        {'protectedOperation': 2},
+        {'expectedSource': 'invalid'},
+        {'steps': 'invalid'},
+        {
+          'steps': [...raw['steps'] as List, (raw['steps'] as List).first],
+        },
+      ]) {
+        final rejected = gate.validateSingle({
+          ...request,
+          'params': {...raw, ...change},
+        }, limits: limits);
+        final failure = rejected.exceptionOrNull()! as ValidationFailure;
+        expect(failure.context['rpc_error_code'], RpcErrorCode.invalidRequest);
+        expect(failure.message, 'Invalid protected SQL operation');
+      }
+      final schema = loader.get(catalog.paramsSchemaFor(method)!)!;
+      expect(schema.validate(raw).isValid, isTrue, reason: schema.validate(raw).errors.toString());
+      expect(schema.validate({...raw}..remove('expectedSource')).isValid, isFalse);
+      expect(schema.validate({...raw}..remove('protectedOperation')).isValid, isFalse);
+      expect(schema.validate({...raw, 'protectedOperation': 2}).isValid, isFalse);
+      expect(schema.validate({...raw, 'commands': <Object?>[]}).isValid, isFalse);
+      expect(schema.validate({...raw, 'steps': <Object?>[]}).isValid, isFalse);
+      final result = loader.get(catalog.resultSchemaFor(method)!)!;
+      expect(
+        result.validate({
+          'operationId': raw['operationId'],
+          'fingerprint': raw['fingerprint'],
+          'executionId': 'execution',
+          'state': 'resultado_desconhecido',
+          'directlyAffectedRows': null,
+          'updatedAt': '2026-10-10T00:00:00Z',
+        }).isValid,
+        isTrue,
+      );
+    }
+    ((raw['steps'] as List).first as Map)['effect'] = 'update';
+    expect(loader.get(TransportSchemaIds.paramsSqlBulkInsert)!.validate(raw).isValid, isFalse);
+  });
+
   test('all three RPC methods have real bundled strict request/result schemas', () async {
     final loader = TransportSchemaLoader();
     await loader.loadAll();

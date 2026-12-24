@@ -286,7 +286,13 @@ class ProtocolNegotiator implements IProtocolNegotiator {
       negotiated[TransportExtensionNegotiation.healthPiggyback] = healthPiggyback;
     }
 
-    for (final extension in ['sourceDiscovery', 'sourceIdentity', 'sourceSchema', 'sourceConstraints']) {
+    for (final extension in [
+      'sourceDiscovery',
+      'sourceIdentity',
+      'sourceSchema',
+      'sourceConstraints',
+      'actionDefinitionGuard',
+    ]) {
       if (agentExtensions[extension] == 1 && serverExtensions[extension] == 1) {
         negotiated[extension] = 1;
       }

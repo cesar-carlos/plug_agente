@@ -7,9 +7,15 @@ import '../services/sql_operation_executor_test.dart' show envelope;
 
 void main() {
   const reader = SqlOperationParamsReader();
+  SqlOperationPlan acceptedPlan(Map<String, dynamic> raw) {
+    late final SqlOperationPlan plan;
+    expect(() => plan = reader.plan(raw), returnsNormally);
+    return plan;
+  }
+
   test('locally calculated content hash ignores credential aliases and key order only', () {
     final raw = envelope();
-    final a = reader.plan(raw);
+    final a = acceptedPlan(raw);
     final reordered = Map<String, dynamic>.fromEntries(raw.entries.toList().reversed)..['client_token'] = 'token';
     expect(reader.plan(reordered).contentHash, a.contentHash);
     reordered['maxAffectedRows'] = 3;
@@ -18,7 +24,7 @@ void main() {
   test('native source identity participates in local content hash; reference does not open a connection', () {
     final raw = envelope();
     raw['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
-    final first = reader.plan(raw);
+    final first = acceptedPlan(raw);
     expect(first.expectedSource!.identityHash, 'a' * 64);
     raw['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'b' * 64};
     expect(reader.plan(raw).contentHash, isNot(first.contentHash));
@@ -37,9 +43,27 @@ void main() {
         },
       ],
     };
+  test('protected admission validates route, marker type, version and source independently', () {
+    final raw = envelope()
+      ..['protectedOperation'] = 1
+      ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
+    const batch = 'sql.executeBatch';
+    late final SqlOperationPlan accepted;
+    expect(() => accepted = reader.plan(raw, protectedMethod: batch), returnsNormally);
+    expect(accepted.expectedSource?.identityHash, 'a' * 64);
+    final invalid = throwsA(isA<SqlOperationFailure>().having((e) => e.code, 'code', 'SQL_OPERATION_INVALID'));
+    expect(() => reader.plan(raw, protectedMethod: 'sql.execute'), invalid);
+    expect(() => reader.plan({...raw}..remove('expectedSource'), protectedMethod: batch), invalid);
+    for (final marker in [null, true, '1', 1.0, 2]) {
+      expect(() => reader.plan({...raw, 'protectedOperation': marker}, protectedMethod: batch), invalid);
+    }
+    ((raw['steps'] as List).first as Map)['effect'] = 'unknown';
+    expect(() => reader.plan(raw, protectedMethod: batch), invalid);
+  });
+
   test('structural expectation is hashed, requires identity and is execution-only', () {
     final raw = guarded();
-    final first = reader.plan(raw);
+    final first = acceptedPlan(raw);
     expect(first.expectedStructure!.resources.single.resource.name, 'parent');
     final resources = (raw['expectedStructure'] as Map)['resources'] as List;
     final columns = (resources.single as Map)['columns'] as List;
@@ -50,7 +74,7 @@ void main() {
     expect(() => reader.plan(raw), throwsA(isA<SqlOperationFailure>()));
   });
   test('structural and second identity queries consume the operation statement budget', () {
-    final plan = reader.plan(guarded());
+    final plan = acceptedPlan(guarded());
     expect(plan.nativeStatementCount('postgres'), 6);
     expect(plan.nativeStatementCount('mssql'), 8);
   });

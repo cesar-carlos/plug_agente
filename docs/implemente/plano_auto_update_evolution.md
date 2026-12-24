@@ -264,7 +264,7 @@ historicas, sem substituir a homologacao do novo aplicativo instalado.
    continuam bloqueados. Diagnosticos ao hub continuam no-op.
 
 Usar exclusivamente as fixtures privadas previstas nas rules canonicas
-[project_specifics.mdc](../../.cursor/rules/project_specifics.mdc) e no procedimento
+[Windows lifecycle](../../.cursor/rules/plug/windows_lifecycle.md) e no procedimento
 historico abaixo. Nenhuma instalacao, alteracao de perfil operacional ou elevacao
 para instalar servicos fez parte desta correcao.
 

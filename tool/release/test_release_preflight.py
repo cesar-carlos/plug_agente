@@ -13,6 +13,15 @@ from tool.release import release_preflight
 
 
 class ReleasePreflightTests(unittest.TestCase):
+    def test_installer_and_preflight_locate_inno_7_outside_path(self):
+        from installer import build_installer
+
+        compiler = r"C:\Program Files\Inno Setup 7\ISCC.exe"
+        with (patch("shutil.which", return_value=None),
+              patch.object(Path, "exists", autospec=True, side_effect=lambda p: str(p) == compiler)):
+            self.assertEqual(release_preflight.find_iscc(), compiler)
+            self.assertEqual(build_installer.find_iscc(), compiler)
+
     def test_full_suite_covers_architecture_without_second_invocation(self):
         args = release_preflight.build_parser().parse_args(['--tests-ci', '--architecture'])
         with (patch.object(release_preflight, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='OK')) as run,

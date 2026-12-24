@@ -7,6 +7,7 @@ class AgentActionExecutionRequest {
   const AgentActionExecutionRequest({
     required this.actionId,
     required this.source,
+    this.expectedDefinitionHash,
     this.idempotencyKey,
     this.requestedBy,
     this.traceId,
@@ -24,6 +25,7 @@ class AgentActionExecutionRequest {
 
   final String actionId;
   final AgentActionRequestSource source;
+  final String? expectedDefinitionHash;
   final String? idempotencyKey;
   final String? requestedBy;
   final String? traceId;
@@ -62,6 +64,7 @@ class AgentActionExecutionRequest {
   }) {
     return AgentActionExecutionRequest(
       actionId: actionId ?? this.actionId,
+      expectedDefinitionHash: expectedDefinitionHash,
       ioSession: ioSession ?? this.ioSession,
       source: source ?? this.source,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
@@ -110,6 +113,7 @@ class AgentActionExecution {
     this.processCommandPreview,
     this.stdoutText,
     this.stderrText,
+    this.consumeGuardedKey = false,
     this.stdoutTruncated = false,
     this.stderrTruncated = false,
     this.stdoutStoredInChunks = false,
@@ -149,6 +153,9 @@ class AgentActionExecution {
   final String? processCommandPreview;
   final String? stdoutText;
   final String? stderrText;
+
+  /// One-time admission instruction. Only the initial queue insert carries it.
+  final bool consumeGuardedKey;
   final bool stdoutTruncated;
   final bool stderrTruncated;
   final bool stdoutStoredInChunks;

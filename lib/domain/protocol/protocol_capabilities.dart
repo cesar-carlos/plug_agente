@@ -85,6 +85,7 @@ class ProtocolCapabilities {
     if (sqlOperations != null) extensions['sqlOperations'] = sqlOperations;
     if (agentActions != null) {
       extensions['agentActions'] = agentActions;
+      extensions['actionDefinitionGuard'] = 1;
     }
     if (parallelBatchDispatch != null) {
       extensions['parallelBatchDispatch'] = parallelBatchDispatch;

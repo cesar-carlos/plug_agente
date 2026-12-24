@@ -79,6 +79,10 @@ tag, acionar o workflow, publicar uma release ou atualizar o appcast.
 O pacote mantém o feed padrão se o ambiente não definir outro. O teste
 local não autoriza distribuição nem habilita a aplicação automática.
 
+For an agent replacement test, record the full build number and source commit.
+Follow the [recovery checks](../testing/e2e_hub.md#agent-installation-recovery)
+to verify both the original ID and provisional cleanup.
+
 <a id="bloqueio-coordenado-persona-v2"></a>
 
 ## Release eligibility

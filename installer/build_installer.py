@@ -7,7 +7,7 @@ Opcional: --sync-version executa update_version.py antes do build.
 
 Saida: installer/dist/PlugAgente-Setup-{versao}.exe
 
-Requisitos: Flutter no PATH, Inno Setup 6 (ISCC no PATH ou em Program Files).
+Requisitos: Flutter no PATH, Inno Setup 6 ou 7 (ISCC no PATH ou em Program Files).
 Execute a partir da raiz: python installer/build_installer.py
 """
 
@@ -45,6 +45,7 @@ ISCC_PATHS = [
     "ISCC",
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     r"C:\Program Files\Inno Setup 6\ISCC.exe",
+    r"C:\Program Files\Inno Setup 7\ISCC.exe",
 ]
 
 SIGNTOOL_PATHS = [

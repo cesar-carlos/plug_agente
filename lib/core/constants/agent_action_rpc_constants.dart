@@ -2,6 +2,15 @@ import 'package:plug_agente/core/constants/agent_action_policy_defaults.dart';
 
 /// Limits and JSON-RPC method names for remote agent actions (`agent.action.*`).
 abstract final class AgentActionRpcConstants {
+  static const expectedHash = 'expected_definition_hash';
+  static final _hexDigest = RegExp(r'^[0-9a-f]{64}$');
+
+  static bool validDefinitionGuard(Map<String, dynamic> params) {
+    if (!params.containsKey(expectedHash)) return true;
+    final hash = params[expectedHash];
+    return hash is String && hash.length == 64 && _hexDigest.hasMatch(hash) && !params.containsKey('io');
+  }
+
   /// Reserved JSON-RPC error band for future dedicated agent-action codes.
   /// MVP 3 reuses shared codes (-32001..-32015, -32602) with `category: action`.
   static const int reservedDomainErrorCodeMin = -32299;

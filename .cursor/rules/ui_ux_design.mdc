@@ -1,6 +1,6 @@
 ---
 description: UI/UX design principles for Windows desktop apps
-globs: ["lib/presentation/**/*.dart", "lib/shared/**/*.dart"]
+globs: ["lib/presentation/app/**/*.dart", "lib/presentation/pages/**/*.dart", "lib/presentation/widgets/**/*.dart", "lib/shared/widgets/**/*.dart"]
 alwaysApply: false
 ---
 

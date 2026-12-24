@@ -33,6 +33,7 @@ ISCC_PATHS = [
     "ISCC",
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     r"C:\Program Files\Inno Setup 6\ISCC.exe",
+    r"C:\Program Files\Inno Setup 7\ISCC.exe",
 ]
 
 

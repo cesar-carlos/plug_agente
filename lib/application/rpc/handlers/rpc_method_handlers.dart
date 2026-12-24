@@ -177,6 +177,26 @@ class ClientTokenPolicyRpcHandler extends _OperationsRpcMethodHandler {
   }
 }
 
+RpcResponse? _definitionGuardRefusal(RpcRequest request, RpcDispatchContext context) {
+  final params = request.params;
+  if (params is! Map || !params.containsKey(AgentActionRpcConstants.expectedHash)) return null;
+  final guard = context.negotiatedExtensions['actionDefinitionGuard'];
+  if (guard is int && guard == 1 && context.actionIo?.isBatch != true) return null;
+  const code = RpcErrorCode.invalidParams;
+  return RpcResponse.error(
+    id: request.id,
+    error: RpcError(
+      code: code,
+      message: RpcErrorCode.getMessage(code),
+      data: RpcErrorCode.buildErrorData(
+        code: code,
+        technicalMessage: 'Guarded action requires actionDefinitionGuard v1 and a single request.',
+        reason: 'CAPABILITY_UNAVAILABLE',
+      ),
+    ),
+  );
+}
+
 class AgentActionRunRpcHandler extends _OperationsRpcMethodHandler {
   const AgentActionRunRpcHandler(super.operations);
 
@@ -185,6 +205,8 @@ class AgentActionRunRpcHandler extends _OperationsRpcMethodHandler {
 
   @override
   Future<RpcResponse> handle(RpcRequest request, RpcDispatchContext context) {
+    final refusal = _definitionGuardRefusal(request, context);
+    if (refusal != null) return Future.value(refusal);
     return operations.handleAgentActionRun(
       request,
       context.agentId,
@@ -201,6 +223,8 @@ class AgentActionValidateRunRpcHandler extends _OperationsRpcMethodHandler {
 
   @override
   Future<RpcResponse> handle(RpcRequest request, RpcDispatchContext context) {
+    final refusal = _definitionGuardRefusal(request, context);
+    if (refusal != null) return Future.value(refusal);
     return operations.handleAgentActionValidateRun(
       request,
       context.agentId,

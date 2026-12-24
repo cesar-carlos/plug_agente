@@ -10,6 +10,21 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## Unreleased
 
+- Bind remote actions to the approved definition, require individual requests
+  and prevent local executions from satisfying remote retries.
+- Route protected SQL batches through the operation journal with negotiated
+  limits, source checks and no automatic replay.
+- Detect Inno Setup 7 in its standard Windows directory during installer
+  preparation and validation.
+
+- Recover the original agent ID after reinstalling with owner authentication
+  and explicit confirmation. Preserve hub links, block replacement of an
+  online agent and distinguish a duplicate CPF/CNPJ from a stale profile.
+  Profile reload now reads the agent catalog.
+- Allow a compatible hub to retire the new installation's empty provisional
+  record after the original agent reconnects. Keep records with dependencies
+  or uncertain ownership. See the [recovery guide](docs/install/installation_guide.md#recover-the-original-agent-id).
+
 - Preserve the queue reservation and cancellation handle after a runtime
   observation error when root exit or an empty process tree is unconfirmed.
   A later confirmed cancellation can release ownership safely.

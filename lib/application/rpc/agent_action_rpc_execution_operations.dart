@@ -13,6 +13,7 @@ import 'package:plug_agente/core/constants/agent_action_captured_output_constant
 import 'package:plug_agente/core/constants/agent_action_rpc_constants.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/entities/client_token_policy.dart';
+import 'package:plug_agente/domain/entities/client_token_runtime_restrictions.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:result_dart/result_dart.dart';
@@ -44,6 +45,12 @@ class AgentActionRpcExecutionOperations {
   final GetAgentActionExecution? _getAgentActionExecution;
   final SliceAgentActionCapturedOutput? _sliceAgentActionCapturedOutput;
   final GetAgentActionDefinition? _getAgentActionDefinition;
+
+  bool _hasGuardedAuthority(ClientTokenPolicy? policy, String actionId) {
+    if (policy == null || policy.clientId.trim().isEmpty) return false;
+    final restrictions = ClientTokenRuntimeRestrictions.fromPayload(policy.payload);
+    return restrictions.hasAgentActionOperationScope && restrictions.actionIds.contains(actionId);
+  }
 
   Future<RpcResponse> handleAgentActionRun(
     RpcRequest request,
@@ -92,6 +99,8 @@ class AgentActionRpcExecutionOperations {
         );
       } else if (request.params is! Map<String, dynamic>) {
         response = _infrastructure.support.invalidParams(request, 'params must be an object');
+      } else if (!AgentActionRpcConstants.validDefinitionGuard(request.params as Map<String, dynamic>)) {
+        response = _infrastructure.support.invalidParams(request, 'Invalid action definition guard');
       } else if (actionId.isEmpty) {
         response = _infrastructure.support.invalidParams(request, 'params.action_id is required');
       } else {
@@ -107,13 +116,17 @@ class AgentActionRpcExecutionOperations {
         tokenPolicyForAudit = auth.policy;
         if (auth.denied != null) {
           response = auth.denied!;
+        } else if (params.containsKey(AgentActionRpcConstants.expectedHash) &&
+            (!hadCredential || !_hasGuardedAuthority(auth.policy, actionId))) {
+          response = _infrastructure.support.invalidParams(request, 'Guarded action requires Client authorization.');
         } else {
           final traceId = _infrastructure.resolvedRemoteAgentActionTraceId(request);
           final requestedBy = _infrastructure.resolvedRemoteAgentActionRequestedBy(request);
           String? idempotencyKeyForCache;
           var idempotencyFingerprint = '';
           RpcResponse? idempotentEarly;
-          if (idempotencyKey.isNotEmpty &&
+          if (!params.containsKey(AgentActionRpcConstants.expectedHash) &&
+              idempotencyKey.isNotEmpty &&
               _infrastructure.featureFlags.enableSocketIdempotency &&
               _infrastructure.idempotencyStore != null) {
             idempotencyKeyForCache = idempotencyKey;
@@ -150,18 +163,30 @@ class AgentActionRpcExecutionOperations {
                 idempotencyFingerprint: idempotencyFingerprint,
                 idempotentCachePrefetched: idempotencyKeyForCache != null,
                 execute: () async {
-                  final result = await runner(
-                    actionId: actionId,
-                    idempotencyKey: idempotencyKey,
-                    triggerId: triggerId,
-                    requestedBy: requestedBy,
-                    traceId: traceId,
-                  );
+                  final expected = params[AgentActionRpcConstants.expectedHash] as String?;
+                  final result = expected == null
+                      ? await runner(
+                          actionId: actionId,
+                          idempotencyKey: idempotencyKey,
+                          triggerId: triggerId,
+                          requestedBy: requestedBy,
+                          traceId: traceId,
+                        )
+                      : await runner(
+                          expectedDefinitionHash: expected,
+                          actionId: actionId,
+                          idempotencyKey: idempotencyKey,
+                          triggerId: triggerId,
+                          requestedBy: requestedBy,
+                          traceId: traceId,
+                        );
                   return result.fold<Future<RpcResponse>>(
                     (execution) async => RpcResponse.success(
                       id: request.id,
                       result: agentActionExecutionToGetExecutionResult(
                         execution,
+                        exposeStdout: expected == null,
+                        exposeStderr: expected == null,
                         sanitizeForRemoteHub: true,
                       ),
                     ),
@@ -243,6 +268,8 @@ class AgentActionRpcExecutionOperations {
         );
       } else if (request.params is! Map<String, dynamic>) {
         response = _infrastructure.support.invalidParams(request, 'params must be an object');
+      } else if (!AgentActionRpcConstants.validDefinitionGuard(request.params as Map<String, dynamic>)) {
+        response = _infrastructure.support.invalidParams(request, 'Invalid action definition guard');
       } else if (actionId.isEmpty) {
         response = _infrastructure.support.invalidParams(request, 'params.action_id is required');
       } else {
@@ -258,6 +285,9 @@ class AgentActionRpcExecutionOperations {
         tokenPolicyForAudit = auth.policy;
         if (auth.denied != null) {
           response = auth.denied!;
+        } else if (params.containsKey(AgentActionRpcConstants.expectedHash) &&
+            (!hadCredential || !_hasGuardedAuthority(auth.policy, actionId))) {
+          response = _infrastructure.support.invalidParams(request, 'Guarded action requires Client authorization.');
         } else if (await _remoteTriggerAdmissionGate(request: request, actionId: actionId)
             case final RpcResponse triggerDenied) {
           response = triggerDenied;
@@ -276,10 +306,12 @@ class AgentActionRpcExecutionOperations {
             final requestedBy = _infrastructure.resolvedRemoteAgentActionRequestedBy(request);
             // validateRun does not use the RPC transport idempotency cache;
             // business-level idempotency remains inside validateRemoteRun.
+            final expected = params[AgentActionRpcConstants.expectedHash] as String?;
             final result = await runner.validateRemoteRun(
               AgentActionExecutionRequest(
                 actionId: actionId,
                 source: AgentActionRequestSource.remoteHub,
+                expectedDefinitionHash: expected,
                 idempotencyKey: idempotencyKey,
                 requestedBy: requestedBy,
                 traceId: traceId,
@@ -288,7 +320,10 @@ class AgentActionRpcExecutionOperations {
             response = await result.fold<Future<RpcResponse>>(
               (summary) async => RpcResponse.success(
                 id: request.id,
-                result: summary.toRpcResultJson(),
+                result: <String, dynamic>{
+                  ...summary.toRpcResultJson(),
+                  if (expected != null) 'definition_guard_version': 1,
+                },
               ),
               (failure) async => RpcResponse.error(
                 id: request.id,
