@@ -73,7 +73,24 @@ class Stop:
     pair: Pair | None = None
 
 
-def select_stops(sources, targets, decisions: dict[int, Decision], *, pairs=False) -> list[Stop]:
+def directions(decision, index, assessment):
+    if decision.ambiguous or decision.coupled or not assessment.pair:
+        return
+    if assessment.status == "defensive":
+        pair = select_pair(decision, index, assessment)
+        if not pair:
+            return
+        fault = pair.fault_test
+    elif assessment.status in {"strict", "short-circuit"}:
+        fault = None
+    else:
+        return
+    a, b = assessment.pair
+    for source, target in ((a, b), (b, a)):
+        yield Pair(decision, index, source, target, fault)
+
+
+def select_stops(sources, targets, decisions: dict[int, Decision], *, pairs=False, bidirectional=False) -> list[Stop]:
     parsed = parse_dart({path: sources[path] for path in targets if targets[path]}, probes=True)
     groups = {(path, tuple(map(tuple, group["leaves"]))): group
               for path, result in parsed.items() for group in result["decisions"]}
@@ -83,6 +100,17 @@ def select_stops(sources, targets, decisions: dict[int, Decision], *, pairs=Fals
         numeric = {(row[2], row[3]) for row in group["mutations"]}
         for i, (line, col, start, end) in enumerate(decision.leaves):
             assessment = assess(decision, i)
+            if bidirectional:
+                options = list(directions(decision, i, assessment))
+                if not options:
+                    print(f"  {decision.path}:{line}:{col} no reliable pair. Review both directions manually.")
+                for pair in options:
+                    if group["guardBypass"][i] == pair.force:
+                        print(f"  {decision.path}:{line}:{col} {pair.source[i]}->{pair.force} protected guard")
+                        continue
+                    stops.append(Stop(decision.path, key, i, line, col, start, end,
+                                      (group["start"], group["end"]), pair.force, group.get("scope"), pair))
+                continue
             if (start, end) in numeric:
                 continue
             if pairs:
@@ -109,6 +137,7 @@ def instrument(sources, stops: list[Stop], nonce: str):
     edits = defaultdict(lambda: defaultdict(list))
     switches = defaultdict(list)
     seen = set()
+    wrapped = set()
     selected = {(s.group, s.index) for s in stops}
     for number, stop in enumerate(stops):
         positions = edits[stop.path]
@@ -126,14 +155,18 @@ def instrument(sources, stops: list[Stop], nonce: str):
                         wrap(positions, start, end, nonce, f"g{stop.group}{frame}:{index}")
         # The original expression runs once. The extra branch retains Dart's
         # promotion for the continuing path. X proves the value actually changed.
-        positions[stop.start].append("(")
-        key = f"g{stop.group}{frame}:{stop.index}" if stop.pair else f"s{number}{frame}:"
-        wrap(positions, stop.start, stop.end, nonce, key)
+        # Opposite switches share one evaluation and one raw trace marker.
+        if (stop.group, stop.index) not in wrapped:
+            wrapped.add((stop.group, stop.index))
+            positions[stop.start].append("(")
+            key = f"g{stop.group}{frame}:{stop.index}" if stop.pair else f"s{number}{frame}:"
+            wrap(positions, stop.start, stop.end, nonce, key)
+            positions[stop.end].insert(1, ")")
         # Test helpers may re-export several instrumented libraries together.
         switches[stop.path].append(f"bool active{nonce}_{number} = false;\n")
         switch = f"(active{nonce}_{number} && _observe{nonce}('s{number}{frame}:X'))"
         op = " || " if stop.force == "T" else " && !"
-        positions[stop.end].insert(1, op + switch + ")")
+        positions[stop.end].insert(1, op + switch)
     return {path: rewrite(sources[path], positions, nonce) + "".join(switches[path])
             for path, positions in edits.items()}
 
@@ -206,15 +239,48 @@ def eligible(key, paths, pair):
     return "[fault injection]" not in key[1] and (pair.source, False) in paths
 
 
-def evaluate_pair(control, first, repeat, pair):
+def selected_names(control, pair):
+    names = set()
+    for key, trace in control.traces.items():
+        paths = vectors(trace, pair, active=False)
+        if paths is None:
+            raise ValueError(f"Invalid control path in {key[0]}")
+        if eligible(key, paths, pair):
+            names.add(key[1])
+    return names
+
+
+def all_masked(before, after, pair):
+    if len(before) != len(after):
+        return False
+    for (original, _), (mutated, fired) in zip(before, after):
+        if not fired:
+            if original != mutated:
+                return False
+            continue
+        if (original[pair.index] != pair.source[pair.index]
+                or original[:pair.index] != mutated[:pair.index]
+                or pair.decision.paths[original] != pair.decision.paths[mutated]):
+            return False
+    return True
+
+
+def evaluate_pair(control, first, repeat, pair, *, scoped=False):
     if not first or first != repeat or control.failures or first.traces.keys() != control.traces.keys():
         return "inconclusive", None
     flipped = set()
     witnesses = set()
+    masked = set()
     for key, trace in control.traces.items():
         before = vectors(trace, pair, active=False)
+        if before is None:
+            return "inconclusive", None
+        if scoped and not eligible(key, before, pair):
+            if first.traces[key] != trace or key in first.failures:
+                return "inconclusive", None
+            continue
         after = vectors(first.traces[key], pair, active=True)
-        if before is None or after is None:
+        if after is None:
             return "inconclusive", None
         for (original, _), (mutated, fired) in zip(before, after):
             if original == mutated and not fired:
@@ -223,7 +289,10 @@ def evaluate_pair(control, first, repeat, pair):
                 flipped.add(key)
                 if eligible(key, before, pair):
                     witnesses.add(key)
-            elif fired and not pair.fault_test and "-" in original:
+            elif (fired and original == pair.source and eligible(key, before, pair)
+                  and all_masked(before, after, pair)):
+                masked.add(key)
+            elif fired and pair.index == len(original) - 1 and not pair.fault_test and "-" in original:
                 # Another test may skip an earlier operand (e.g. run vs
                 # validateRun). Account for its failure only if the same
                 # final operand alone changed. Never credit it as strict.
@@ -231,16 +300,22 @@ def evaluate_pair(control, first, repeat, pair):
                         and pair.decision.paths[original] != pair.decision.paths[mutated]):
                     flipped.add(key)
             break
+        # Each selected test reached the source in both controls. A missing
+        # or divergent prefix invalidates this suite, even with another witness.
+        if scoped and key not in flipped and key not in masked:
+            return "inconclusive", None
     # Every failure needs a proven flip. At least one assertion must
     # independently establish the exact selected pair.
-    if not witnesses or not first.failures.keys() <= flipped:
+    if not first.failures.keys() <= flipped:
         return "inconclusive", None
     if first.failures:
         confirmed = witnesses & first.failures.keys()
         if not confirmed or (pair.fault_test and confirmed != first.failures.keys()):
             return "inconclusive", None
         return ("defensive" if pair.fault_test else "detected"), min(confirmed)
-    return "survived", min(witnesses)
+    if witnesses:
+        return "survived", min(witnesses)
+    return ("masked", min(masked)) if masked else ("inconclusive", None)
 
 
 def suites(dest: Path, files: list[str]):
@@ -298,12 +373,18 @@ def observe(dest, file, stream, code, nonce, number, stop):
     return read_run(stream, code, dest, {file}, nonce, number, pattern=pattern)
 
 
-def make_suite(dest, file, offsets, stop, number, nonce):
+def make_suite(dest, file, offsets, stop, number, nonce, *, names=None):
     # Insert at AST offsets without moving any assertion to a different line.
     code = (dest / file).read_text(encoding="utf-8").encode("utf-16-le")
     alias = f"m{nonce}"
     directive = f" import 'package:plug_agente/{stop.path[4:]}' as {alias}; "
     activate = f" {alias}.active{nonce}_{number} = true; "
+    if names is not None:
+        directive += (f"import 'package:test_api/hooks.dart' as h{nonce}; "
+                      f"import 'package:test_api/scaffolding.dart' as t{nonce}; ")
+        literals = ", ".join(json.dumps(name).replace("$", r"\$") for name in sorted(names))
+        activate = (f" t{nonce}.setUp(() {{ {alias}.active{nonce}_{number} = "
+                    f"const <String>{{{literals}}}.contains(h{nonce}.TestHandle.current.name); }}); ")
     for position, fragment in zip(reversed(offsets), (activate, directive)):
         code = code[:position*2] + fragment.encode("utf-16-le") + code[position*2:]
     target = Path(file).with_name(f"m{number}_{Path(file).name}").as_posix()
@@ -322,12 +403,8 @@ def controls(dest, tests, stops, nonce):
             if run is None:
                 raise ValueError(f"Unreliable control in {file}")
             if stop.pair:
-                for key, trace in run.traces.items():
-                    paths = vectors(trace, stop.pair, active=False)
-                    if paths is None:
-                        raise ValueError(f"Invalid control path in {file}")
-                    if eligible(key, paths, stop.pair):
-                        result[i, file] = run
+                if selected_names(run, stop.pair):
+                    result[i, file] = run
             elif any(("T" if stop.force == "F" else "F") in re.findall(r"B([TF])D", v)
                      for v in run.traces.values()):
                 result[i, file] = run
@@ -343,9 +420,9 @@ def trials(dest, cases, stops, nonce):
     return result
 
 
-def run_stops(root, targets, tests, sources, decisions, *, pairs=False):
-    label = "MC/DC pair" if pairs else "Short-circuit"
-    stops = select_stops(sources, targets, decisions, pairs=pairs)
+def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirectional=False):
+    label = "Bidirectional" if bidirectional else "MC/DC pair" if pairs else "Short-circuit"
+    stops = select_stops(sources, targets, decisions, pairs=pairs, bidirectional=bidirectional)
     if not stops or not tests:
         print(f"No eligible {label} mutations.")
         return
@@ -359,7 +436,11 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False):
             if (dest / path).read_text(encoding="utf-8") != sources[path]:
                 raise ValueError(f"{path} changed during review")
             (dest / path).write_text(code, encoding="utf-8")
-        print(f"{label} review: {len(stops)} conditions. Checking two controls...", flush=True)
+        total = len({(s.group, s.index) for s in stops})
+        if bidirectional:
+            possible = sum(len(d.leaves) for d in decisions.values()) * 2
+            print(f"Direction plan: {len(stops)} selected, {possible - len(stops)} withheld of {possible}.")
+        print(f"{label} review: {total} conditions. Checking two controls...", flush=True)
         original = controls(dest, tests, stops, nonce)
         repeat = controls(dest, tests, stops, nonce)
         inputs = {file: (dest / file).read_text(encoding="utf-8") for _, file in original}
@@ -368,7 +449,8 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False):
         for (i, file), run in original.items():
             entry = parsed[file].get("testEntry")
             if entry and repeat.get((i, file)) == run:
-                suite = make_suite(dest, file, entry, stops[i], i, nonce)
+                names = selected_names(run, stops[i].pair) if bidirectional else None
+                suite = make_suite(dest, file, entry, stops[i], i, nonce, names=names)
                 cases[suite] = i, file
         print(f"Repeating {len(cases)} isolated mutation suites...", flush=True)
         first = trials(dest, cases, stops, nonce)
@@ -380,6 +462,7 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False):
             if (root / path).read_text(encoding="utf-8") != sources[path]:
                 raise ValueError(f"{path} changed during the mutation run. Repeat the review.")
         counts = Counter()
+        confirmed = Counter()
         for i, stop in enumerate(stops):
             by_status = {}
             for key in sorted(original.keys() | repeat.keys()):
@@ -389,7 +472,8 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False):
                     by_status["inconclusive"] = ""
                     continue
                 if stop.pair:
-                    status, witness = evaluate_pair(original[key], first[key], second[key], stop.pair)
+                    status, witness = evaluate_pair(original[key], first[key], second[key], stop.pair,
+                                                    scoped=bidirectional)
                 else:
                     status, witness = evaluate(original[key], first[key], second[key], stop.force)
                 detail = f" | {witness[0]} | {witness[1]}" if witness else ""
@@ -408,8 +492,16 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False):
             counts[status] += 1
             change = f"stop={stop.force}"
             if stop.pair:
-                kind = "defensive" if stop.pair.fault_test else "strict"
+                kind = assess(stop.pair.decision, stop.index).status
                 change = f"{kind} {stop.pair.source}->{stop.pair.target}"
+                if bidirectional:
+                    change = f"{stop.pair.source[stop.index]}->{stop.force} {change}"
+                    if status in {"detected", "defensive"}:
+                        confirmed[stop.group, stop.index] += 1
             print(f"  {stop.path}:{stop.line}:{stop.column} {change} {status}{by_status.get(status, '')}")
         print(f"{label} mutations: " + ", ".join(f"{counts[s]} {s}" for s in
               ("detected", "defensive", "survived", "masked", "inactive", "inconclusive")))
+        if bidirectional:
+            both = sum(n == 2 for n in confirmed.values())
+            print(f"Conditions with detection: {both} both directions, {len(confirmed) - both} one direction, "
+                  f"{possible // 2 - len(confirmed)} neither.")

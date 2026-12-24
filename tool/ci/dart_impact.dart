@@ -15,6 +15,21 @@ class _Syntax {
   final _strings = <int, String>{};
   final _commas = <int>{};
 
+  // Never manufacture a type promotion or unwrap a failed Result.
+  String? _guardBypass(Expression node) {
+    if (node is IsExpression) return node.notOperator == null ? 'T' : 'F';
+    if (node is MethodInvocation) {
+      if (node.methodName.name == 'isSuccess') return 'T';
+      if (node.methodName.name == 'isError') return 'F';
+    }
+    if (node is BinaryExpression &&
+        (node.leftOperand.unParenthesized is NullLiteral || node.rightOperand.unParenthesized is NullLiteral)) {
+      if (node.operator.lexeme == '!=') return 'T';
+      if (node.operator.lexeme == '==') return 'F';
+    }
+    return null;
+  }
+
   void _predicate(Expression expression) {
     final value = expression.unParenthesized;
     if (value.inConstantContext) return;
@@ -119,6 +134,7 @@ class _Syntax {
       for (final root in _logical) {
         if (root.inConstantContext || consumed.contains(root)) continue;
         final mutations = <List<Object>>[];
+        final guardBypass = <String?>[];
         final leaves = <List<int>>[];
         final seen = <String>{};
         var coupled = false;
@@ -148,6 +164,7 @@ class _Syntax {
             }
           }
           if (node is BooleanLiteral || !seen.add(node.toSource())) coupled = true;
+          guardBypass.add(_guardBypass(node));
           leaves.add([at.lineNumber, at.columnNumber, node.offset, node.end]);
           return leaves.length - 1;
         }
@@ -163,6 +180,7 @@ class _Syntax {
             'scope': statement.offset,
           'tree': tree(outer),
           'mutations': mutations,
+          'guardBypass': guardBypass,
           'coupled': coupled,
           'leaves': leaves,
           'start': outer.offset,

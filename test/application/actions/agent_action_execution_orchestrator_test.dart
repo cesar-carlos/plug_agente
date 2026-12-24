@@ -177,11 +177,11 @@ void main() {
           request: request(approved),
         );
         completeRunner();
-        final original = (await first).getOrThrow();
-        final replay = await matching;
+        final (executed, replay, mismatch) = await (first, matching, stale).wait;
+        final original = executed.getOrThrow();
         expect(replay.isSuccess(), isTrue);
         expect(replay.getOrThrow().id, original.id);
-        expectMismatch((await stale).exceptionOrNull());
+        expectMismatch(mismatch.exceptionOrNull());
         expect(runner.startedCount, 1);
         expect(repository.executions.keys, [original.id]);
       });

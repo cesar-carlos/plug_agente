@@ -185,4 +185,36 @@ void main() {
       () => expect(() => guard.validate(step(entry.key, entry.value, output: true)), throwsA(isA<Exception>())),
     );
   }
+
+  test('a bounded update is valid for protected executeBatch and invalid for bulkInsert', () {
+    final raw = envelope()
+      ..['protectedOperation'] = 1
+      ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64}
+      ..['steps'] = [
+        {
+          'id': 'update_parent',
+          'effect': 'update',
+          'sql': 'UPDATE parent SET name = :name WHERE id = :id',
+          'params': {
+            'name': {
+              'kind': 'value',
+              'scalar': {'type': 'string', 'value': 'updated'},
+            },
+            'id': {
+              'kind': 'value',
+              'scalar': {'type': 'integer', 'value': '1'},
+            },
+          },
+          'outputs': <String, dynamic>{},
+          'affectedRows': {'min': 1, 'max': 1},
+        },
+      ];
+    late final SqlOperationPlan accepted;
+    expect(() => accepted = reader.plan(raw, protectedMethod: 'sql.executeBatch'), returnsNormally);
+    expect(accepted.steps.single.effect, SqlOperationEffect.update);
+    expect(
+      () => reader.plan(raw, protectedMethod: 'sql.bulkInsert'),
+      throwsA(isA<SqlOperationFailure>().having((e) => e.code, 'code', 'SQL_OPERATION_INVALID')),
+    );
+  });
 }

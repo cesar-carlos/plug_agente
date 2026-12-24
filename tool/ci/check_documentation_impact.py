@@ -214,6 +214,8 @@ def main() -> int:
                         help="Test earlier stops on partial MC/DC pairs outside numeric mutations")
     parser.add_argument("--mcdc-mutations", action="store_true",
                         help="Test strict and defensive MC/DC pairs outside numeric mutations")
+    parser.add_argument("--bidirectional-mutations", action="store_true",
+                        help="Test both operand directions on observed pairs, including numeric predicates")
     parser.add_argument("--trust-checkout", action="store_true",
                         help="Trust only this checkout for Git reads during this check")
     args = parser.parse_args()
@@ -229,6 +231,8 @@ def main() -> int:
         parser.error("--short-circuit-mutations requires --run-related")
     if args.mcdc_mutations and not args.run_related:
         parser.error("--mcdc-mutations requires --run-related")
+    if args.bidirectional_mutations and not args.run_related:
+        parser.error("--bidirectional-mutations requires --run-related")
     try:
         index = inspect_index(ROOT)
         if not index.errors:
@@ -243,8 +247,11 @@ def main() -> int:
                     ROOT, plan.unmeasured_predicates, plan.flutter, analysis.snapshots, details=args.coverage_details,
                 ):
                     return 1
-                if (args.mcdc or args.short_circuit_mutations or args.mcdc_mutations) and not index.errors:
+                if (args.mcdc or args.short_circuit_mutations or args.mcdc_mutations
+                        or args.bidirectional_mutations) and not index.errors:
                     decisions = run_mcdc(ROOT, plan.lines, plan.flutter, analysis.snapshots, details=args.coverage_details)
+                    if args.bidirectional_mutations:
+                        run_stops(ROOT, plan.lines, plan.flutter, analysis.snapshots, decisions, bidirectional=True)
                     if args.mcdc_mutations:
                         run_stops(ROOT, plan.lines, plan.flutter, analysis.snapshots, decisions, pairs=True)
                     if args.short_circuit_mutations:

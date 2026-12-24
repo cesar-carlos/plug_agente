@@ -156,6 +156,128 @@ bool other(int x) => x > 0 && x != 2;
             self.assertIsNone(read(changed))
 
 
+class DirectionTests(unittest.TestCase):
+    def test_one_scoped_witness_cannot_hide_another_selected_tests_missing_trace(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, evaluate_pair
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 1, "TF", "TT", None)
+        first = "test/x_test.dart", "first"
+        second = "test/x_test.dart", "second"
+        control = Run({first: "B0T1FDF", second: "B0FDFB0T1FDF"}, {})
+        for failures in ({}, {first: "3:1"}):
+            for missing in ("", "B0FDF", "B0T1FXDT"):
+                with self.subTest(failures=failures, missing=missing):
+                    trial = Run({first: "B0T1FXDT", second: missing}, failures)
+                    self.assertEqual(evaluate_pair(control, trial, trial, pair, scoped=True)[0], "inconclusive")
+
+    def test_two_directions_share_one_evaluation_and_keep_null_guard(self):
+        from tool.ci.mcdc import instrument_decisions
+        from tool.ci.short_circuit_mutations import instrument, select_stops
+
+        path = "lib/x.dart"
+        code = "int hits = 0; bool f(String? s, int n) => s != null && (++hits > n || s.isEmpty);"
+        sources, targets = {path: code}, {path: {1}}
+        guards = "bool g(dynamic x) => x is int && x is! String && x == null && x.isSuccess() && x.isError();"
+        parsed = parse_dart({**sources, "guards": guards}, probes=True)
+        self.assertEqual(parsed.pop("guards")["decisions"][0]["guardBypass"], ["T", "F", "F", "T", "F"])
+        with contextlib.redirect_stdout(io.StringIO()) as messages, patch(
+            "tool.ci.mcdc.parse_dart", return_value=parsed
+        ), patch(
+            "tool.ci.short_circuit_mutations.parse_dart", return_value=parsed
+        ):
+            _, decisions = instrument_decisions(sources, targets, "abc")
+            decision = decisions[0]
+            decision.observe(1, "ordinary", set(decision.paths))
+            stops = select_stops(sources, targets, decisions, bidirectional=True)
+            self.assertEqual([(s.index, s.force) for s in stops],
+                             [(0, "F"), (1, "T"), (1, "F"), (2, "T"), (2, "F")])
+            decision.ambiguous = True
+            self.assertFalse(select_stops(sources, targets, decisions, bidirectional=True))
+        self.assertIn("F->T protected guard", messages.getvalue())
+        self.assertIn("no reliable pair", messages.getvalue())
+        probe = instrument(sources, stops, "abc")[path] + """
+void main() {
+  for (final choice in [-1, 0, 1, 2, 3, 4]) {
+    activeabc_0 = choice == 0;
+    activeabc_1 = choice == 1;
+    activeabc_2 = choice == 2;
+    activeabc_3 = choice == 3;
+    activeabc_4 = choice == 4;
+    hits = 0;
+    print([f(null, 0), f('x', 0), f('x', 5), f('', 5), hits]);
+  }
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "check.dart"
+            sample.write_text(probe, encoding="utf-8")
+            result = subprocess.run([shutil.which("dart") or "dart", str(sample)], cwd=tmp,
+                                    capture_output=True, encoding="utf-8", check=True)
+        self.assertEqual([s for s in result.stdout.splitlines() if s.startswith("[")], [
+            "[false, true, false, true, 3]", "[false, false, false, false, 0]",
+            "[false, true, true, true, 3]", "[false, false, false, true, 3]",
+            "[false, true, true, true, 3]", "[false, true, false, false, 3]",
+        ])
+
+    def test_reopening_a_branch_needs_real_continuation_and_the_expected_decision(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, evaluate_pair
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 0, "F-", "TT", None)
+        key = "test/x_test.dart", "ordinary"
+        before = Run({key: "B0FDF"}, {})
+        def status(trace, fails=True):
+            trial = Run({key: trace}, {key: "3:1"} if fails else {})
+            return evaluate_pair(before, trial, trial, pair)[0]
+
+        self.assertEqual(status("B0FX1TDT"), "detected")
+        self.assertEqual(status("B0FX1TDT", False), "survived")
+        self.assertEqual(status("B0FX1FDF", False), "masked")
+        for trace in ("B0FX1FDF", "B0FXDT", "B0T1TDT", "B0FX1FDT"):
+            self.assertEqual(status(trace), "inconclusive")
+        self.assertEqual(status("B0FX1FDFB0FX1TDT", False), "inconclusive")
+
+    def test_defensive_reverse_still_requires_a_paired_fault_injection(self):
+        from tool.ci.mcdc import Decision, assess, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import directions, evaluate_pair
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["||", 0, 1]))
+        fault = "test/x_test.dart", "[fault injection] mismatched"
+        decision.observe(1, "ordinary", {"FF", "FT"})
+        decision.observe(2, fault[1], {"FF", "T-"})
+        reverse, forward = directions(decision, 0, assess(decision, 0))
+        self.assertEqual((reverse.source, reverse.target), (forward.target, forward.source))
+        before = Run({fault: "B0F1FDFB0TDT"}, {})
+        trial = Run({fault: "B0FXDT"}, {fault: "4:5"})
+        self.assertEqual(evaluate_pair(before, trial, trial, reverse), ("defensive", fault))
+        self.assertEqual(evaluate_pair(before, trial, trial, forward)[0], "inconclusive")
+        unpaired = Run({fault: "B0F1FDF"}, {})
+        self.assertEqual(evaluate_pair(unpaired, trial, trial, reverse)[0], "inconclusive")
+
+    def test_scoped_mutation_leaves_other_tests_unchanged_even_at_the_same_site(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, evaluate_pair, selected_names
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 1, "TF", "TT", None)
+        ordinary = "test/x_test.dart", "ordinary"
+        fault = "test/x_test.dart", "[fault injection] invalid"
+        before = Run({ordinary: "B0T1FDF", fault: "B0T1FDF"}, {})
+        self.assertEqual(selected_names(before, pair), {ordinary[1]})
+        trial = Run({ordinary: "B0T1FXDT", fault: "B0T1FDF"}, {ordinary: "2:8"})
+        self.assertEqual(evaluate_pair(before, trial, trial, pair, scoped=True), ("detected", ordinary))
+        for trace in ("B0T1FXDT", "", "B0FDF"):
+            drift = Run({**trial.traces, fault: trace}, trial.failures)
+            self.assertEqual(evaluate_pair(before, drift, drift, pair, scoped=True)[0], "inconclusive")
+
+
 class PairMutationTests(unittest.TestCase):
     def test_secondary_short_circuit_failure_cannot_supply_the_strict_witness(self):
         from tool.ci.mcdc import Decision, paths_for

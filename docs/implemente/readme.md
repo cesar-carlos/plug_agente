@@ -156,6 +156,9 @@ of feature folder. Tests, vendor trees, documentation, build outputs and
 known generated files are excluded. Python uses syntax trees. The quick
 check uses conservative Dart tokens and can flag complex formatting. For
 these cases use the [parser and related tests](#verify-related-tests).
+For changed Dart decisions, add [`--run-related --bidirectional-mutations`](#test-both-mutation-directions)
+to check which operand changes the selected tests catch. This optional
+local review leaves the documentation check and CI defaults unchanged.
 
 ## Verify related tests
 
@@ -379,4 +382,47 @@ test and assertion location.
 - Review `inconclusive` and `inactive` separately. An exception, changed
   test selection, missing evaluation or a different path cannot prove
   detection. Check `survived` against the expected observable effect.
-  The report covers one mutation direction per selected condition.
+  This pass covers one mutation direction per selected condition.
+
+### Test both mutation directions
+
+```powershell
+python -m tool.ci.check_documentation_impact --run-related --bidirectional-mutations
+```
+
+Add `--task definition` for a smaller run. Use `--base <revision>` to
+include committed changes since that revision. The default compares
+the working tree with `HEAD`. This slower local pass includes strict,
+short-circuit and defensive pairs. It also forces the boolean result
+of numeric comparisons. Keep `--mutations` for actual operator edits
+and boundary values.
+
+- Read `F->T` and `T->F` as changes to the operand before any surrounding
+  negation. Each temporary suite enables one direction only in eligible
+  tests that reached the source path. If any selected test loses a trace
+  or diverges before the first mutation, the suite is inconclusive.
+  Other tests in that file must
+  retain their control traces. The original expression runs once per
+  evaluation. Both controls must agree, as must both trials.
+- A detection requires the selected path change, a changed decision
+  and the same failing assertion in the same test twice. A reopened
+  branch must actually evaluate its continuation. The checker never
+  fills in skipped values. Fault scenarios still require both paths
+  in a named injection test and stay separate from ordinary detections.
+- `protected guard` withholds a direction that would assume a non-null
+  value, a successful type test or a successful result checked with
+  `isSuccess()` or `isError()`. This syntactic filter is conservative.
+  Ambiguous or incomplete pairs also need manual review. Withheld
+  directions count separately from executed mutations.
+- Read the direction totals first, then the count of conditions detected
+  in both directions, one or neither. A masked change leaves the decision
+  unchanged. An exception, a missing trace or an unrelated failure cannot
+  prove detection. Review surviving changes against the expected effect.
+  These observations do not upgrade partial MC/DC evidence to strict.
+
+For a concrete example, the [SQL contract test](../../test/application/rpc/sql_operation_contract_test.dart)
+checks the same bounded update on both routes. A read-only plan would
+already fail the write requirement and could hide an incorrect insert-only
+restriction. For asynchronous [receipt checks](../../test/application/actions/agent_action_execution_orchestrator_test.dart),
+await all concurrent replies before the first assertion. A late observation
+after a failure invalidates that trace.
