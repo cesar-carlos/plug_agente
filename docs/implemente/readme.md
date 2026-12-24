@@ -419,6 +419,29 @@ and boundary values.
   prove detection. Review surviving changes against the expected effect.
   These observations do not upgrade partial MC/DC evidence to strict.
 
+#### Investigate masked directions
+
+A masked mutation changes an operand while the whole decision keeps
+its result. Check which later condition still determines the outcome.
+Vary the test input so that only the relevant constraint fails. For
+example, keep the response store available when checking a disabled
+cache, or query a consumed key while its receipt is still present.
+
+For a masked direction, the bidirectional checker also looks for a
+named `[fault injection]` test that exercises **both** original paths.
+It repeats a single mutation in that test only. Both controls must
+contain the pair in the same test. The exact target and failing
+assertion must repeat. The result is `defensive` with `ordinary masked`.
+This establishes behavior under a simulated fault only. The ordinary
+MC/DC classification stays unchanged. A surviving mutation cannot be
+cleared by an injected failure.
+
+Keep overlapping checks masked when the other constraint always rejects
+the same input. The definition guard checks length and then matches
+exactly 64 lowercase hexadecimal characters. Forcing the length check
+to pass cannot make a short string match. Do not change the expression
+or pretend that two simultaneous mutations identify one condition.
+
 #### Investigate inconclusive directions
 
 The bidirectional check automatically retries inconclusive directions

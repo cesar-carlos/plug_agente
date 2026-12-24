@@ -888,6 +888,12 @@ void main() {
         );
         expect(response.result, {'route': method});
       }
+      final ordinary = await interactive.dispatch(
+        const RpcRequest(jsonrpc: '2.0', method: 'agent.action.run', id: 2, params: <String, dynamic>{}),
+        'agent-1',
+      );
+      expect(ordinary.error?.code, RpcErrorCode.invalidParams);
+      expect((ordinary.error!.data as Map)['detail'], 'params.action_id is required');
       verifyZeroInteractions(mockRun);
       verifyZeroInteractions(mockRemoteRun);
     });

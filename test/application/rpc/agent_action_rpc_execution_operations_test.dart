@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:plug_agente/application/rpc/agent_action_remote_authorization_service.dart';
 import 'package:plug_agente/application/rpc/agent_action_rpc_audit_operations.dart';
 import 'package:plug_agente/application/rpc/agent_action_rpc_execution_operations.dart';
 import 'package:plug_agente/application/rpc/agent_action_rpc_method_handler_support.dart';
@@ -10,6 +11,7 @@ import 'package:plug_agente/core/config/feature_flags.dart';
 import 'package:plug_agente/core/constants/agent_action_rpc_constants.dart';
 import 'package:plug_agente/core/constants/agent_action_trigger_constants.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
+import 'package:plug_agente/domain/entities/client_token_policy.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/domain/repositories/i_idempotency_store.dart';
 import 'package:result_dart/result_dart.dart';
@@ -18,6 +20,41 @@ import 'package:uuid/uuid.dart';
 class MockFeatureFlags extends Mock implements FeatureFlags {}
 
 class _CacheStore extends Mock implements IIdempotencyStore {}
+
+class _GrantedPolicy extends Fake implements AgentActionRemoteAuthorizationService {
+  _GrantedPolicy({this.includeScopes = true});
+
+  final bool includeScopes;
+
+  @override
+  Future<({RpcResponse? denied, ClientTokenPolicy? policy})> authorizeIfNeeded({
+    required RpcRequest request,
+    required String? clientToken,
+    required String authorizationSql,
+    required String requiredAgentActionScope,
+    required String actionIdForAllowlist,
+  }) async => (
+    denied: null,
+    policy: ClientTokenPolicy(
+      clientId: 'client',
+      allTables: false,
+      allViews: false,
+      rules: const [],
+      payload: {
+        'agent_actions': <String, dynamic>{
+          if (includeScopes) 'scopes': [requiredAgentActionScope],
+          'action_ids': ['saved'],
+        },
+      },
+    ),
+  );
+
+  @override
+  Future<ClientTokenPolicy?> resolvePolicyForAudit({
+    required String? clientToken,
+    ClientTokenPolicy? fromAuthorization,
+  }) async => fromAuthorization;
+}
 
 class MockRunAgentActionViaRemoteTrigger extends Mock implements RunAgentActionViaRemoteTrigger {}
 
@@ -72,6 +109,7 @@ AgentActionRpcExecutionOperations _buildOperations({
   RunAgentActionViaRemoteTrigger? remoteRunner,
   RunAgentActionLocally? localRunner,
   List<String?>? cacheReads,
+  AgentActionRemoteAuthorizationService? authorization,
 }) {
   final support = AgentActionRpcMethodHandlerSupport(
     invalidParams: _invalidParams,
@@ -94,6 +132,7 @@ AgentActionRpcExecutionOperations _buildOperations({
   final infrastructure = AgentActionRpcRemoteInfrastructure(
     featureFlags: featureFlags,
     idempotencyStore: cacheReads == null ? null : _CacheStore(),
+    agentActionRemoteAuthorization: authorization,
     support: support,
   );
   final audit = AgentActionRpcAuditOperations(
@@ -131,6 +170,93 @@ void main() {
       when(() => featureFlags.enableSocketIdempotency).thenReturn(false);
       when(() => featureFlags.enableSocketTimeoutByStage).thenReturn(false);
       when(() => featureFlags.enableAgentActionRemoteAudit).thenReturn(false);
+    });
+
+    Future<RpcResponse> sendAction({
+      required String method,
+      required String? credential,
+      bool withDigest = true,
+      bool includeScopes = true,
+      List<String?>? cacheReads,
+    }) {
+      final remote = MockRunAgentActionViaRemoteTrigger();
+      final local = MockRunAgentActionLocally();
+      final digest = withDigest ? 'a' * 64 : null;
+      when(
+        () => remote(
+          actionId: 'saved',
+          idempotencyKey: 'key',
+          expectedDefinitionHash: digest,
+          triggerId: any(named: 'triggerId'),
+          requestedBy: any(named: 'requestedBy'),
+          traceId: any(named: 'traceId'),
+        ),
+      ).thenAnswer(
+        (_) async => Success(
+          AgentActionExecution(
+            id: 'queued',
+            actionId: 'saved',
+            actionType: AgentActionType.commandLine,
+            status: AgentActionExecutionStatus.queued,
+            requestedAt: DateTime.utc(2026),
+            source: AgentActionRequestSource.remoteHub,
+          ),
+        ),
+      );
+      when(() => local.validateRemoteRun(any())).thenAnswer(
+        (_) async =>
+            const Success(AgentActionValidateRunSummary(actionId: 'saved', actionType: AgentActionType.commandLine)),
+      );
+      final run = method == 'agent.action.run';
+      final operations = _buildOperations(
+        featureFlags: featureFlags,
+        remoteRunner: run ? remote : null,
+        localRunner: local,
+        authorization: _GrantedPolicy(includeScopes: includeScopes),
+        cacheReads: cacheReads,
+      );
+      final request = RpcRequest(
+        jsonrpc: '2.0',
+        id: 1,
+        method: method,
+        params: <String, dynamic>{
+          'action_id': 'saved',
+          'idempotency_key': 'key',
+          'expected_definition_hash': ?digest,
+        },
+      );
+      return run
+          ? operations.handleAgentActionRun(request, 'agent', credential)
+          : operations.handleAgentActionValidateRun(request, 'agent', credential);
+    }
+
+    for (final method in ['agent.action.run', 'agent.action.validateRun']) {
+      test('[fault injection] $method rejects a grant without a credential or operation scope', () async {
+        final allowed = await sendAction(method: method, credential: 'credential');
+        expect(allowed.isSuccess, isTrue);
+        for (final rejected in [
+          await sendAction(method: method, credential: null),
+          await sendAction(method: method, credential: 'credential', includeScopes: false),
+        ]) {
+          expect(rejected.error?.code, RpcErrorCode.invalidParams);
+          expect((rejected.error!.data as Map)['detail'], 'Guarded action requires Client authorization.');
+        }
+      });
+    }
+
+    test('only unguarded runs with caching enabled consult an available response store', () async {
+      final reads = <String?>[];
+      for (final (guarded, enabled) in [(true, true), (false, false), (false, true)]) {
+        when(() => featureFlags.enableSocketIdempotency).thenReturn(enabled);
+        final response = await sendAction(
+          method: 'agent.action.run',
+          credential: 'credential',
+          withDigest: guarded,
+          cacheReads: reads,
+        );
+        expect(response.isSuccess, isTrue);
+        expect(reads, enabled && !guarded ? ['key'] : isEmpty);
+      }
     });
 
     test('I/O requests never enter legacy run or validation paths', () async {

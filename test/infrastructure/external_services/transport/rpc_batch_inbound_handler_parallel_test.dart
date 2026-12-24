@@ -187,9 +187,10 @@ void main() {
     await batchHandler.handleBatchRequest([
       _batchItem(id: 'missing', method: 'agent.action.validateRun'),
       _batchItem(id: 'unguarded', method: 'agent.action.validateRun', params: {'action_id': 'saved'}),
+      _batchItem(id: 'unrelated', method: 'agent.getHealth', params: {'expected_definition_hash': 'a' * 64}),
     ]);
     expect(validationErrors, isEmpty);
-    expect(dispatched, ['missing', 'unguarded']);
+    expect(dispatched, ['missing', 'unguarded', 'unrelated']);
     expect(emittedResponses, hasLength(1));
   });
 

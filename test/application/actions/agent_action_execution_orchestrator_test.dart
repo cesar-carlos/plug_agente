@@ -20,11 +20,11 @@ void main() {
       late AgentActionExecutionOrchestrator orchestrator;
       late AgentActionDefinition approved;
 
-      AgentActionDefinition withDigest(String name) {
+      AgentActionDefinition withDigest(String name, {AgentActionState state = AgentActionState.active}) {
         final definition = AgentActionDefinition(
           id: 'action',
           name: name,
-          state: AgentActionState.active,
+          state: state,
           config: const CommandLineActionConfig(command: 'dir'),
         );
         return definition.copyWith(
@@ -83,8 +83,8 @@ void main() {
         );
       }
 
-      Future<void> expectBlockedBeforeStart(AgentActionDefinition queued) async {
-        final execution = orchestrator.run(gatedContext: context(queued), request: request(approved));
+      Future<void> expectBlockedBeforeStart(AgentActionDefinition queued, {AgentActionDefinition? approval}) async {
+        final execution = orchestrator.run(gatedContext: context(queued), request: request(approval ?? approved));
         await Future.any<void>([waitForRunnerStarts(runner, 1), execution.then<void>((_) {})]);
         // Drain an unexpected launch so the assertion can report the admission error.
         if (runner.startedCount > 0) completeRunner();
@@ -216,6 +216,40 @@ void main() {
           expect(store.savedExecutions, isEmpty);
           expect(runner.startedCount, 0);
         }
+      });
+
+      test('[fault injection] a disabled definition cannot launch even with a matching queued digest', () async {
+        // Simulate a broken admission gate passing a disabled definition to the queue.
+        final disabled = withDigest(approved.name, state: AgentActionState.disabled);
+        repository.definitions[approved.id] = disabled;
+        await expectBlockedBeforeStart(disabled, approval: disabled);
+
+        repository.definitions[approved.id] = approved;
+        final valid = orchestrator.run(
+          gatedContext: context(approved),
+          request: request(approved).copyWith(idempotencyKey: 'active'),
+        );
+        await expectRunnerStarted(valid);
+        completeRunner();
+        expect((await valid).isSuccess(), isTrue);
+      });
+
+      test('a reserved guarded key signals replay before the first receipt is visible', () async {
+        final first = orchestrator.run(gatedContext: context(approved), request: request(approved));
+        // Validate in the same turn, while the initial history lookup is still pending.
+        final validation = orchestrator.validateRemoteAdmission(
+          gatedContext: context(approved),
+          request: request(approved),
+        );
+        await expectRunnerStarted(first);
+        completeRunner();
+        final (saved, check) = await (first, validation).wait;
+        expect(saved.isSuccess(), isTrue);
+        expect(check.isSuccess(), isTrue);
+        final summary = check.getOrThrow();
+        expect(summary.wouldReplayExistingExecution, isTrue);
+        expect(summary.existingExecutionId, isNull);
+        expect(runner.startedCount, 1);
       });
 
       test('a pending local execution cannot satisfy a concurrent guarded remote request', () async {

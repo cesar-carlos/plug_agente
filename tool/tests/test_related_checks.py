@@ -157,6 +157,53 @@ bool other(int x) => x > 0 && x != 2;
 
 
 class DirectionTests(unittest.TestCase):
+    def test_injected_probe_cannot_override_a_survivor_or_an_unstable_ordinary_run(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, Stop, isolated_candidates
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 0, "F-", "TT", None)
+        stop = Stop(decision.path, 0, 0, 1, 1, 0, 1, (0, 6), "T", pair=pair)
+        key = "test/a_test.dart", "ordinary"
+        injected = "test/b_test.dart", "[fault injection] invalid grant"
+        decision.observe(1, key[1], {"F-", "TT"})
+        decision.observe(2, injected[1], {"F-", "TT"})
+        baseline = {(0, key[0]): Run({key: "B0FDF"}, {})}
+        faults = {(0, injected[0]): Run({injected: "B0T1TDTB0FDF"}, {})}
+        masked = {(0, key[0]): Run({key: "B0FX1FDF"}, {})}
+        survived = {(0, key[0]): Run({key: "B0FX1TDT"}, {})}
+        detected = {(0, key[0]): Run({key: "B0FX1TDT"}, {key: "4:9"})}
+        candidates = isolated_candidates([stop], baseline, masked, masked, faults)
+        self.assertEqual(candidates[0][0][2].fault_test, injected[1])
+        for first, repeat in [(survived, survived), (detected, detected), (masked, survived)]:
+            self.assertFalse(isolated_candidates([stop], baseline, first, repeat, faults))
+
+    def test_masked_direction_only_accepts_a_paired_fault_in_the_same_control(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, fault_pair, isolated_witness, selected_names
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 0, "F-", "TT", None)
+        ordinary = "test/x_test.dart", "ordinary"
+        injected = ordinary[0], "[fault injection] invalid grant"
+        decision.observe(1, ordinary[1], {"F-", "TT"})
+        decision.observe(2, injected[1], {"F-"})
+        decision.observe(3, injected[1], {"TT"})
+        self.assertIsNone(fault_pair(pair))
+        decision.observe(4, injected[1], {"F-", "TT"})
+        fault = fault_pair(pair)
+        self.assertEqual(fault.fault_test, injected[1])
+        self.assertIsNone(fault_pair(fault))
+        control = Run({ordinary: "B0FDF", injected: "B0T1TDTB0FDF"}, {})
+        self.assertEqual(selected_names(control, fault), {injected[1]})
+        absent = Run({ordinary: "B0T1TDT", injected: "B0FDF"}, {})
+        self.assertFalse(selected_names(absent, fault))
+        for change, expected in [("B0FX1TDT", "TT"), ("B0FX1FDF", None)]:
+            trial = Run({ordinary: "B0FDF", injected: "B0T1TDT" + change}, {injected: "4:7"})
+            self.assertEqual(isolated_witness(control, trial, trial, fault, injected), expected)
+
     def test_single_invocation_needs_repeatable_assertion_and_unchanged_prefix_and_peers(self):
         from tool.ci.mcdc import Decision, paths_for
         from tool.ci.mutations import Run

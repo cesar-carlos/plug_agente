@@ -105,13 +105,17 @@ void main() {
     });
 
     test('consumes the guarded key with queue admission and keeps it after history cleanup', () async {
-      AgentActionExecution queued(String id, {bool guarded = true}) => AgentActionExecution(
+      AgentActionExecution queued(
+        String id, {
+        bool guarded = true,
+        AgentActionRequestSource source = AgentActionRequestSource.remoteHub,
+      }) => AgentActionExecution(
         id: id,
         actionId: 'a1',
         actionType: AgentActionType.executable,
         status: AgentActionExecutionStatus.queued,
         requestedAt: DateTime.utc(2026),
-        source: AgentActionRequestSource.remoteHub,
+        source: source,
         idempotencyKey: 'opaque-key',
         consumeGuardedKey: guarded,
       );
@@ -121,6 +125,9 @@ void main() {
       ]);
       expect(concurrent.where((v) => v.isSuccess()), hasLength(1));
       final execution = concurrent.firstWhere((v) => v.isSuccess()).getOrThrow();
+      final receipt = await repository.listExecutions(actionId: 'a1', idempotencyKey: 'opaque-key', limit: 1);
+      expect(receipt.isSuccess(), isTrue);
+      expect(receipt.getOrThrow().single.id, execution.id);
       final terminal = execution.copyWith(
         status: AgentActionExecutionStatus.succeeded,
         finishedAt: DateTime.utc(2026, 1, 2),
@@ -161,6 +168,10 @@ void main() {
       expect(failure.cause, isA<FormatException>());
       expect(failure.cause.toString(), contains('cannot be downgraded'));
       expect((await reopened.listExecutions()).getOrThrow(), isEmpty);
+      final local = queued('local', guarded: false, source: AgentActionRequestSource.localUi);
+      final localSave = await reopened.saveExecution(local);
+      expect(localSave.isSuccess(), isTrue);
+      expect(localSave.getOrThrow().source, AgentActionRequestSource.localUi);
     });
 
     test('should save and load action definition with config and policies', () async {

@@ -707,6 +707,7 @@ void main() {
       expect(accepted.getOrThrow().definitionSnapshotHash, digest);
       for (final (candidate, stored) in [
         (request.copyWith(source: AgentActionRequestSource.localUi), approved),
+        (request.copyWith(actionId: ' ${approved.id} '), approved),
         (request, approved.copyWith(id: 'different')),
         (
           request,

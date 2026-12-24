@@ -246,6 +246,17 @@ def eligible(key, paths, pair):
     return "[fault injection]" not in key[1] and (pair.source, False) in paths
 
 
+def fault_pair(pair):
+    """A defensive witness needs both paths in one named injection, even for an ordinary pair."""
+    if pair.fault_test or pair.decision.ambiguous or pair.decision.coupled:
+        return None
+    for group in pair.decision.faults.values():
+        name = group.get(pair.source)
+        if name and "[fault injection]" in name and group.get(pair.target) == name:
+            return Pair(pair.decision, pair.index, pair.source, pair.target, name)
+    return None
+
+
 def selected_names(control, pair):
     names = set()
     for key, trace in control.traces.items():
@@ -441,7 +452,7 @@ def make_suite(dest, file, offsets, stop, number, nonce, *, names=None, occurren
     return target
 
 
-def controls(dest, tests, stops, nonce):
+def controls(dest, tests, stops, nonce, *, fault_runs=None):
     result = {}
     for file, stream, code in suites(dest, sorted(tests)):
         if code:
@@ -453,6 +464,10 @@ def controls(dest, tests, stops, nonce):
             if stop.pair:
                 if selected_names(run, stop.pair):
                     result[i, file] = run
+                if fault_runs is not None:
+                    fault = fault_pair(stop.pair)
+                    if fault and selected_names(run, fault):
+                        fault_runs[i, file] = run
             elif any(("T" if stop.force == "F" else "F") in re.findall(r"B([TF])D", v)
                      for v in run.traces.values()):
                 result[i, file] = run
@@ -469,27 +484,39 @@ def trials(dest, cases, stops, nonce):
     return result
 
 
-def isolate_inconclusive(dest, stops, nonce, parsed, controls, first, second):
-    """Repeat only inconclusive directions with stable controls. Keep one target per clone."""
+def isolated_candidates(stops, controls, first, second, faults):
+    """Use ordinary evidence first. Only consider injected failures for masked directions."""
     candidates = defaultdict(list)
-    detected = set()
+    outcomes = defaultdict(set)
     for (i, file), trial in first.items():
         pair = stops[i].pair
         run = controls[i, file]
         status, _ = evaluate_pair(run, trial, second[i, file], pair, scoped=True)
-        if status in {"detected", "defensive"}:
-            detected.add(i)
-        elif status == "inconclusive" and trial == second[i, file]:
+        outcomes[i].add(status)
+        if status == "inconclusive" and trial == second[i, file]:
             for name in sorted(selected_names(run, pair)):
-                candidates[i].append((file, name))
+                candidates[i].append((file, name, pair, run))
+    for (i, file), run in faults.items():
+        if outcomes[i] != {"masked"}:
+            continue
+        pair = fault_pair(stops[i].pair)
+        if pair:
+            for name in sorted(selected_names(run, pair)):
+                candidates[i].append((file, name, pair, run))
+    return {i: cases for i, cases in candidates.items() if not outcomes[i] & {"detected", "defensive"}}
+
+
+def isolate_calls(dest, stops, nonce, parsed, candidates):
+    """Keep one target per clone. A masked ordinary path stays distinct from an injected flip."""
     cases = {}
-    for i in sorted(candidates.keys() - detected):
-        for sequence, key in enumerate(candidates[i]):
-            file, name = key
-            _, occurrence = invocation_target(controls[i, file], key, stops[i].pair)
+    probes = {}
+    for i in sorted(candidates):
+        for sequence, (file, name, pair, control) in enumerate(candidates[i]):
+            _, occurrence = invocation_target(control, (file, name), pair)
             target = make_suite(dest, file, parsed[file]["testEntry"], stops[i], i, nonce,
                                 names={name}, occurrence=occurrence, suffix=f"i{sequence}")
             cases[target] = i, file, name
+            probes[i, file, name] = pair, control
     if not cases:
         return {}
     print(f"Checking {len(cases)} single-invocation suites twice...", flush=True)
@@ -498,13 +525,12 @@ def isolate_inconclusive(dest, stops, nonce, parsed, controls, first, second):
     witnesses = {}
     for key, run in isolated.items():
         i, file, name = key
-        pair = stops[i].pair
-        control = controls[i, file]
+        pair, control = probes[key]
         actual = isolated_witness(control, run, repeated[key], pair, (file, name))
         if actual:
             position, _ = invocation_target(control, (file, name), pair)
             detail = f" | {file} | {name} | assertion {run.failures[file, name]} | isolated call {position + 1}"
-            witnesses.setdefault(i, (actual, detail))
+            witnesses.setdefault(i, (actual, detail, bool(pair.fault_test)))
     return witnesses
 
 
@@ -529,9 +555,10 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
             possible = sum(len(d.leaves) for d in decisions.values()) * 2
             print(f"Direction plan: {len(stops)} selected, {possible - len(stops)} withheld of {possible}.")
         print(f"{label} review: {total} conditions. Checking two controls...", flush=True)
-        original = controls(dest, tests, stops, nonce)
-        repeat = controls(dest, tests, stops, nonce)
-        inputs = {file: (dest / file).read_text(encoding="utf-8") for _, file in original}
+        fault_runs, repeated_faults = {}, {}
+        original = controls(dest, tests, stops, nonce, fault_runs=fault_runs if bidirectional else None)
+        repeat = controls(dest, tests, stops, nonce, fault_runs=repeated_faults if bidirectional else None)
+        inputs = {file: (dest / file).read_text(encoding="utf-8") for _, file in original.keys() | fault_runs.keys()}
         parsed = parse_dart(inputs, probes=True)
         cases = {}
         for (i, file), run in original.items():
@@ -543,8 +570,12 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
         print(f"Repeating {len(cases)} isolated mutation suites...", flush=True)
         first = trials(dest, cases, stops, nonce)
         second = trials(dest, cases, stops, nonce)
-        isolated = (isolate_inconclusive(dest, stops, nonce, parsed, original, first, second)
-                    if bidirectional else {})
+        isolated = {}
+        if bidirectional:
+            stable = {k: run for k, run in fault_runs.items()
+                      if repeated_faults.get(k) == run and parsed[k[1]].get("testEntry")}
+            candidates = isolated_candidates(stops, original, first, second, stable)
+            isolated = isolate_calls(dest, stops, nonce, parsed, candidates)
         for path in inputs:
             if (root / path).read_bytes() != (dest / path).read_bytes():
                 raise ValueError(f"{path} changed during the mutation run. Repeat the review.")
@@ -583,9 +614,14 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
             if stop.pair:
                 kind = assess(stop.pair.decision, stop.index).status
                 target = stop.pair.target
-                if status == "inconclusive" and i in isolated:
-                    status = "defensive" if stop.pair.fault_test else "detected"
-                    target, by_status[status] = isolated[i]
+                if i in isolated:
+                    actual, detail, injected = isolated[i]
+                    if status == "masked" and injected:
+                        target, status = actual, "defensive"
+                        by_status[status] = detail + " | ordinary masked"
+                    elif status == "inconclusive" and injected == bool(stop.pair.fault_test):
+                        target, status = actual, "defensive" if injected else "detected"
+                        by_status[status] = detail
                 change = f"{kind} {stop.pair.source}->{target}"
                 if bidirectional:
                     change = f"{stop.pair.source[stop.index]}->{stop.force} {change}"
