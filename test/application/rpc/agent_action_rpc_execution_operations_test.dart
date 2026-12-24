@@ -11,10 +11,13 @@ import 'package:plug_agente/core/constants/agent_action_rpc_constants.dart';
 import 'package:plug_agente/core/constants/agent_action_trigger_constants.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
+import 'package:plug_agente/domain/repositories/i_idempotency_store.dart';
 import 'package:result_dart/result_dart.dart';
 import 'package:uuid/uuid.dart';
 
 class MockFeatureFlags extends Mock implements FeatureFlags {}
+
+class _CacheStore extends Mock implements IIdempotencyStore {}
 
 class MockRunAgentActionViaRemoteTrigger extends Mock implements RunAgentActionViaRemoteTrigger {}
 
@@ -68,11 +71,15 @@ AgentActionRpcExecutionOperations _buildOperations({
   required FeatureFlags featureFlags,
   RunAgentActionViaRemoteTrigger? remoteRunner,
   RunAgentActionLocally? localRunner,
+  List<String?>? cacheReads,
 }) {
   final support = AgentActionRpcMethodHandlerSupport(
     invalidParams: _invalidParams,
     internalError: _internalError,
-    consumeIdempotentCacheIfAny: (_, _, _) async => null,
+    consumeIdempotentCacheIfAny: (_, key, _) async {
+      cacheReads?.add(key);
+      return null;
+    },
     storeIdempotentSuccessIfApplicable:
         ({required request, required idempotencyKey, required idempotencyFingerprint, required response}) async {},
     runIdempotentExecution:
@@ -86,6 +93,7 @@ AgentActionRpcExecutionOperations _buildOperations({
   );
   final infrastructure = AgentActionRpcRemoteInfrastructure(
     featureFlags: featureFlags,
+    idempotencyStore: cacheReads == null ? null : _CacheStore(),
     support: support,
   );
   final audit = AgentActionRpcAuditOperations(
@@ -260,7 +268,8 @@ void main() {
           ),
         ),
       );
-      final operations = _buildOperations(featureFlags: featureFlags, remoteRunner: remote);
+      final cacheReads = <String?>[];
+      final operations = _buildOperations(featureFlags: featureFlags, remoteRunner: remote, cacheReads: cacheReads);
       final response = await operations.handleAgentActionRun(
         const RpcRequest(
           jsonrpc: '2.0',
@@ -272,6 +281,7 @@ void main() {
         null,
       );
       expect(response.error?.code, RpcErrorCode.invalidParams);
+      expect(cacheReads, isEmpty);
       verifyNever(() => featureFlags.enableSocketIdempotency);
     });
 

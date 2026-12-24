@@ -66,6 +66,34 @@ void main() {
         expect(repository.savedExecutions.last.failureCode, error.code);
       });
 
+      void completeRunner() {
+        runner.completions.single.complete(
+          Success(
+            AgentActionProcessResult(
+              status: AgentActionExecutionStatus.succeeded,
+              exitCode: 0,
+              pid: 1234,
+              processStartedAt: DateTime.utc(2026),
+              finishedAt: DateTime.utc(2026, 1, 1, 0, 1),
+              stdout: AgentActionCapturedOutput.disabled,
+              stderr: AgentActionCapturedOutput.disabled,
+              redactionApplied: true,
+            ),
+          ),
+        );
+      }
+
+      Future<void> expectBlockedBeforeStart(AgentActionDefinition queued) async {
+        final execution = orchestrator.run(gatedContext: context(queued), request: request(approved));
+        await Future.any<void>([waitForRunnerStarts(runner, 1), execution.then<void>((_) {})]);
+        // Drain an unexpected launch so the assertion can report the admission error.
+        if (runner.startedCount > 0) completeRunner();
+        final result = await execution;
+        expect(runner.startedCount, 0);
+        expectMismatch(result.exceptionOrNull());
+        expect(repository.savedExecutions.last.failureCode, 'ACTION_VALIDATION_ERROR');
+      }
+
       for (final change in ['disabled', 'elevated', 'replaced digest', 'stale queue snapshot']) {
         test('blocks guarded execution before starting the runner after a change to $change', () async {
           repository.definitions[approved.id] = switch (change) {
@@ -77,20 +105,14 @@ void main() {
             _ => approved,
           };
           final queued = change == 'stale queue snapshot' ? approved.copyWith(name: 'Stale') : approved;
-          final result = await orchestrator.run(gatedContext: context(queued), request: request(approved));
-          expectMismatch(result.exceptionOrNull());
-          expect(runner.startedCount, 0);
-          expect(repository.savedExecutions.last.failureCode, 'ACTION_VALIDATION_ERROR');
+          await expectBlockedBeforeStart(queued);
         });
       }
 
       test('refuses stale approval when the configuration changes before leaving the queue', () async {
         repository.definitions[approved.id] = approved.copyWith(name: 'Edited after approval');
-        final result = await orchestrator.run(gatedContext: context(approved), request: request(approved));
-        expectMismatch(result.exceptionOrNull());
-        expect(runner.startedCount, 0);
+        await expectBlockedBeforeStart(approved);
         expect(repository.savedExecutions.first.status, AgentActionExecutionStatus.queued);
-        expect(repository.savedExecutions.last.failureCode, 'ACTION_VALIDATION_ERROR');
       });
 
       test('guarded execution stops after one failure even when remote retry is enabled', () async {
@@ -148,23 +170,6 @@ void main() {
       Future<void> expectRunnerStarted(Future<Result<AgentActionExecution>> execution) async {
         await Future.any<void>([waitForRunnerStarts(runner, 1), execution.then<void>((_) {})]);
         expect(runner.startedCount, 1, reason: 'The approved action must reach the runner before finishing.');
-      }
-
-      void completeRunner() {
-        runner.completions.single.complete(
-          Success(
-            AgentActionProcessResult(
-              status: AgentActionExecutionStatus.succeeded,
-              exitCode: 0,
-              pid: 1234,
-              processStartedAt: DateTime.utc(2026),
-              finishedAt: DateTime.utc(2026, 1, 1, 0, 1),
-              stdout: AgentActionCapturedOutput.disabled,
-              stderr: AgentActionCapturedOutput.disabled,
-              redactionApplied: true,
-            ),
-          ),
-        );
       }
 
       test('[fault injection] rejects an inconsistent action ID while waiting for an in-flight receipt', () async {
@@ -243,15 +248,15 @@ void main() {
           gatedContext: context(revised),
           request: request(revised),
         );
-        expectMismatch(persisted.exceptionOrNull());
         final replay = orchestrator.run(gatedContext: context(revised), request: request(revised));
         completeRunner();
-        final completed = (await first).getOrThrow();
+        final (original, matching, stale) = await (first, sameRevision, replay).wait;
+        expectMismatch(persisted.exceptionOrNull());
+        final completed = original.getOrThrow();
         expect(completed.definitionSnapshotHash, approved.definitionSnapshotHash);
-        final matching = await sameRevision;
         expect(matching.isSuccess(), isTrue);
         expect(matching.getOrThrow().id, completed.id);
-        expectMismatch((await replay).exceptionOrNull());
+        expectMismatch(stale.exceptionOrNull());
         expect(runner.startedCount, 1);
         expect(repository.executions, hasLength(1));
       });

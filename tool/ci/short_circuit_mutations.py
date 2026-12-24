@@ -164,7 +164,11 @@ def instrument(sources, stops: list[Stop], nonce: str):
             positions[stop.end].insert(1, ")")
         # Test helpers may re-export several instrumented libraries together.
         switches[stop.path].append(f"bool active{nonce}_{number} = false;\n")
-        switch = f"(active{nonce}_{number} && _observe{nonce}('s{number}{frame}:X'))"
+        remaining = f"remaining{nonce}_{number}"
+        switches[stop.path].append(f"int {remaining} = -1;\n")
+        # The short-circuit operator reaches the counter only on an opposite raw value.
+        trigger = f"({remaining} < 0 || ({remaining} > 0 && --{remaining} == 0))"
+        switch = f"(active{nonce}_{number} && {trigger} && _observe{nonce}('s{number}{frame}:X'))"
         op = " || " if stop.force == "T" else " && !"
         positions[stop.end].insert(1, op + switch)
     return {path: rewrite(sources[path], positions, nonce) + "".join(switches[path])
@@ -204,12 +208,13 @@ def evaluate(control: Run, first: Run | None, repeat: Run | None, force: str):
     return ("masked" if "masked" in effects.values() else "inactive"), None
 
 
-def vectors(trace, pair, *, active):
+def vectors(trace, pair, *, active, occurrence=None):
     """Validate the raw operand, effective path and decision at every invocation."""
     paths = pair.decision.paths
     if not re.fullmatch(r"(?:B(?:\d+[TF]X?)*D[TF])*", trace):
         return None
     results = []
+    reached = 0
     for body, outcome in re.findall(r"B([^BD]*)D([TF])", trace):
         values = ["-"] * len(pair.source)
         last = -1
@@ -218,7 +223,9 @@ def vectors(trace, pair, *, active):
             if not last < index < len(values):
                 return None
             last = index
-            if bool(changed) != (active and index == pair.index and value != pair.force):
+            opposite = index == pair.index and value != pair.force
+            reached += int(opposite)
+            if bool(changed) != (active and opposite and (occurrence is None or reached == occurrence)):
                 return None
             values[index] = pair.force if changed else value
         vector = "".join(values)
@@ -248,6 +255,46 @@ def selected_names(control, pair):
         if eligible(key, paths, pair):
             names.add(key[1])
     return names
+
+
+def invocation_target(control, key, pair):
+    """Locate the first selected path and count only evaluations able to fire the switch."""
+    before = vectors(control.traces[key], pair, active=False)
+    if not before or not eligible(key, before, pair):
+        return None
+    position = before.index((pair.source, False))
+    occurrence = sum(v[pair.index] == pair.source[pair.index] for v, _ in before[:position + 1])
+    return position, occurrence
+
+
+def isolated_witness(control, first, repeat, pair, key):
+    """A single changed invocation can prove detection only. Never infer survival from this probe."""
+    if (not first or first != repeat or control.failures or first.failures.keys() != {key}
+            or control.traces.keys() != first.traces.keys()
+            or any(first.traces[k] != v for k, v in control.traces.items() if k != key)):
+        return None
+    target = invocation_target(control, key, pair)
+    if not target:
+        return None
+    position, occurrence = target
+    before = vectors(control.traces[key], pair, active=False)
+    after = vectors(first.traces[key], pair, active=True, occurrence=occurrence)
+    if not after or len(after) <= position or after[:position] != before[:position]:
+        return None
+    actual, fired = after[position]
+    if not fired or actual[pair.index] != pair.force:
+        return None
+    if actual == pair.target:
+        return actual
+    # A reopened branch may take another already observed, independent continuation.
+    if (pair.fault_test or "-" not in pair.source or actual not in pair.decision.examples
+            or pair.decision.paths[actual] == pair.decision.paths[pair.source]
+            or actual[:pair.index] != pair.source[:pair.index]):
+        return None
+    if any(x != y and "-" not in (x, y) for x, y in
+           zip(actual[pair.index + 1:], pair.source[pair.index + 1:])):
+        return None
+    return actual
 
 
 def all_masked(before, after, pair):
@@ -373,7 +420,7 @@ def observe(dest, file, stream, code, nonce, number, stop):
     return read_run(stream, code, dest, {file}, nonce, number, pattern=pattern)
 
 
-def make_suite(dest, file, offsets, stop, number, nonce, *, names=None):
+def make_suite(dest, file, offsets, stop, number, nonce, *, names=None, occurrence=None, suffix=""):
     # Insert at AST offsets without moving any assertion to a different line.
     code = (dest / file).read_text(encoding="utf-8").encode("utf-16-le")
     alias = f"m{nonce}"
@@ -383,11 +430,12 @@ def make_suite(dest, file, offsets, stop, number, nonce, *, names=None):
         directive += (f"import 'package:test_api/hooks.dart' as h{nonce}; "
                       f"import 'package:test_api/scaffolding.dart' as t{nonce}; ")
         literals = ", ".join(json.dumps(name).replace("$", r"\$") for name in sorted(names))
-        activate = (f" t{nonce}.setUp(() {{ {alias}.active{nonce}_{number} = "
+        reset = f"{alias}.remaining{nonce}_{number} = {occurrence}; " if occurrence is not None else ""
+        activate = (f" t{nonce}.setUp(() {{ {reset}{alias}.active{nonce}_{number} = "
                     f"const <String>{{{literals}}}.contains(h{nonce}.TestHandle.current.name); }}); ")
     for position, fragment in zip(reversed(offsets), (activate, directive)):
         code = code[:position*2] + fragment.encode("utf-16-le") + code[position*2:]
-    target = Path(file).with_name(f"m{number}_{Path(file).name}").as_posix()
+    target = Path(file).with_name(f"m{number}{suffix}_{Path(file).name}").as_posix()
     with (dest / target).open("x", encoding="utf-8") as out:
         out.write(code.decode("utf-16-le"))
     return target
@@ -414,10 +462,50 @@ def controls(dest, tests, stops, nonce):
 def trials(dest, cases, stops, nonce):
     result = {}
     for suite, stream, code in suites(dest, sorted(cases)):
-        i, file = cases[suite]
+        key = cases[suite]
+        i, file = key[:2]
         stream = stream.replace(Path(suite).name, Path(file).name)
-        result[i, file] = observe(dest, file, stream, code, nonce, i, stops[i])
+        result[key] = observe(dest, file, stream, code, nonce, i, stops[i])
     return result
+
+
+def isolate_inconclusive(dest, stops, nonce, parsed, controls, first, second):
+    """Repeat only inconclusive directions with stable controls. Keep one target per clone."""
+    candidates = defaultdict(list)
+    detected = set()
+    for (i, file), trial in first.items():
+        pair = stops[i].pair
+        run = controls[i, file]
+        status, _ = evaluate_pair(run, trial, second[i, file], pair, scoped=True)
+        if status in {"detected", "defensive"}:
+            detected.add(i)
+        elif status == "inconclusive" and trial == second[i, file]:
+            for name in sorted(selected_names(run, pair)):
+                candidates[i].append((file, name))
+    cases = {}
+    for i in sorted(candidates.keys() - detected):
+        for sequence, key in enumerate(candidates[i]):
+            file, name = key
+            _, occurrence = invocation_target(controls[i, file], key, stops[i].pair)
+            target = make_suite(dest, file, parsed[file]["testEntry"], stops[i], i, nonce,
+                                names={name}, occurrence=occurrence, suffix=f"i{sequence}")
+            cases[target] = i, file, name
+    if not cases:
+        return {}
+    print(f"Checking {len(cases)} single-invocation suites twice...", flush=True)
+    isolated = trials(dest, cases, stops, nonce)
+    repeated = trials(dest, cases, stops, nonce)
+    witnesses = {}
+    for key, run in isolated.items():
+        i, file, name = key
+        pair = stops[i].pair
+        control = controls[i, file]
+        actual = isolated_witness(control, run, repeated[key], pair, (file, name))
+        if actual:
+            position, _ = invocation_target(control, (file, name), pair)
+            detail = f" | {file} | {name} | assertion {run.failures[file, name]} | isolated call {position + 1}"
+            witnesses.setdefault(i, (actual, detail))
+    return witnesses
 
 
 def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirectional=False):
@@ -455,6 +543,8 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
         print(f"Repeating {len(cases)} isolated mutation suites...", flush=True)
         first = trials(dest, cases, stops, nonce)
         second = trials(dest, cases, stops, nonce)
+        isolated = (isolate_inconclusive(dest, stops, nonce, parsed, original, first, second)
+                    if bidirectional else {})
         for path in inputs:
             if (root / path).read_bytes() != (dest / path).read_bytes():
                 raise ValueError(f"{path} changed during the mutation run. Repeat the review.")
@@ -489,15 +579,19 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
             # Claim survival only when every applicable suite was conclusive.
             status = next((s for s in ("detected", "defensive", "inconclusive", "survived", "masked")
                            if s in by_status), "inactive")
-            counts[status] += 1
             change = f"stop={stop.force}"
             if stop.pair:
                 kind = assess(stop.pair.decision, stop.index).status
-                change = f"{kind} {stop.pair.source}->{stop.pair.target}"
+                target = stop.pair.target
+                if status == "inconclusive" and i in isolated:
+                    status = "defensive" if stop.pair.fault_test else "detected"
+                    target, by_status[status] = isolated[i]
+                change = f"{kind} {stop.pair.source}->{target}"
                 if bidirectional:
                     change = f"{stop.pair.source[stop.index]}->{stop.force} {change}"
                     if status in {"detected", "defensive"}:
                         confirmed[stop.group, stop.index] += 1
+            counts[status] += 1
             print(f"  {stop.path}:{stop.line}:{stop.column} {change} {status}{by_status.get(status, '')}")
         print(f"{label} mutations: " + ", ".join(f"{counts[s]} {s}" for s in
               ("detected", "defensive", "survived", "masked", "inactive", "inconclusive")))

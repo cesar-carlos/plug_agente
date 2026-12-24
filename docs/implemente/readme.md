@@ -401,8 +401,7 @@ and boundary values.
   negation. Each temporary suite enables one direction only in eligible
   tests that reached the source path. If any selected test loses a trace
   or diverges before the first mutation, the suite is inconclusive.
-  Other tests in that file must
-  retain their control traces. The original expression runs once per
+  Other tests in that file must retain their control traces. The original expression runs once per
   evaluation. Both controls must agree, as must both trials.
 - A detection requires the selected path change, a changed decision
   and the same failing assertion in the same test twice. A reopened
@@ -419,6 +418,28 @@ and boundary values.
   unchanged. An exception, a missing trace or an unrelated failure cannot
   prove detection. Review surviving changes against the expected effect.
   These observations do not upgrade partial MC/DC evidence to strict.
+
+#### Investigate inconclusive directions
+
+The bidirectional check automatically retries inconclusive directions
+in fresh suites when both controls match and the two trials have the
+same parsed result. A single test enables the switch at the first call
+that reached the selected source path. Earlier calls and other tests
+must retain their control traces. The operand can change only once.
+
+An `isolated call N` result identifies that invocation in decision order
+starting at one. The two isolated trials must reproduce the same trace
+and assertion. If reopening a short circuit takes a different continuation,
+the report shows the actual path. It must have appeared in ordinary MC/DC
+observations, preserve the evaluated prefix and shared operand values,
+and change the decision. Defensive pairs always require the original
+target. A passing isolated test cannot establish survival.
+
+If a direction remains inconclusive, check for a timeout, a missing
+mock response or an unchecked result before the assertion. Complete
+unexpected work in the test double, await concurrent calls, and assert
+the result type before reading its contents. Never count the timeout
+or exception itself as a detection.
 
 For a concrete example, the [SQL contract test](../../test/application/rpc/sql_operation_contract_test.dart)
 checks the same bounded update on both routes. A read-only plan would

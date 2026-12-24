@@ -24,6 +24,7 @@ void main() {
 
     test('an unused key has no receipt on a fresh database', () async {
       final result = await repository.listExecutions(actionId: 'saved', idempotencyKey: 'fresh');
+      expect(result.isSuccess(), isTrue);
       expect(result.getOrThrow(), isEmpty);
     });
 
@@ -56,7 +57,9 @@ void main() {
         source: AgentActionRequestSource.remoteHub,
         idempotencyKey: 'ordinary-key',
       );
-      expect((await repository.saveExecution(entry)).getOrThrow().idempotencyKey, 'ordinary-key');
+      final saved = await repository.saveExecution(entry);
+      expect(saved.isSuccess(), isTrue);
+      expect(saved.getOrThrow().idempotencyKey, 'ordinary-key');
       final terminal = entry.copyWith(
         status: AgentActionExecutionStatus.succeeded,
         finishedAt: DateTime.utc(2026, 1, 2),
@@ -64,6 +67,7 @@ void main() {
       expect((await repository.saveExecution(terminal)).isSuccess(), isTrue);
       expect((await repository.cleanupExecutions(olderThan: DateTime.utc(2026, 2))).getOrThrow(), 1);
       final lookup = await repository.listExecutions(actionId: entry.actionId, idempotencyKey: entry.idempotencyKey);
+      expect(lookup.isSuccess(), isTrue);
       expect(lookup.getOrThrow(), isEmpty);
     });
 
@@ -125,7 +129,7 @@ void main() {
       expect((await repository.cleanupExecutions(olderThan: DateTime.utc(2026, 2))).getOrThrow(), 1);
       final reopened = AgentActionRepository(database);
       // Only an exact lookup can distinguish a purged receipt from a filtered page.
-      for (final query in [
+      final pages = await Future.wait([
         reopened.listExecutions(actionId: 'a1'),
         reopened.listExecutions(idempotencyKey: 'opaque-key'),
         reopened.listExecutions(actionId: 'a1', idempotencyKey: 'unused-key'),
@@ -140,8 +144,10 @@ void main() {
           idempotencyKey: 'opaque-key',
           after: AgentActionHistoryCursor(DateTime.utc(2026), 'last'),
         ),
-      ]) {
-        expect((await query).getOrThrow(), isEmpty);
+      ]);
+      for (final page in pages) {
+        expect(page.isSuccess(), isTrue);
+        expect(page.getOrThrow(), isEmpty);
       }
       final check = await reopened.listExecutions(actionId: 'a1', idempotencyKey: 'opaque-key', limit: 1);
       expect(check.exceptionOrNull(), isA<ActionValidationFailure>());

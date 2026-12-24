@@ -125,7 +125,23 @@ void main() {
     batchHandler = createBatchHandler();
   });
 
+  void allowUnexpectedDispatch() {
+    when(
+      () => dispatcher.dispatch(
+        any(),
+        any(),
+        clientToken: any(named: 'clientToken'),
+        limits: any(named: 'limits'),
+        negotiatedExtensions: any(named: 'negotiatedExtensions'),
+      ),
+    ).thenAnswer((invocation) async {
+      final request = invocation.positionalArguments.first as RpcRequest;
+      return RpcResponse.success(id: request.id, result: <String, dynamic>{});
+    });
+  }
+
   test('an array containing a protected operation is refused before dispatch with schema checks off', () async {
+    allowUnexpectedDispatch();
     await batchHandler.handleBatchRequest([
       _batchItem(id: 'health', method: 'agent.getHealth'),
       _batchItem(id: 'operation', method: 'sql.bulkInsert', params: {'protectedOperation': 1}),
@@ -136,18 +152,7 @@ void main() {
 
   for (final method in ['agent.action.run', 'agent.action.validateRun']) {
     test('rejects guarded $method before dispatch even without an interactive session', () async {
-      when(
-        () => dispatcher.dispatch(
-          any(),
-          any(),
-          clientToken: any(named: 'clientToken'),
-          limits: any(named: 'limits'),
-          negotiatedExtensions: any(named: 'negotiatedExtensions'),
-        ),
-      ).thenAnswer((invocation) async {
-        final request = invocation.positionalArguments.first as RpcRequest;
-        return RpcResponse.success(id: request.id, result: <String, dynamic>{});
-      });
+      allowUnexpectedDispatch();
       await batchHandler.handleBatchRequest([
         _batchItem(id: 'health', method: 'agent.getHealth'),
         _batchItem(

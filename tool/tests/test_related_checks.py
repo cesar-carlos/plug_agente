@@ -157,6 +157,48 @@ bool other(int x) => x > 0 && x != 2;
 
 
 class DirectionTests(unittest.TestCase):
+    def test_single_invocation_needs_repeatable_assertion_and_unchanged_prefix_and_peers(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, invocation_target, isolated_witness
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 0, "TT", "F-", None)
+        key = "test/a_test.dart", "receipt"
+        peer = key[0], "other"
+        prefix = "B0T1FDFB0FDF"
+        control = Run({key: prefix + "B0T1TDT", peer: "B0FDF"}, {})
+        target = invocation_target(control, key, pair)
+        self.assertEqual(target, (2, 2))
+        changed = prefix + "B0TXDF"
+
+        def trial(trace, other="B0FDF", location="4:9"):
+            return Run({key: trace, peer: other}, {key: location} if location else {})
+
+        good = trial(changed)
+        self.assertEqual(isolated_witness(control, good, good, pair, key), "F-")
+        for bad in [trial("B0TXDF"), trial("B0T1TDTB0FDFB0TXDF"), trial(changed + "B0TXDF"),
+                    trial(changed, other=""), trial(changed, location=None), trial(prefix + "B0T1TDT")]:
+            self.assertIsNone(isolated_witness(control, bad, bad, pair, key))
+        self.assertIsNone(isolated_witness(control, good, trial(changed, location="4:10"), pair, key))
+
+    def test_alternative_continuation_requires_an_observed_compatible_decision_flip(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, isolated_witness
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, ["||", 1, 2]]))
+        decision.observe(1, "ordinary", {"F--", "TFT", "TFF"})
+        pair = Pair(decision, 0, "F--", "TFT", None)
+        key = "test/a_test.dart", "ordinary"
+        control = Run({key: "B0FDF"}, {})
+        alternative = Run({key: "B0FX1TDT"}, {key: "7:9"})
+        masked = Run({key: "B0FX1F2FDF"}, {key: "7:9"})
+        self.assertIsNone(isolated_witness(control, alternative, alternative, pair, key))
+        decision.observe(2, "another", {"TT-"})
+        self.assertEqual(isolated_witness(control, alternative, alternative, pair, key), "TT-")
+        self.assertIsNone(isolated_witness(control, masked, masked, pair, key))
+
     def test_one_scoped_witness_cannot_hide_another_selected_tests_missing_trace(self):
         from tool.ci.mcdc import Decision, paths_for
         from tool.ci.mutations import Run
@@ -209,6 +251,11 @@ void main() {
     hits = 0;
     print([f(null, 0), f('x', 0), f('x', 5), f('', 5), hits]);
   }
+  activeabc_4 = false;
+  activeabc_1 = true;
+  remainingabc_1 = 2;
+  hits = 0;
+  print([f('x', 9), f(null, 0), f('x', 0), f('x', 9), f('x', 9), hits]);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -220,6 +267,7 @@ void main() {
             "[false, true, false, true, 3]", "[false, false, false, false, 0]",
             "[false, true, true, true, 3]", "[false, false, false, true, 3]",
             "[false, true, true, true, 3]", "[false, true, false, false, 3]",
+            "[false, false, true, true, false, 4]",
         ])
 
     def test_reopening_a_branch_needs_real_continuation_and_the_expected_decision(self):

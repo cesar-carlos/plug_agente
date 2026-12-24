@@ -51,6 +51,10 @@ void main() {
     late final SqlOperationPlan accepted;
     expect(() => accepted = reader.plan(raw, protectedMethod: batch), returnsNormally);
     expect(accepted.expectedSource?.identityHash, 'a' * 64);
+    late final SqlOperationPlan inserts;
+    expect(() => inserts = reader.plan(raw, protectedMethod: 'sql.bulkInsert'), returnsNormally);
+    expect(inserts.steps.map((step) => step.effect), everyElement(SqlOperationEffect.insert));
+    expect(inserts.contentHash, isNot(accepted.contentHash));
     final invalid = throwsA(isA<SqlOperationFailure>().having((e) => e.code, 'code', 'SQL_OPERATION_INVALID'));
     expect(() => reader.plan(raw, protectedMethod: 'sql.execute'), invalid);
     expect(() => reader.plan({...raw}..remove('expectedSource'), protectedMethod: batch), invalid);

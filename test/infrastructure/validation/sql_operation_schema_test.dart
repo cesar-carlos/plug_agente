@@ -38,6 +38,7 @@ void main() {
           ...request,
           'params': {...raw, ...change},
         }, limits: limits);
+        expect(rejected.exceptionOrNull(), isA<ValidationFailure>());
         final failure = rejected.exceptionOrNull()! as ValidationFailure;
         expect(failure.context['rpc_error_code'], RpcErrorCode.invalidRequest);
         expect(failure.message, 'Invalid protected SQL operation');
