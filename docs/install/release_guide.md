@@ -134,6 +134,10 @@ Application versions are independent of RPC and schema versions.
 
 ## Pre-validacao local (antes do CI)
 
+The optional `--check-secrets` lookup warns if GitHub CLI is unavailable
+or cannot list repository secrets. A successful local check in that case
+leaves signing credentials unverified. All required tests still run.
+
 Run from the repository root with a clean working tree and the version
 files synchronized. For packaging changes, follow the [local build steps](#processo-local-manual).
 Enter the same version and build as in `pubspec.yaml`.

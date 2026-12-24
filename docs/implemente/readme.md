@@ -356,9 +356,8 @@ per operand and do not measure every possible change.
 
 Run `python -m tool.ci.check_documentation_impact --run-related --mcdc-mutations`.
 Add `--task definition` to focus on action guards. Combine with
-`--mutations --short-circuit-mutations` for all three passes. Each
-pass uses the current diff and excludes sites assigned to the numeric
-pass when selecting additional mutations.
+`--mutations --short-circuit-mutations` for all three passes. Both
+additional passes skip comparisons assigned to the numeric pass.
 
 The [pair checker](../../tool/ci/short_circuit_mutations.py) first measures
 MC/DC. It records each operand in evaluation order and checks the complete
@@ -369,7 +368,10 @@ test and assertion location.
 
 - For a strict pair, the checker changes the final operand toward the
   result of the nearest short-circuit path. The other operands stay
-  fixed. Only an ordinary test can establish `detected`.
+  fixed. Only an ordinary test with a fully evaluated pair can establish
+  `detected`. A second failing test can skip an earlier operand only
+  if it skips it in both runs and the same final operand alone flips
+  its decision. That secondary test supplies no strict evidence.
 - For a defensive pair, the checker forces the exceptional operand toward
   its ordinary value. A named `[fault injection]` test must show both the
   normal case and the injected fault. The result stays `defensive`. A

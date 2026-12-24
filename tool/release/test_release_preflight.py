@@ -298,6 +298,14 @@ class ReleasePreflightTests(unittest.TestCase):
         self.assertIn("APPCAST_SIGNING_PRIVATE_KEY", joined)
         self.assertNotIn("WINDOWS_CODE_SIGNING_CERT_BASE64", joined)
 
+    def test_unavailable_github_cli_warns_without_claiming_missing_secrets(self):
+        for outcome in (FileNotFoundError("gh"), subprocess.CompletedProcess([], 1, stdout="denied")):
+            with self.subTest(outcome=outcome), patch.object(release_preflight, "run", side_effect=[outcome]):
+                warnings = release_preflight.collect_publish_secret_warnings("owner/repo")
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("could not verify", warnings[0])
+                self.assertNotIn("is not configured", warnings[0])
+
     def test_list_github_actions_secrets_parses_names(self) -> None:
         result = subprocess.CompletedProcess(
             args=[],

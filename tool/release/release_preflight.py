@@ -298,15 +298,20 @@ def run_optional_checks(args: argparse.Namespace) -> None:
         ensure_appcast_signing_tests_not_skipped()
 
 
-def list_github_actions_secrets(repo: str) -> set[str]:
-    result = run(["gh", "secret", "list", "--repo", repo], check=False)
+def list_github_actions_secrets(repo: str) -> set[str] | None:
+    try:
+        result = run(["gh", "secret", "list", "--repo", repo], check=False)
+    except FileNotFoundError:
+        return None
     if result.returncode != 0:
-        return set()
+        return None
     return {line.split()[0] for line in result.stdout.splitlines() if line.strip()}
 
 
 def collect_publish_secret_warnings(repo: str, signing_provider: str = "manifest") -> list[str]:
     secrets = list_github_actions_secrets(repo)
+    if secrets is None:
+        return ["GitHub CLI could not verify publication secrets. Check gh installation, login and repository access before publishing."]
     warnings: list[str] = []
     required_signing_secret = "SIGNPATH_API_TOKEN" if signing_provider == "signpath" else "WINDOWS_CODE_SIGNING_CERT_BASE64"
     if signing_provider != "manifest" and required_signing_secret not in secrets:
@@ -334,7 +339,7 @@ def print_publish_workflow_hints(
 ) -> None:
     secrets = list_github_actions_secrets(repo)
     signing_secret = "SIGNPATH_API_TOKEN" if signing_provider == "signpath" else "WINDOWS_CODE_SIGNING_CERT_BASE64"
-    has_signing = signing_secret in secrets
+    has_signing = secrets is not None and signing_secret in secrets
     signed = signing_provider != "manifest"
     signing_flag = "true" if signed else "false"
     skip_flag = "false" if signed else "true"
@@ -348,7 +353,9 @@ def print_publish_workflow_hints(
         f"-f version={version_short} -f build_number={build_number} "
         f"-f run_tests=true -f dry_run=false -f signing_provider=manifest"
     )
-    if signed and not has_signing:
+    if signed and secrets is None:
+        print("  WARN: Signing credentials remain unverified.")
+    elif signed and not has_signing:
         print(
             f"  WARN: {signing_secret} is not configured; "
             "production requires trusted signing."
@@ -486,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.print_publish_hints:
         expected = args.version or state.short_version
         secrets = list_github_actions_secrets(args.repo)
-        has_signing = "WINDOWS_CODE_SIGNING_CERT_BASE64" in secrets
+        has_signing = secrets is not None and "WINDOWS_CODE_SIGNING_CERT_BASE64" in secrets
         print_publish_workflow_hints(
             version_short=expected,
             build_number=args.build_number.strip() or "1",
