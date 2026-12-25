@@ -487,6 +487,28 @@ Lifecycle:
 return a stream id, and disconnect has no force-close argument. A Dart
 `.timeout()` must not abandon the native future; the tracker keeps it.
 
+The Playground stops after 10,000 streamed rows by default and keeps
+the latest 2,000 in the grid. On an unsorted, unfiltered stream PlutoGrid
+checks the overlap against the displayed SQL values before dropping expired
+rows and appending the new batch. The active cell stays selected while its
+row remains in that overlap. Changed values or an ambiguous revision trigger
+a full refresh. The [grid tests](../../test/shared/widgets/sql/query_result_data_grid_test.dart)
+cover keyboard navigation, in-place edits, filters and numeric sorting.
+
+On Windows x64 with Flutter 3.50.3 in release mode, adding 250 rows to a
+growing window took a median of 12.30 ms of frame work versus 27.73 ms
+on `27b946f0` across six runs. Both rounds improved. With a full window
+the difference varied by round. These offscreen checks used eight synthetic
+columns and exclude ODBC, GPU time and work outside frame drawing.
+
+PlutoGrid remains the default. The optional Syncfusion adapter uses
+`--dart-define=PLAYGROUND_USE_SYNCFUSION=true` at build time. Confirm
+[licensing](https://pub.dev/packages/syncfusion_flutter_datagrid/license)
+before running the adapter or distributing builds with its dependencies.
+Runtime validation is pending. Once authorized, use the same define for
+`flutter test test/shared/widgets/sql/query_result_data_grid_test.dart`
+and verify filtering, focus and resizing on Windows before comparing speeds.
+
 ## Bulk insert
 
 `OdbcBulkInsertExecutor` runs sequential `_service.bulkInsert` on a

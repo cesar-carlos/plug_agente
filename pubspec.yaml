@@ -84,6 +84,8 @@ dependencies:
 
   # DataGrid
   pluto_grid: ^8.1.0
+  syncfusion_flutter_datagrid: 36.1.30
+  syncfusion_localizations: 36.1.30
 
   # File picker (native dialog)
   file_picker: ^13.4.0
