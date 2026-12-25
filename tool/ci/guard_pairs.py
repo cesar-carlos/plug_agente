@@ -1,7 +1,8 @@
-"""Opt-in two-fault checks in disposable copies of the reviewed Flutter tests."""
+"""Opt-in pair and triple checks in disposable copies of reviewed Flutter tests."""
 
 from __future__ import annotations
 
+import argparse
 import re
 import secrets
 import tempfile
@@ -12,7 +13,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import NamedTuple
 
-from tool.ci import short_circuit_mutations as m
+from tool.ci import guard_triples, short_circuit_mutations as m
 from tool.ci.guard_assertions import challenges, clone
 from tool.ci.guard_expectations import SCENARIOS, Effect, Probe, Scenario
 from tool.ci.guard_negatives import MATCHERS
@@ -47,6 +48,13 @@ class Plan(NamedTuple):
     conflicts: list[tuple[int, int]]
     locations: list[str]
     cross: dict[tuple[int, int], tuple[int, str]]
+    triples: guard_triples.Triples | None = None
+
+
+def backup_locations(scenario, cross):
+    suite = Path(scenario.suite).name
+    return ({loc for (file, _, _), loc in BACKUPS.items() if file == suite}
+            | {loc for _, loc in cross.values()})
 
 
 def matrix(scenario):
@@ -116,14 +124,16 @@ def markers(trace):
 
 
 def drift_control(ids, passive, first, repeat, secondary):
-    """The earlier call must succeed, the later one must refuse the extra increment."""
+    """Require exactly the last call to refuse the unaccounted increment."""
     reference, error = passive
-    if not reference or error or first != repeat:
+    if not reference or error or first != repeat or len(ids) not in (2, 3):
         return False
-    for a, b in (ids, ids[::-1]):
-        if markers(reference) == f"o{a};o{b};w{a};w{b};":
-            return first == (f"o{a};b{b};w{a};", secondary)
-    return False
+    order = [int(n) for n in re.findall(r"o(\d+);", reference)]
+    if sorted(order) != sorted(ids) or markers(reference) != "".join(f"{t}{i};" for t in "ow" for i in order):
+        return False
+    seen = "".join(f"o{i};" for i in order[:-1])
+    checked = "".join(f"w{i};" for i in order[:-1])
+    return first == (f"{seen}b{order[-1]};{checked}", secondary)
 
 
 def classify(ids, later, controls, passive, first, repeat, *, backup=None):
@@ -166,6 +176,14 @@ class _Trial {
   final increments = <int, int>{};
   bool get active => mode != 'passive';
   bool get weakenInput => active && mode == 'blind';
+  dynamic diagnostic(int line, dynamic expected) {
+    if (mode != 'survey') return expected;
+    final matcher = reviewed.wrapMatcher(expected);
+    return reviewed.predicate<dynamic>((value) {
+      if (!matcher.matches(value, {})) print('NONCE:f$line;');
+      return true;
+    });
+  }
   bool wants(int id, int occurrence) => ids.contains(id) &&
       counts.update(id, (n) => n + 1, ifAbsent: () => 1) == occurrence;
   void observe(int id, int line, bool valid) {
@@ -196,7 +214,7 @@ class _Trial {
       }
       increments[line] = prior + 1;
       // Deliberately unaccounted change in a separate negative control.
-      if (mode == 'drift' && prior == 0) advance();
+      if (mode == 'drift' && prior == ids.length - 2) advance();
     }
     observe(id, line, true);
   }
@@ -224,8 +242,9 @@ def effect_code(i, p):
             f"}} else {{ trial.observe({i}, {p.assertion}, false); }} }}")
 
 
-def instrument(code, scenario, probes, nonce, cases, cross):
+def instrument(code, scenario, probes, nonce, cases, cross, *, triples=False):
     lines = code.splitlines()
+    lines[0] = "import 'package:matcher/matcher.dart' as reviewed; " + lines[0]
     if lines.count("void main() {") != 1:
         raise ValueError("Review the Flutter entry point")
     lines[lines.index("void main() {")] = "void _register(_Trial trial) {"
@@ -282,21 +301,34 @@ def instrument(code, scenario, probes, nonce, cases, cross):
             suffix = sep + reason
         lines[n-1] = f"{prefix}, {gate} ? {weak} : ({original}){suffix}); trial.checked({n});"
 
+    secondary = {int(p.secondary.split(":")[0]) for p in probes}
+    if triples:
+        backups = backup_locations(scenario, cross)
+        survey_lines = secondary | {int(loc.split(":")[0]) for loc in backups}
+        for loc in backups:
+            n, column = map(int, loc.split(":"))
+            if lines[n-1].index("expect(") + 1 != column:
+                raise ValueError("Review the backup assertion location")
+        if survey_lines & assertions.keys():
+            raise ValueError("A diagnostic matcher cannot also be a weakened primary")
+        guard_triples.instrument(lines, survey_lines)
+        secondary = survey_lines - {int(loc.split(":")[0]) for _, loc in cross.values()}
+
     # In a separate negative control, retain the actual and weaken just the
     # independent check. Preserve the exact column of the original expect.
     for backup in {loc for _, loc in cross.values()}:
         n, column = map(int, backup.split(":"))
         line = lines[n-1]
         if (n in assertions or not line.endswith(");") or line.index("expect(") + 1 != column
-                or line.count(", ") != 1):
+                or line.count(", ") != (2 if triples else 1)):
             raise ValueError("Review the independent input assertion")
-        prefix, expected = line[:-2].split(", ")
+        prefix, expected = line[:-2].split(", ", 1)
         lines[n-1] = (f"{prefix}, trial.weakenInput ? anything : ({expected})); "
                       f"print(trial.weakenInput ? '{nonce}:d{n};' : '{nonce}:s{n};');")
 
     # Prove that a passing pair actually reached its independent checks.
     # A line can also be the primary matcher of a different fault.
-    for n in {int(p.secondary.split(":")[0]) for p in probes}:
+    for n in secondary:
         mark = f"print('{nonce}:s{n};');"
         if n in assertions:
             reset = f"trial.checked({n});"
@@ -317,18 +349,28 @@ def shared_counter(x, y):
             and (x.counter, x.assertion, x.secondary) == (y.counter, y.assertion, y.secondary))
 
 
-def variants(index, probes, pairs, cross=None):
+def counter_trial(probes, ids):
+    return all(shared_counter(probes[a], probes[b]) for a, b in combinations(ids, 2))
+
+
+def variants(index, probes, pairs, cross=None, triples=None):
     tests = [("passive", ())]
     for i in range(len(probes)):
         tests.extend((mode, (i,)) for mode in ("passive", "strong", "weak"))
     for ids in pairs:
         tests.extend((mode, ids) for mode in ("passive", "weak"))
-        if shared_counter(*(probes[i] for i in ids)):
+        if counter_trial(probes, ids):
             tests.append(("drift", ids))
     for ids, (j, _) in (cross or {}).items():
         tests.extend((mode, ids) for mode in ("passive", "weak"))
         if ids[0] == j:
             tests.append(("blind", ids))
+    if triples:
+        tests.append(("survey", ()))
+        for ids in triples.direct + triples.crossed:
+            tests.extend((mode, ids) for mode in ("passive", "weak", "survey"))
+            if counter_trial(probes, ids):
+                tests.append(("drift", ids))
     return {f"p{index}x{n}": case for n, case in enumerate(tests)}
 
 
@@ -336,7 +378,7 @@ def execute(dest, nonce, plans):
     pattern = "|".join(f"^p{i}x[0-9]+ {re.escape(plan.scenario.name).replace(chr(92)+' ', ' ')}$"
                        for i, plan in enumerate(plans.values()))
     runs = {}
-    marker = re.compile(rf"{nonce}:(?P<mark>[owbsd]\d+;)")
+    marker = re.compile(rf"{nonce}:(?P<mark>[owbsdf]\d+;)")
     for file, stream, rc in m.suites(dest, sorted(plans), name_pattern=pattern):
         scenario, cases, *_ = plans[file]
         run = m.read_run(stream, rc, dest, {file}, nonce, -1, pattern=marker)
@@ -348,7 +390,8 @@ def execute(dest, nonce, plans):
 
 
 def report(plan, first, repeat):
-    scenario, _, probes, pairs, conflicts, locations, cross = plan
+    scenario, _, probes, pairs, conflicts, locations, cross, triples = plan
+    verified_pairs = set()
 
     def stable(mode, ids):
         key = mode, ids
@@ -356,6 +399,8 @@ def report(plan, first, repeat):
 
     base, failed = stable("passive", ())
     baseline = base is not None and not markers(base) and failed is None
+    if triples:
+        baseline = baseline and stable("survey", ()) == (base, None)
     singles = []
     for i, p in enumerate(probes):
         passive, error = stable("passive", (i,))
@@ -374,7 +419,7 @@ def report(plan, first, repeat):
     for ids in pairs:
         later = tuple(probes[i].secondary for i in ids)
         controls = all(singles[i] for i in ids)
-        if shared_counter(*(probes[i] for i in ids)):
+        if counter_trial(probes, ids):
             drift = "drift", ids
             guarded = drift_control(ids, stable("passive", ids), first[drift], repeat[drift], later[0])
             print(f"  {ids} drift {'verified' if guarded else 'unverified'} | {first[drift]}")
@@ -384,6 +429,8 @@ def report(plan, first, repeat):
         backup = BACKUPS.get((Path(scenario.suite).name, *sites))
         outcome = classify(ids, later, controls, stable("passive", ids), first[key], repeat[key], backup=backup)
         counts[outcome] += 1
+        if outcome in ("rejected", "rescued"):
+            verified_pairs.add(ids)
         print(f"  {ids} {outcome} | {first[key]} | expected {later}")
     extra = Counter()
     for ids, (j, backup) in cross.items():
@@ -399,10 +446,23 @@ def report(plan, first, repeat):
                     passive, trial, first["blind", ids], repeat["blind", ids], backup):
                 outcome = "unverified"
         extra[outcome] += 1
+        if not same and outcome == "rejected":
+            verified_pairs.add(ids)
         kind = "matching" if same else "crossed"
         evidence = f" | blind {first['blind', ids]}" if same else ""
         print(f"  {kind} ({i}, {j}) {outcome} | sites {probes[i].line}, {probes[k].line} | {trial}{evidence}")
-    return counts, sum(singles), len(probes), len(conflicts), extra
+    combined = Counter()
+    if triples:
+        drift = {}
+        for ids in triples.direct:
+            if counter_trial(probes, ids):
+                key = "drift", ids
+                drift[ids] = drift_control(ids, stable("passive", ids), first[key], repeat[key],
+                                           probes[ids[0]].secondary)
+                print(f"  triple {ids} drift {'verified' if drift[ids] else 'unverified'} | {first[key]}")
+        combined = guard_triples.report(triples, probes, backup_locations(scenario, cross),
+                                        verified_pairs, drift, stable, first, repeat)
+    return counts, sum(singles), len(probes), len(conflicts), extra, combined
 
 
 def verified_matrix(counts, candidates):
@@ -412,6 +472,9 @@ def verified_matrix(counts, candidates):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--triples", action="store_true", help="Include three simultaneous faults and diagnostics")
+    args = parser.parse_args()
     root = Path.cwd()
     nonce = secrets.token_hex(12)
     plans = {}
@@ -426,18 +489,22 @@ def main():
             if sha256((source + "\0" + code).encode()).hexdigest() != scenario.fingerprint:
                 raise ValueError(f"Review the source and test for {scenario.suite}")
             probes, pairs, conflicts = matrix(scenario)
+            original = len(probes)
             probes, cross = cross_matrix(scenario, probes, conflicts)
-            cases = variants(i, probes, pairs, cross)
-            body, locations = instrument(code, scenario, probes, nonce, cases, cross)
+            triples = guard_triples.schedule(original, conflicts, cross) if args.triples else None
+            if triples:
+                pairs.extend(triples.extra_pairs)
+            cases = variants(i, probes, pairs, cross, triples)
+            body, locations = instrument(code, scenario, probes, nonce, cases, cross, triples=args.triples)
             file = Path(scenario.suite).with_name(f"pairs{i}_{Path(scenario.suite).name}").as_posix()
             with (dest / file).open("x", encoding="utf-8") as out:
                 out.write(body)
-            plans[file] = Plan(scenario, cases, probes, pairs, conflicts, locations, cross)
+            plans[file] = Plan(scenario, cases, probes, pairs, conflicts, locations, cross, triples)
         variant_count = sum(len(plan.cases) for plan in plans.values())
         print(f"Running {variant_count} test variants twice...", flush=True)
         first = execute(dest, nonce, plans)
         repeat = execute(dest, nonce, plans)
-        counts, extra = Counter(), Counter()
+        counts, extra, combined = Counter(), Counter(), Counter()
         singles = total = excluded = 0
         for file, plan in plans.items():
             scenario = plan.scenario
@@ -445,9 +512,10 @@ def main():
                 if (root / path).read_bytes() != (dest / path).read_bytes():
                     raise ValueError(f"{path} changed during the review")
             print(f"{scenario.suite} | {scenario.name}")
-            results, ok, size, conflicts, paired = report(plan, first[file], repeat[file])
+            results, ok, size, conflicts, paired, joint = report(plan, first[file], repeat[file])
             counts.update(results)
             extra.update(paired)
+            combined.update(joint)
             singles += ok
             total += size
             excluded += conflicts
@@ -456,6 +524,9 @@ def main():
         print(f"Isolated: {singles}/{total}. Conflicting: {excluded}. Pairs: {candidates}.")
         print(dict(counts))
         print(f"Across observations: {dict(extra)}")
+        if args.triples:
+            if not guard_triples.verified([p.triples for p in plans.values()], combined):
+                return 1
         return int(singles != total or not verified_matrix(counts, candidates)
                    or extra != Counter(rejected=2 * excluded, rescued=matching))
 

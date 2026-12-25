@@ -75,6 +75,27 @@ class Config {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  bool sameProfileTarget(Config other) => id == other.id && agentId == other.agentId && serverUrl == other.serverUrl;
+
+  /// Config equality alone compares only the ID.
+  bool sameProfileSnapshot(Config other) =>
+      sameProfileTarget(other) &&
+      nome == other.nome &&
+      nomeFantasia == other.nomeFantasia &&
+      cnaeCnpjCpf == other.cnaeCnpjCpf &&
+      telefone == other.telefone &&
+      celular == other.celular &&
+      email == other.email &&
+      endereco == other.endereco &&
+      numeroEndereco == other.numeroEndereco &&
+      bairro == other.bairro &&
+      cep == other.cep &&
+      nomeMunicipio == other.nomeMunicipio &&
+      ufMunicipio == other.ufMunicipio &&
+      observacao == other.observacao &&
+      hubProfileVersion == other.hubProfileVersion &&
+      hubProfileUpdatedAt == other.hubProfileUpdatedAt;
+
   Config copyWith({
     String? id,
     String? serverUrl,

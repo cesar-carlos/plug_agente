@@ -155,6 +155,57 @@ class AgentConfigRepository implements IAgentConfigRepository {
     });
   }
 
+  /// Compare and write the profile in one transaction. A session refresh or
+  /// an ODBC edit must never be reverted by a catalog update.
+  @override
+  Future<Result<void>> saveProfileSnapshot(Config expected, Config next) {
+    return _withAdmission(() async {
+      try {
+        return await _database.transaction<Result<Unit>>(() async {
+          final table = _database.configTable;
+          final row = await (_database.select(table)..where((t) => t.id.equals(expected.id))).getSingleOrNull();
+          if (row == null ||
+              !expected.sameProfileTarget(next) ||
+              !expected.sameProfileSnapshot(_mapDataToEntityMetadata(row))) {
+            return Failure(domain.ProfileVersionConflictFailure('Local profile changed'));
+          }
+          final count = await (_database.update(table)..where((t) => t.id.equals(expected.id))).write(
+            ConfigTableCompanion(
+              nome: Value(next.nome),
+              nomeFantasia: Value(next.nomeFantasia),
+              cnaeCnpjCpf: Value(next.cnaeCnpjCpf),
+              telefone: Value(next.telefone),
+              celular: Value(next.celular),
+              email: Value(next.email),
+              endereco: Value(next.endereco),
+              numeroEndereco: Value(next.numeroEndereco),
+              bairro: Value(next.bairro),
+              cep: Value(next.cep),
+              nomeMunicipio: Value(next.nomeMunicipio),
+              ufMunicipio: Value(next.ufMunicipio),
+              observacao: Value(next.observacao),
+              hubProfileVersion: Value(next.hubProfileVersion),
+              hubProfileUpdatedAt: Value(next.hubProfileUpdatedAt),
+              updatedAt: Value(next.updatedAt),
+            ),
+          );
+          if (count != 1) throw domain.ProfileVersionConflictFailure('Profile no longer available');
+          return const Success(unit);
+        });
+      } on domain.Failure catch (failure) {
+        return Failure(failure);
+      } on Exception catch (error) {
+        return Failure(
+          _buildDatabaseFailure(
+            'Failed to store compared profile',
+            cause: error,
+            context: const {'operation': 'saveProfileSnapshot'},
+          ),
+        );
+      }
+    });
+  }
+
   @override
   Future<Result<Config>> save(Config config) async {
     return _withAdmission(() async {

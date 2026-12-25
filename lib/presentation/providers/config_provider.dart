@@ -42,6 +42,7 @@ class ConfigProvider extends ChangeNotifier {
   bool _batchedStateChanged = false;
   Future<Result<Config>>? _saveLoopFuture;
   bool _saveRequested = false;
+  bool _savingComparedProfile = false;
   int _loadRequestToken = 0;
 
   Config? get currentConfig => _currentConfig;
@@ -127,6 +128,9 @@ class ConfigProvider extends ChangeNotifier {
   }
 
   Future<Result<Config>> saveConfig() {
+    if (_savingComparedProfile) {
+      return Future.value(Failure(domain_errors.ConfigurationFailure('Profile save in progress')));
+    }
     _saveRequested = true;
     final inFlightSave = _saveLoopFuture;
     if (inFlightSave != null) {
@@ -356,6 +360,56 @@ class ConfigProvider extends ChangeNotifier {
     _updateCurrentConfig(
       (config) => config.copyWith(observacao: observacao.trim()),
     );
+  }
+
+  Future<Result<void>> verifyProfileSnapshot(Config expected) async {
+    final stored = await _activeConfigResolver.resolveExplicit(expected.id, metadataOnly: true);
+    if (stored.isError()) return Failure(stored.exceptionOrNull()!);
+    final current = _currentConfig;
+    if (_savingComparedProfile ||
+        _saveLoopFuture != null ||
+        isLoading ||
+        current == null ||
+        !expected.sameProfileSnapshot(current) ||
+        !expected.sameProfileSnapshot(stored.getOrThrow())) {
+      return Failure(domain_errors.ProfileVersionConflictFailure('Local profile changed'));
+    }
+    return const Success(unit);
+  }
+
+  Future<Result<void>> persistComparedProfile(
+    Config expected,
+    AgentProfile profile,
+    int version,
+    String? updatedAt,
+  ) async {
+    final current = _currentConfig;
+    if (current == null ||
+        !expected.sameProfileSnapshot(current) ||
+        isLoading ||
+        _savingComparedProfile ||
+        _saveLoopFuture != null) {
+      return Failure(domain_errors.ProfileVersionConflictFailure('Local profile changed'));
+    }
+    _savingComparedProfile = true;
+    try {
+      Config apply(Config config) => profile
+          .applyToConfig(config)
+          .copyWith(hubProfileVersion: version, hubProfileUpdatedAt: updatedAt, updatedAt: DateTime.now());
+      final next = apply(current);
+      final result = await _saveConfigUseCase.saveProfileSnapshot(current, next);
+      if (result.isError()) return result;
+      final latest = _currentConfig;
+      if (latest == null || !current.sameProfileSnapshot(latest)) {
+        return Failure(domain_errors.ProfileVersionConflictFailure('Configuration changed during profile save'));
+      }
+      _currentConfig = identical(latest, current) ? next : apply(latest);
+      _clearErrorState();
+      notifyListeners();
+      return result;
+    } finally {
+      _savingComparedProfile = false;
+    }
   }
 
   void updateAgentProfile(AgentProfile profile) {

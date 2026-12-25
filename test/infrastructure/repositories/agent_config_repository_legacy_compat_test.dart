@@ -143,6 +143,54 @@ AgentConfigRepository _createRepository({
 }
 
 void main() {
+  test('profile comparison updates only the compared row and refuses stale drafts', () async {
+    final database = AppDatabase(executor: NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = _createRepository(
+      database: database,
+      authSecretStore: _FakeHubAuthSecretStore(),
+      odbcSecretStore: _FakeOdbcCredentialSecretStore(),
+    );
+    final initial = Config(
+      id: 'profile',
+      agentId: 'original',
+      serverUrl: 'https://hub.example.com',
+      driverName: 'SQL Server',
+      odbcDriverName: 'ODBC',
+      connectionString: '',
+      username: 'local',
+      databaseName: 'db',
+      host: 'localhost',
+      port: 1433,
+      createdAt: DateTime.utc(2025),
+      updatedAt: DateTime.utc(2025),
+      telefone: '1199999999',
+      observacao: 'keep',
+      hubProfileVersion: 8,
+      hubProfileUpdatedAt: 'old',
+    );
+    (await repository.save(initial)).getOrThrow();
+    final next = initial.copyWith(nome: 'Edited', telefone: '', hubProfileVersion: 9, hubProfileUpdatedAt: null);
+    for (final stale in [
+      initial.copyWith(agentId: 'other'),
+      initial.copyWith(serverUrl: 'https://else.example'),
+      initial.copyWith(observacao: ''),
+      initial.copyWith(hubProfileVersion: 7),
+    ]) {
+      expect((await repository.saveProfileSnapshot(stale, next)).isError(), isTrue);
+    }
+    (await repository.saveProfileSnapshot(initial, next.copyWith(username: 'ignored'))).getOrThrow();
+    expect((await repository.saveProfileSnapshot(initial, initial)).isError(), isTrue);
+    final saved = (await repository.getByIdMetadata(initial.id)).getOrThrow();
+    expect(saved.nome, 'Edited');
+    expect(saved.telefone, isEmpty);
+    expect(saved.observacao, 'keep');
+    expect(saved.agentId, initial.agentId);
+    expect(saved.username, initial.username);
+    expect(saved.hubProfileVersion, 9);
+    expect(saved.hubProfileUpdatedAt, isNull);
+  });
+
   group('AgentConfigRepository legacy compatibility', () {
     test('should load legacy-like row with profile defaults', () async {
       final database = AppDatabase(executor: NativeDatabase.memory());

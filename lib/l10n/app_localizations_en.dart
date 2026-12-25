@@ -2420,6 +2420,81 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentProfileActionLookupCep => 'Look up postal code';
 
   @override
+  String get agentProfileCompare => 'Compare with server';
+
+  @override
+  String get agentProfileComparisonTitle => 'Compare profiles';
+
+  @override
+  String get agentProfileLocal => 'On this computer';
+
+  @override
+  String get agentProfileRemote => 'On server';
+
+  @override
+  String get agentProfileVersion => 'Version';
+
+  @override
+  String get agentProfileNoVersion => 'No recorded version';
+
+  @override
+  String get agentProfileInstructions =>
+      'Choose a value for each difference. Local values include unsaved edits. Matching fields will be kept.';
+
+  @override
+  String get agentProfileEmpty => '(empty)';
+
+  @override
+  String get agentProfileClear => 'Clear this field';
+
+  @override
+  String get agentProfileReview => 'Review choices';
+
+  @override
+  String get agentProfileBack => 'Back';
+
+  @override
+  String get agentProfileConfirm => 'Confirm';
+
+  @override
+  String get agentProfileSummary => 'Review final profile';
+
+  @override
+  String get agentProfileSame => 'The values match. Confirm to update the local version reference.';
+
+  @override
+  String get agentProfileApplyLocal =>
+      'The server profile will replace the data and draft on this computer. Nothing will be sent to the server.';
+
+  @override
+  String get agentProfileApplyBoth =>
+      'The profile below will be saved on the server and on this computer. Discarded values will be replaced.';
+
+  @override
+  String get agentProfileChanged => 'The profile, draft or configuration changed. Compare again before confirming.';
+
+  @override
+  String get agentProfileUnavailable => 'Sign in to the server with this agent to compare profiles.';
+
+  @override
+  String get agentProfileOffline => 'Connect the agent to the server before sending changes.';
+
+  @override
+  String get agentProfileUnconfirmed =>
+      'The server may have received the changes. Your draft was kept. Compare again to check the version before saving.';
+
+  @override
+  String get agentProfileConflict =>
+      'The profile saved on this computer conflicts with the server version. Compare the values to choose what to keep.';
+
+  @override
+  String get agentProfileDone => 'Profile and version updated on this computer.';
+
+  @override
+  String get agentProfileOtherDocument =>
+      'This tax ID is already linked to another agent. Check the ID. Comparing profiles does not transfer links.';
+
+  @override
   String get agentProfileActionSave => 'Save profile';
 
   @override

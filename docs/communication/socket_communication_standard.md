@@ -369,7 +369,18 @@ on the target build.
     `GET /api/v1/agents/catalog/{agentId}`.
   - A PATCH returning HTTP 409 `AGENT_DOCUMENT_CONFLICT` offers correction or
     [installation recovery](#agent-installation-recovery). Other profile
-    conflicts offer a reload of the current ID's catalog entry.
+    conflicts offer [field comparison](../install/installation_guide.md#compare-and-merge-the-agent-profile).
+  - Reconciliation reads only the authenticated agent's catalog entry.
+    The desktop checks the selected configuration, server and agent ID,
+    including persisted metadata. Choosing the server rechecks version
+    and content without writing to the hub. A validated merge sends
+    `expectedProfileVersion` from the comparison, including explicit
+    nulls for cleared optional fields. Another conflict requires a fresh
+    comparison. The desktop checks the acknowledged revision and content
+    against a new GET before storing them together in Drift. The local
+    transaction refuses a stale snapshot and never updates credentials,
+    links or installation identity. Successful changes invalidate the
+    registration snapshot and metadata cache.
 
 ### Requisicoes de execucao
 

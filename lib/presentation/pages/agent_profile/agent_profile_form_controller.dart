@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:plug_agente/application/services/agent_profile_lookup_gateways.dart';
 import 'package:plug_agente/application/validation/agent_profile_schema.dart';
 import 'package:plug_agente/domain/entities/config.dart';
+import 'package:plug_agente/presentation/pages/agent_profile/agent_profile_comparison.dart';
 import 'package:plug_agente/shared/widgets/common/form/brazilian_field_formatters.dart';
 
 /// Holds the [TextEditingController]s used by the agent profile page.
@@ -24,6 +25,22 @@ class AgentProfileFormController {
   final cityController = TextEditingController();
   final stateController = TextEditingController();
   final notesController = TextEditingController();
+
+  ProfileValues readDraft() => {
+    ProfileField.name: nameController.text,
+    ProfileField.tradeName: tradeNameController.text,
+    ProfileField.document: documentController.text,
+    ProfileField.phone: phoneController.text,
+    ProfileField.mobile: mobileController.text,
+    ProfileField.email: emailController.text,
+    ProfileField.street: streetController.text,
+    ProfileField.number: addressNumberController.text,
+    ProfileField.district: districtController.text,
+    ProfileField.postalCode: postalCodeController.text,
+    ProfileField.city: cityController.text,
+    ProfileField.state: stateController.text,
+    ProfileField.notes: notesController.text,
+  };
 
   bool _fieldsInitialized = false;
   bool get fieldsInitialized => _fieldsInitialized;

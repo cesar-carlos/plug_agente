@@ -1,17 +1,23 @@
+import 'package:flutter/foundation.dart';
 import 'package:plug_agente/application/dtos/agent_profile_hub_sync_result.dart';
+import 'package:plug_agente/application/dtos/fetched_agent_hub_profile.dart';
 import 'package:plug_agente/application/services/agent_register_profile_provider.dart';
 import 'package:plug_agente/application/use_cases/fetch_agent_hub_profile.dart';
 import 'package:plug_agente/application/use_cases/sync_agent_profile_with_hub.dart';
 import 'package:plug_agente/application/validation/agent_profile_schema.dart';
 import 'package:plug_agente/application/validation/agent_profile_validation_messages.dart';
+import 'package:plug_agente/domain/entities/config.dart';
 import 'package:plug_agente/domain/errors/failure_extensions.dart';
 import 'package:plug_agente/domain/errors/failures.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
+import 'package:plug_agente/presentation/mappers/agent_profile_validation_messages_l10n.dart';
 import 'package:plug_agente/presentation/mappers/hub_auth_failure_l10n.dart';
+import 'package:plug_agente/presentation/pages/agent_profile/agent_profile_comparison.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/agent_profile_save_outcome.dart';
 import 'package:plug_agente/presentation/providers/auth_provider.dart';
 import 'package:plug_agente/presentation/providers/config_provider.dart';
 import 'package:plug_agente/presentation/providers/connection_provider.dart';
+import 'package:result_dart/result_dart.dart' as result;
 
 /// Orchestrates local persistence and optional hub catalog sync for agent profile.
 ///
@@ -74,51 +80,108 @@ class AgentProfileSaveCoordinator {
     );
   }
 
-  /// Loads catalog from hub, updates local version, and returns profile for the form.
-  Future<AgentProfileSaveOutcome> reloadProfileFromHub({
-    required AgentProfile fallbackProfile,
-    AgentProfileValidationMessages? validationMessages,
-    AppLocalizations? localizations,
-  }) async {
-    final credentials = _readSyncCredentials();
-    if (credentials == null) {
-      return const AgentProfileSaveLocalOnly();
-    }
+  bool _current(Config expected) =>
+      !_configProvider.isLoading && (_configProvider.currentConfig?.sameProfileSnapshot(expected) ?? false);
 
-    final fetchResult = await _fetchAgentHubProfile(
+  Future<result.Result<FetchedAgentHubProfile>> _catalog(Config expected, AppLocalizations l) async {
+    final local = await _configProvider.verifyProfileSnapshot(expected);
+    if (local.isError()) return result.Failure(local.exceptionOrNull()!);
+    if (!_current(expected)) return result.Failure(ProfileVersionConflictFailure(l.agentProfileChanged));
+    final credentials = _readSyncCredentials();
+    if (credentials == null) return result.Failure(ConfigurationFailure(l.agentProfileUnavailable));
+    final response = await _fetchAgentHubProfile(
       serverUrl: credentials.serverUrl,
       agentId: credentials.agentId,
       accessToken: credentials.accessToken,
       configId: credentials.configId,
-      validationMessages: validationMessages ?? AgentProfileValidationMessages.english,
+      validationMessages: agentProfileValidationMessages(l),
     );
-
-    if (fetchResult.isError()) {
-      final failure = _asFailure(fetchResult.exceptionOrNull()!);
-      _surfaceHubAuthFailureIfNeeded(failure, localizations);
-      return AgentProfileSaveHubPartialFailure(
-        hubErrorMessage: _hubErrorMessage(failure, localizations),
-        failure: failure,
-        profile: fallbackProfile,
-      );
+    if (response.isError()) {
+      _surfaceHubAuthFailureIfNeeded(_asFailure(response.exceptionOrNull()!), l);
+      return response;
     }
+    if (!_current(expected) || response.getOrThrow().profileVersion < (expected.hubProfileVersion ?? 0)) {
+      return result.Failure(ProfileVersionConflictFailure(l.agentProfileChanged));
+    }
+    return response;
+  }
 
-    final fetched = fetchResult.getOrThrow();
-    _configProvider.updateAgentProfile(fetched.profile);
-    final persistResult = await _configProvider.persistHubProfileCatalogSync(
-      profileVersion: fetched.profileVersion,
-      profileUpdatedAtIso: fetched.profileUpdatedAt,
+  Future<result.Result<AgentProfileComparison>> compare(
+    Config expected,
+    ProfileValues draft,
+    AppLocalizations l,
+  ) async {
+    final fetched = await _catalog(expected, l);
+    return fetched.map((catalog) => AgentProfileComparison(expected, draft, catalog));
+  }
+
+  Future<result.Result<AgentProfile>> reconcile(
+    AgentProfileComparison comparison,
+    Map<ProfileField, ProfileSource> choices,
+    AppLocalizations l, {
+    required bool Function() draftUnchanged,
+  }) async {
+    final expected = comparison.expected;
+    final changed = ProfileVersionConflictFailure(l.agentProfileChanged);
+    if (!_current(expected) ||
+        !draftUnchanged() ||
+        choices.length != comparison.differences.length ||
+        !comparison.differences.every(choices.containsKey)) {
+      return result.Failure(changed);
+    }
+    final selected = validateProfileValues(comparison.selected(choices), agentProfileValidationMessages(l));
+    if (selected.isError()) return selected;
+    final profile = selected.getOrThrow();
+    final values = profileValues(profile);
+    final merge = !mapEquals(values, comparison.hub);
+    var version = comparison.catalog.profileVersion;
+    final uncertain = ServerFailure(l.agentProfileUnconfirmed);
+    if (merge) {
+      final local = await _configProvider.verifyProfileSnapshot(expected);
+      if (local.isError()) return result.Failure(local.exceptionOrNull()!);
+      if (!_current(expected) || !draftUnchanged()) return result.Failure(changed);
+      final credentials = _readSyncCredentials();
+      if (credentials == null) return result.Failure(ConfigurationFailure(l.agentProfileUnavailable));
+      if (!_connectionProvider.isConnected) return result.Failure(ConfigurationFailure(l.agentProfileOffline));
+      final sync = await _syncAgentProfileWithHub(
+        profile: profile,
+        serverUrl: credentials.serverUrl,
+        agentId: credentials.agentId,
+        accessToken: credentials.accessToken,
+        configId: credentials.configId,
+        isHubConnected: true,
+        expectedProfileVersion: version,
+      );
+      if (sync is AgentProfileHubSyncPushFailed) {
+        _surfaceHubAuthFailureIfNeeded(sync.failure, l);
+        return result.Failure(sync.failure.isTransient ? uncertain : sync.failure);
+      }
+      if (sync is! AgentProfileHubSyncSucceeded || sync.profileVersion <= version) {
+        return result.Failure(uncertain);
+      }
+      version = sync.profileVersion;
+    }
+    // A read-only choice needs a fresh confirmation. After a PATCH bind
+    // the returned revision to its actual catalog content before storing it.
+    final checked = await _catalog(expected, l);
+    if (checked.isError()) return result.Failure(merge ? uncertain : checked.exceptionOrNull()!);
+    final current = checked.getOrThrow();
+    if (current.profileVersion != version || !mapEquals(profileValues(current.profile), values) || !draftUnchanged()) {
+      return result.Failure(merge ? uncertain : changed);
+    }
+    final saved = await _configProvider.persistComparedProfile(
+      expected,
+      current.profile,
+      version,
+      current.profileUpdatedAt,
     );
-
-    if (persistResult.isError()) {
-      return AgentProfileSaveHubCatalogPersistFailure(
-        message: persistResult.exceptionOrNull()!.toDisplayMessage(),
-        profile: fetched.profile,
-      );
-    }
-
     _registerProfileProvider.clearCache();
-    return AgentProfileSaveReloadedFromHub(profile: fetched.profile);
+    if (saved.isError()) {
+      final error = saved.exceptionOrNull()!;
+      if (error is Failure) error.log(operation: 'persistComparedProfile');
+      return result.Failure(merge ? uncertain : error);
+    }
+    return result.Success(current.profile);
   }
 
   Future<AgentProfileSaveOutcome> _syncAfterLocalSave(
@@ -152,7 +215,7 @@ class AgentProfileSaveCoordinator {
     switch (syncResult) {
       case AgentProfileHubSyncSkipped():
         return const AgentProfileSaveLocalOnly();
-      case AgentProfileHubSyncPushFailed(: final failure):
+      case AgentProfileHubSyncPushFailed(:final failure):
         _surfaceHubAuthFailureIfNeeded(failure, localizations);
         return AgentProfileSaveHubPartialFailure(
           hubErrorMessage: _hubErrorMessage(failure, localizations),

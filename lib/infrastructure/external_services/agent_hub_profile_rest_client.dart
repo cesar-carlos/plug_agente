@@ -80,6 +80,11 @@ class AgentHubProfileRestClient implements IAgentHubProfileGateway {
           response: response,
           agentId: agentId,
         );
+        final data = AgentHubProfileHttpSupport.readJsonMap(response.data);
+        final agent = AgentHubProfileHttpSupport.readJsonMap(data?['agent']);
+        if (agent != null && agent.containsKey('agentId') && agent['agentId'] != agentId.trim()) {
+          return Failure(domain.ServerFailure('Profile response belongs to another agent'));
+        }
         return AgentHubProfileHttpSupport.parsePushResult(
           response.data,
           operation: _patchOperation,

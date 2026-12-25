@@ -4461,6 +4461,144 @@ abstract class AppLocalizations {
   /// **'Look up postal code'**
   String get agentProfileActionLookupCep;
 
+  /// No description provided for @agentProfileCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare with server'**
+  String get agentProfileCompare;
+
+  /// No description provided for @agentProfileComparisonTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare profiles'**
+  String get agentProfileComparisonTitle;
+
+  /// No description provided for @agentProfileLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'On this computer'**
+  String get agentProfileLocal;
+
+  /// No description provided for @agentProfileRemote.
+  ///
+  /// In en, this message translates to:
+  /// **'On server'**
+  String get agentProfileRemote;
+
+  /// No description provided for @agentProfileVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version'**
+  String get agentProfileVersion;
+
+  /// No description provided for @agentProfileNoVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'No recorded version'**
+  String get agentProfileNoVersion;
+
+  /// No description provided for @agentProfileInstructions.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a value for each difference. Local values include unsaved edits. Matching fields will be kept.'**
+  String get agentProfileInstructions;
+
+  /// No description provided for @agentProfileEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'(empty)'**
+  String get agentProfileEmpty;
+
+  /// No description provided for @agentProfileClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear this field'**
+  String get agentProfileClear;
+
+  /// No description provided for @agentProfileReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review choices'**
+  String get agentProfileReview;
+
+  /// No description provided for @agentProfileBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get agentProfileBack;
+
+  /// No description provided for @agentProfileConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm'**
+  String get agentProfileConfirm;
+
+  /// No description provided for @agentProfileSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Review final profile'**
+  String get agentProfileSummary;
+
+  /// No description provided for @agentProfileSame.
+  ///
+  /// In en, this message translates to:
+  /// **'The values match. Confirm to update the local version reference.'**
+  String get agentProfileSame;
+
+  /// No description provided for @agentProfileApplyLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'The server profile will replace the data and draft on this computer. Nothing will be sent to the server.'**
+  String get agentProfileApplyLocal;
+
+  /// No description provided for @agentProfileApplyBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'The profile below will be saved on the server and on this computer. Discarded values will be replaced.'**
+  String get agentProfileApplyBoth;
+
+  /// No description provided for @agentProfileChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The profile, draft or configuration changed. Compare again before confirming.'**
+  String get agentProfileChanged;
+
+  /// No description provided for @agentProfileUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to the server with this agent to compare profiles.'**
+  String get agentProfileUnavailable;
+
+  /// No description provided for @agentProfileOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect the agent to the server before sending changes.'**
+  String get agentProfileOffline;
+
+  /// No description provided for @agentProfileUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'The server may have received the changes. Your draft was kept. Compare again to check the version before saving.'**
+  String get agentProfileUnconfirmed;
+
+  /// No description provided for @agentProfileConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The profile saved on this computer conflicts with the server version. Compare the values to choose what to keep.'**
+  String get agentProfileConflict;
+
+  /// No description provided for @agentProfileDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile and version updated on this computer.'**
+  String get agentProfileDone;
+
+  /// No description provided for @agentProfileOtherDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'This tax ID is already linked to another agent. Check the ID. Comparing profiles does not transfer links.'**
+  String get agentProfileOtherDocument;
+
   /// No description provided for @agentProfileActionSave.
   ///
   /// In en, this message translates to:

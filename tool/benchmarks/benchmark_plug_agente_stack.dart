@@ -11,6 +11,7 @@ import 'package:plug_agente/domain/entities/config.dart';
 import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/entities/sql_command.dart';
+import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/domain/repositories/i_agent_config_repository.dart';
 import 'package:plug_agente/domain/repositories/i_database_gateway.dart';
@@ -553,6 +554,10 @@ class _BenchmarkConfigRepository implements IAgentConfigRepository {
 
   @override
   Future<Result<Config>> save(Config config) => throw UnimplementedError();
+
+  @override
+  Future<Result<void>> saveProfileSnapshot(Config expected, Config next) async =>
+      Failure(domain.ConfigurationFailure('Benchmark repository is read-only'));
 
   @override
   Future<Result<void>> delete(String id) => throw UnimplementedError();

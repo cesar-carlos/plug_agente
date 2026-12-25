@@ -2415,6 +2415,82 @@ class AppLocalizationsPt extends AppLocalizations {
   String get agentProfileActionLookupCep => 'Consultar CEP';
 
   @override
+  String get agentProfileCompare => 'Comparar com o servidor';
+
+  @override
+  String get agentProfileComparisonTitle => 'Comparar perfis';
+
+  @override
+  String get agentProfileLocal => 'Neste computador';
+
+  @override
+  String get agentProfileRemote => 'No servidor';
+
+  @override
+  String get agentProfileVersion => 'Versão';
+
+  @override
+  String get agentProfileNoVersion => 'Sem versão registrada';
+
+  @override
+  String get agentProfileInstructions =>
+      'Escolha o valor a manter em cada diferença. A coluna local inclui edições ainda não salvas. Os campos iguais serão mantidos.';
+
+  @override
+  String get agentProfileEmpty => '(vazio)';
+
+  @override
+  String get agentProfileClear => 'Limpar este campo';
+
+  @override
+  String get agentProfileReview => 'Revisar escolhas';
+
+  @override
+  String get agentProfileBack => 'Voltar';
+
+  @override
+  String get agentProfileConfirm => 'Confirmar';
+
+  @override
+  String get agentProfileSummary => 'Revisar perfil final';
+
+  @override
+  String get agentProfileSame => 'Os dados são iguais. Confirme para atualizar a referência local da versão.';
+
+  @override
+  String get agentProfileApplyLocal =>
+      'O perfil do servidor substituirá os dados e o rascunho neste computador. Nenhuma mudança será enviada ao servidor.';
+
+  @override
+  String get agentProfileApplyBoth =>
+      'O perfil abaixo será salvo no servidor e neste computador. Os valores descartados serão substituídos.';
+
+  @override
+  String get agentProfileChanged =>
+      'O perfil, o rascunho ou a configuração mudou. Compare novamente antes de confirmar.';
+
+  @override
+  String get agentProfileUnavailable => 'Entre no servidor com este agente para comparar o perfil.';
+
+  @override
+  String get agentProfileOffline => 'Conecte o agente ao servidor antes de enviar as alterações.';
+
+  @override
+  String get agentProfileUnconfirmed =>
+      'O servidor pode ter recebido as alterações. O rascunho foi mantido. Compare novamente para verificar a versão antes de salvar.';
+
+  @override
+  String get agentProfileConflict =>
+      'O perfil salvo neste computador diverge da versão do servidor. Compare os dados para escolher o que manter.';
+
+  @override
+  String get agentProfileDone => 'Perfil e versão atualizados neste computador.';
+
+  @override
+  String get agentProfileOtherDocument =>
+      'Este CPF/CNPJ já está vinculado a outro agente. Confira o documento. A comparação não transfere vínculos.';
+
+  @override
   String get agentProfileActionSave => 'Salvar perfil';
 
   @override

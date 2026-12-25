@@ -9,6 +9,7 @@ import 'package:plug_agente/application/use_cases/save_agent_config.dart';
 import 'package:plug_agente/application/validation/agent_profile_schema.dart';
 import 'package:plug_agente/application/validation/agent_profile_validation_messages.dart';
 import 'package:plug_agente/domain/entities/config.dart';
+import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/presentation/providers/config_provider.dart';
 import 'package:result_dart/result_dart.dart';
 import 'package:uuid/uuid.dart';
@@ -108,6 +109,55 @@ void main() {
         expect(reloaded.observacao, equals('Perfil de teste'));
       },
     );
+
+    test('keeps the prior profile and revision when snapshot persistence fails', () async {
+      final provider = ConfigProvider(mockSave, mockLoad, mockActiveConfigResolver, mockConfigService, mockUuid);
+      await provider.loadConfigById(_baseConfig.id);
+      final before = provider.currentConfig!;
+      when(
+        () => mockActiveConfigResolver.resolveExplicit(before.id, metadataOnly: true),
+      ).thenAnswer((_) async => Success(before.copyWith(serverUrl: 'https://new.example')));
+      expect(
+        (await provider.verifyProfileSnapshot(before)).exceptionOrNull(),
+        isA<domain.ProfileVersionConflictFailure>(),
+      );
+      when(
+        () => mockActiveConfigResolver.resolveExplicit(before.id, metadataOnly: true),
+      ).thenAnswer((_) async => Success(before));
+      (await provider.verifyProfileSnapshot(before)).getOrThrow();
+      final edited = AgentProfile.fromConfig(before.copyWith(nome: 'New', observacao: 'Note')).getOrThrow();
+      when(
+        () => mockSave.saveProfileSnapshot(any(), any()),
+      ).thenAnswer((_) async => Failure(domain.DatabaseFailure('disk')));
+      final failed = await provider.persistComparedProfile(before, edited, 9, 'new');
+      expect(failed.exceptionOrNull(), isA<domain.DatabaseFailure>());
+      expect(provider.currentConfig, same(before));
+      when(() => mockSave.saveProfileSnapshot(any(), any())).thenAnswer((_) async => const Success(unit));
+      (await provider.persistComparedProfile(before, edited, 9, 'new')).getOrThrow();
+      expect(provider.currentConfig!.nome, 'New');
+      expect(provider.currentConfig!.observacao, 'Note');
+      expect(provider.currentConfig!.hubProfileVersion, 9);
+      expect(provider.currentConfig!.hubProfileUpdatedAt, 'new');
+      expect(provider.currentConfig!.agentId, before.agentId);
+      expect((await provider.persistComparedProfile(before, edited, 9, 'new')).isError(), isTrue);
+      verifyNever(() => mockSave.call(any()));
+    });
+
+    test('a concurrent local switch cannot publish another profile or overwrite the pending save', () async {
+      final provider = ConfigProvider(mockSave, mockLoad, mockActiveConfigResolver, mockConfigService, mockUuid);
+      await provider.loadConfigById(_baseConfig.id);
+      final before = provider.currentConfig!;
+      final barrier = Completer<Result<void>>();
+      when(() => mockSave.saveProfileSnapshot(any(), any())).thenAnswer((_) => barrier.future);
+      final saving = provider.persistComparedProfile(before, AgentProfile.fromConfig(before).getOrThrow(), 10, null);
+      expect((await provider.saveConfig()).exceptionOrNull(), isA<domain.ConfigurationFailure>());
+      provider.updateAgentId('other');
+      barrier.complete(const Success(unit));
+      expect((await saving).exceptionOrNull(), isA<domain.ProfileVersionConflictFailure>());
+      expect(provider.currentConfig!.agentId, 'other');
+      expect(provider.currentConfig!.hubProfileVersion, isNull);
+      verifyNever(() => mockSave.call(any()));
+    });
 
     test('should batch form updates into a single notification', () async {
       final provider = ConfigProvider(

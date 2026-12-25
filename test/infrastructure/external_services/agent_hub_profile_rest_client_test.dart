@@ -26,6 +26,35 @@ void main() {
     client = AgentHubProfileRestClient(dio);
   });
 
+  test('rejects another agent and unusable profile versions in a PATCH acknowledgment', () async {
+    for (final payload in [
+      {'agentId': 'other', 'profileVersion': 10},
+      {'agentId': 'agent-1', 'profileVersion': 9.7},
+      {'agentId': 'agent-1', 'profileVersion': -1},
+    ]) {
+      when(
+        () => dio.patch<dynamic>(
+          any(),
+          data: any(named: 'data'),
+          options: any(named: 'options'),
+        ),
+      ).thenAnswer(
+        (_) async => Response<dynamic>(
+          requestOptions: RequestOptions(path: '/'),
+          statusCode: 200,
+          data: {'agent': payload},
+        ),
+      );
+      final result = await client.patchProfile(
+        serverUrl: 'https://hub.example',
+        agentId: 'agent-1',
+        accessToken: 'test',
+        body: {'expectedProfileVersion': 9},
+      );
+      expect(result.exceptionOrNull(), isA<domain.ServerFailure>());
+    }
+  });
+
   test('should parse 200 response with agent.profileVersion', () async {
     when(
       () => dio.patch<dynamic>(

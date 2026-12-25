@@ -23,16 +23,13 @@ abstract final class AgentHubProfileHttpSupport {
   }
 
   static int? parseProfileVersion(Object? raw) {
-    if (raw is int) {
-      return raw;
-    }
-    if (raw is num) {
-      return raw.toInt();
-    }
-    if (raw is String) {
-      return int.tryParse(raw.trim());
-    }
-    return null;
+    final version = switch (raw) {
+      int value => value,
+      double value when value.isFinite && value == value.toInt() => value.toInt(),
+      String value => int.tryParse(value.trim()),
+      _ => null,
+    };
+    return version != null && version >= 0 ? version : null;
   }
 
   static String? parseProfileUpdatedAt(Map<String, dynamic> agent) {

@@ -668,6 +668,55 @@ disposable copy with the independent matcher weakened. Require its unique
 passive trace unchanged. A missing control or unexpected assertion fails
 the check. The five original collisions remain excluded.
 
+#### Check three simultaneous faults
+
+Run `python -m tool.ci.guard_pairs --triples` after the same Flutter setup.
+The [triple planner](../../tool/ci/guard_triples.py) keeps injections within
+one named test and requires three verified individual faults and all three
+verified pairs. The default command still checks pairs only.
+
+Keep the passive trace and the first real failure with only the three
+primaries weakened. In a separate disposable copy, evaluate each reviewed
+synchronous matcher through the end of the test. Each mismatch emits
+`fN` immediately before completion `sN` at line N. The first mismatch
+must agree with the real failure, including its column and trace prefix.
+Removing mismatch markers must reproduce the passive sequence. Keep
+the [last downgrade check](../../test/infrastructure/repositories/agent_action_repository_test.dart#L245)
+active before the non-null cast. Only its exact failure can replace the
+last completion marker. A null cast error invalidates the run.
+Repeat all trials. A missing injection, incomplete control, unexpected
+failure or inconsistent repeat invalidates the evidence.
+
+Read `passed` as the secondary lines that accepted every observation
+despite detecting a fault on its own. A different assertion can still
+reject the trio. Only a full repeated pass in both the ordinary weakened
+trial and the diagnostic copy counts as an escape. Escapes and missing
+evidence fail the command. Never credit these trials as direct mutations.
+
+The 67 checks use 66 distinct injections. Of 480 possible trios, 472
+use distinct calls directly. Eight collide. Exercise seven of these in
+both orders across [separate observations](#cross-check-conflicting-faults),
+with 11 additional pair controls. Keep the remaining trio excluded.
+A wrong effect, an empty plan and a lost step require three independent
+results. The SQL test has two plans and must retain the requested input
+as its reference. For the 20 trios sharing the transaction counter,
+also require an unexpected increment after the second call to block the
+third injection.
+
+The reviewed run repeated 2,193 variants twice. All 472 direct and 14
+crossed trials were rejected. A queued receipt must change both the
+[stored status and write log](../../test/application/actions/agent_action_execution_orchestrator_test.dart#L201).
+Requiring both mismatches verified 36 previously inconclusive traces.
+
+- `passed_checks` counted 15 trios with a partial miss. In 12, replay
+  refusals agreed on a wrong reason or retry policy. In three, a duplicate
+  reply offset a missing validation error. Retain the fresh policy and
+  [ID comparison](../../test/infrastructure/external_services/transport/rpc_batch_inbound_handler_parallel_test.dart#L213).
+- `single_check` counted 43 trios with one detecting line after weakening
+  the primaries. Prioritize the [transaction balance and error categories](../../test/application/services/sql_operation_executor_test.dart#L528)
+  (20 each), replay policy, protected routing and batch IDs (one each).
+  One batch case also had a partial miss. These counts overlap.
+
 #### Investigate masked directions
 
 A masked mutation changes an operand while the whole decision keeps

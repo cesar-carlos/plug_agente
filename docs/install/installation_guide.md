@@ -165,6 +165,31 @@ Follow the [post-installation checks](requirements.md#verificação-pós-instala
 Confirm the displayed version, test the configured [ODBC connection](../database/readme.md)
 and follow the [hub connection checklist](../communication/readme.md#connect-the-desktop-agent).
 
+## Compare and merge the agent profile
+
+Use **Perfil do agente → Comparar com o servidor** to check an existing
+installation before saving. The same option appears after a version
+conflict. A normal save already stored the local edit before the conflict.
+Comparing alone changes nothing.
+
+1. Sign in to the configured hub. Check the two versions. For example,
+   local version 8 is the last known revision and the server may be at 9.
+   The local column includes unsaved edits. There is no per-field history.
+2. Choose one side for **each difference**. Selecting **(vazio)** clears
+   an optional value such as a phone number or note. Matching fields stay
+   in the final profile. Select **Revisar escolhas** and check all values.
+3. Use **Voltar** to adjust the choices, **Cancelar** to leave the form
+   unchanged or **Confirmar** to apply. With only server values the agent
+   checks the catalog again and saves locally without a PATCH. Keeping
+   local differences requires a connection and updates the hub first.
+
+If another edit wins, compare again. If confirmation or local storage fails
+after sending a change, the hub may already have saved it. Keep the form
+open to preserve the draft and check the current server values before
+trying again. The [wire and persistence checks](../communication/socket_communication_standard.md#perfil-canal-socket-opcional)
+keep reconciliation on the same server and agent ID. A duplicate CPF/CNPJ
+is a separate [installation recovery](#recover-the-original-agent-id) decision.
+
 ## Recover the original agent ID
 
 Use this procedure when replacing a lost installation for the **same company

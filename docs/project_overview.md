@@ -60,6 +60,11 @@ and cancellation handlers.
   owns configuration, execution history and audit storage. Its current schema is
   version 30; migration removes the plaintext ODBC password column after moving
   remaining credentials into secure storage.
+  [Profile reconciliation](install/installation_guide.md#compare-and-merge-the-agent-profile)
+  compares the stored configuration, server, agent ID and profile snapshot
+  before sending changes. Its Drift transaction checks the same snapshot
+  again and writes only profile fields, revision and timestamps. No schema
+  migration or credential rewrite is required.
 - [SqlOperationJournalDatabase](../lib/infrastructure/stores/sql_operation_journal_database.dart)
   has an independent schema and durable operation journal. Its lifecycle and
   recovery rules are documented in [SQL operations](communication/sql_operations.md).

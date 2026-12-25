@@ -699,6 +699,10 @@ class _BenchmarkConfigRepository implements IAgentConfigRepository {
   Future<Result<Config>> save(Config config) async => Success(config);
 
   @override
+  Future<Result<void>> saveProfileSnapshot(Config expected, Config next) async =>
+      Failure(domain.ConfigurationFailure('Benchmark repository is read-only'));
+
+  @override
   Future<Result<void>> delete(String id) async => Failure(domain.NotFoundFailure('Benchmark repository is read-only'));
 
   @override

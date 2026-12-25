@@ -307,6 +307,138 @@ class SimultaneousGuardTests(unittest.TestCase):
             self.assertEqual(check(trial, trial), expected)
 
 
+class TripleGuardTests(unittest.TestCase):
+    def test_queued_write_requires_history_and_write_log_to_disagree_after_injection(self):
+        from tool.ci.guard_triples import assess
+
+        trace = "o1;w1;o3;w3;o10;w10;"
+        first = trace, "201:11"
+        passive = trace + "s201;s202;s203;", None
+
+        def check(markers):
+            scan = trace + markers, None
+            return assess((1, 3, 10), ("203:11", "203:11", "201:11"), set(), True,
+                          passive, first, first, scan, scan, required={"201:11", "202:11"})
+
+        self.assertEqual(check("f201;s201;f202;s202;f203;s203;")[0], "rejected")
+        for invalid in ("f201;s201;s202;f203;s203;", "s201;f202;s202;s203;", "f201;s201;f202;s202;"):
+            self.assertEqual(check(invalid)[0], "unverified")
+
+    def test_only_the_reviewed_last_assertion_can_stop_the_diagnostic_before_the_cast(self):
+        from tool.ci.guard_triples import assess
+
+        trace = "o0;w0;o1;w1;o2;w2;"
+        passive = trace + "s238;s239;s245;", None
+        trial = trace, "238:7"
+        terminal = trace + "f238;s238;f239;s239;", "245:7"
+
+        def check(scan, reference=passive, normal=trial):
+            return assess((0, 1, 2), ("238:7", "239:7", "245:7"), set(), True, reference,
+                          normal, normal, scan, scan)
+
+        self.assertEqual(check(terminal), ("rejected", ()))
+        for bad in ("246:37", "245:8", "239:7", None):
+            self.assertEqual(check((terminal[0], bad))[0], "unverified")
+        self.assertEqual(check(terminal, (passive[0] + "s246;", None))[0], "unverified")
+        self.assertEqual(check((trace + "s238;s239;", "245:7"),
+                               normal=(trace + "s238;s239;", "245:7")), ("rejected", ("238", "239")))
+
+    def test_missing_pair_control_prevents_credit_for_a_triple(self):
+        from tool.ci.guard_expectations import SCENARIOS
+        from tool.ci.guard_pairs import matrix
+        from tool.ci.guard_triples import report, schedule
+
+        probes, pairs, conflicts = matrix(SCENARIOS[7])
+        plan = schedule(len(probes), conflicts, {})
+        ids = (0, 1, 2)
+        trace = "o0;w0;o1;w1;o2;w2;"
+        runs = {("weak", ids): (trace, "42:5"), ("survey", ids): (trace + "f42;s42;", None)}
+        with contextlib.redirect_stdout(io.StringIO()):
+            for missing in (None, *pairs):
+                totals = report(plan, probes, set(), set(pairs) - {missing}, {},
+                                lambda mode, selected: (trace + "s42;", None), runs, runs)
+                self.assertEqual(totals["direct", "rejected"], int(missing is None))
+                self.assertEqual(totals["direct", "unverified"], int(missing is not None))
+                self.assertEqual(totals["direct", "single_check"], int(missing is None))
+
+    def test_triple_totals_distinguish_diagnostics_from_unverified_cases(self):
+        from collections import Counter
+        from tool.ci.guard_triples import Triples, verified
+
+        plan = Triples([(0, 1, 2)], [(0, 2, 3)], [(0, 1, 4), (0, 2, 5)], [])
+        counts = Counter({("direct", "rejected"): 1, ("direct", "passed_checks"): 1,
+                          ("direct", "single_check"): 1, ("crossed", "rejected"): 2})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(verified([plan], counts))
+            for outcome in ("escaped", "unverified"):
+                self.assertFalse(verified([plan], counts + Counter({("direct", outcome): 1})))
+            counts["crossed", "rejected"] -= 1
+            self.assertFalse(verified([plan], counts))
+
+    def test_untracked_increment_after_second_call_must_block_the_third(self):
+        from tool.ci.guard_pairs import drift_control
+
+        passive = "o3;o7;o2;w3;w7;w2;s528;s530;", None
+        blocked = "o3;o7;b2;w3;w7;", "528:7"
+        self.assertTrue(drift_control((2, 3, 7), passive, blocked, blocked, "528:7"))
+        for wrong in (("o3;b7;b2;w3;", "528:7"), ("o7;o3;b2;w7;w3;", "528:7"),
+                      ("o3;o7;o2;w3;w7;w2;", "528:7"), ("o3;o7;b2;w3;w7;", "530:7")):
+            self.assertFalse(drift_control((2, 3, 7), passive, wrong, wrong, "528:7"))
+            self.assertFalse(drift_control((2, 3, 7), passive, blocked, wrong, "528:7"))
+
+    def test_only_distinct_sites_and_their_three_pair_controls_are_scheduled(self):
+        from itertools import combinations
+        from tool.ci.guard_expectations import SCENARIOS
+        from tool.ci.guard_pairs import matrix, cross_matrix
+        from tool.ci.guard_triples import schedule
+
+        direct = crossed = excluded = checks = 0
+        for scenario in SCENARIOS:
+            probes, pairs, conflicts = matrix(scenario)
+            expanded, cross = cross_matrix(scenario, probes, conflicts)
+            plan = schedule(len(probes), conflicts, cross)
+            checks += sum(len(entry) - 2 for entry in scenario.checks.values())
+            direct += len(plan.direct)
+            crossed += len(plan.crossed)
+            excluded += len(plan.excluded)
+            self.assertEqual(set(combinations(range(len(probes)), 3)), set(plan.direct + plan.excluded))
+            for ids in plan.direct + plan.crossed:
+                self.assertEqual(len({(expanded[i].line, expanded[i].occurrence) for i in ids}), 3)
+                for pair in combinations(ids, 2):
+                    self.assertIn(pair, set(pairs) | set(cross) | set(plan.extra_pairs))
+            for ids in plan.crossed:
+                self.assertGreaterEqual(ids[-1], len(probes))
+        self.assertEqual((checks, direct, crossed, excluded), (67, 472, 14, 8))
+
+    def test_three_faults_require_all_controls_and_the_exact_repeated_survey(self):
+        from tool.ci.guard_triples import assess
+
+        trace = "o0;o2;w0;w2;o1;w1;"
+        passive = trace + "s10;s11;s12;", None
+        failed = trace + "s10;", "11:5"
+        survey = trace + "s10;f11;s11;f12;s12;", None
+
+        def check(trial=failed, scan=survey, repeat=None, controls=True, reference=passive):
+            return assess((0, 1, 2), ("10:5", "10:5", "11:5"), {"12:5"}, controls,
+                          reference, trial, trial, scan, scan if repeat is None else repeat)
+
+        self.assertEqual(check(), ("rejected", ("10",)))
+        self.assertEqual(check(passive, passive), ("escaped", ("10", "11")))
+        self.assertEqual(check((trace + "s10;s11;", "12:5"), (trace + "s10;s11;f12;s12;", None)),
+                         ("rescued", ("10", "11")))
+        for bad in (passive, (trace + "s10;f11;", None), (survey[0], "12:5"),
+                    (trace + "f10;s10;f11;s11;s12;", None), (trace + "f11;s10;s11;s12;", None),
+                    (trace + "s10;f11;s11;f99;s12;", None)):
+            self.assertEqual(check(scan=bad)[0], "unverified")
+            self.assertEqual(check(repeat=bad)[0], "unverified")
+        self.assertEqual(check(controls=False)[0], "unverified")
+        self.assertEqual(check(trial=(trace + "s10;", "11:6"))[0], "unverified")
+        self.assertEqual(check(trial=("o0;w0;", "10:5"))[0], "unverified")
+        self.assertEqual(check(reference=(trace + "s10;s11;", None))[0], "unverified")
+        missing = trace.replace("w2;", "") + "s10;s11;s12;", None
+        self.assertEqual(check(missing, missing, reference=missing)[0], "unverified")
+
+
 class DirectionTests(unittest.TestCase):
     def test_indirect_assertion_requires_a_repeatable_rejection_on_the_reviewed_path(self):
         from tool.ci.guard_assertions import rejected

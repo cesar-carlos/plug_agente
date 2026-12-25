@@ -11,14 +11,18 @@ import 'package:plug_agente/application/validation/agent_profile_schema.dart';
 import 'package:plug_agente/core/di/service_locator.dart';
 import 'package:plug_agente/core/logger/app_logger.dart';
 import 'package:plug_agente/core/theme/theme.dart';
+import 'package:plug_agente/domain/entities/config.dart';
 import 'package:plug_agente/domain/errors/failure_extensions.dart';
+import 'package:plug_agente/domain/errors/failures.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/presentation/mappers/agent_profile_hub_failure_l10n.dart';
 import 'package:plug_agente/presentation/mappers/agent_profile_validation_messages_l10n.dart';
+import 'package:plug_agente/presentation/pages/agent_profile/agent_profile_comparison.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/agent_profile_form_controller.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/agent_profile_save_coordinator.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/agent_profile_save_outcome.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_address_section.dart';
+import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_comparison_dialog.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_contact_section.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_identity_section.dart';
 import 'package:plug_agente/presentation/pages/agent_profile/widgets/agent_profile_notes_section.dart';
@@ -64,6 +68,7 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
 
   AgentProfileSaveCoordinator? _saveCoordinator;
   ConfigProvider? _configProvider;
+  Config? _formConfig;
 
   @override
   void initState() {
@@ -153,6 +158,8 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
     }
     final source = provider ?? context.read<ConfigProvider>();
     if (!_formController.fieldsInitialized && !source.isLoading && source.currentConfig != null) {
+      if (widget.configId != null && source.currentConfig?.id != widget.configId) return;
+      _formConfig = source.currentConfig;
       _formController.initializeFromConfig(source.currentConfig);
     }
   }
@@ -163,7 +170,12 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
       _isFormReady.value = false;
       return;
     }
-    _isFormReady.value = !source.isLoading && source.currentConfig != null;
+    final config = source.currentConfig;
+    _isFormReady.value =
+        !source.isLoading &&
+        config != null &&
+        (_formConfig?.sameProfileTarget(config) ?? false) &&
+        (widget.configId == null || config.id == widget.configId);
   }
 
   Future<void> _lookupCnpj() async {
@@ -275,22 +287,7 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
       return;
     }
 
-    final parseResult = AgentProfile.fromFormFields(
-      name: _formController.nameController.text,
-      tradeName: _formController.tradeNameController.text,
-      document: _formController.documentController.text,
-      phone: _formController.phoneController.text,
-      mobile: _formController.mobileController.text,
-      email: _formController.emailController.text,
-      street: _formController.streetController.text,
-      number: _formController.addressNumberController.text,
-      district: _formController.districtController.text,
-      postalCode: _formController.postalCodeController.text,
-      city: _formController.cityController.text,
-      state: _formController.stateController.text,
-      notes: _formController.notesController.text,
-      validationMessages: agentProfileValidationMessages(l10n),
-    );
+    final parseResult = validateProfileValues(_formController.readDraft(), agentProfileValidationMessages(l10n));
 
     if (parseResult.isError()) {
       await SettingsFeedback.showError(
@@ -382,20 +379,21 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
             if (mounted) {
               _formController.resetForConfig();
               _initializeFormIfReady();
+              _refreshFormReadyState(_configProvider);
             }
           }
           return;
         }
         if (failureOutcome.isVersionConflict) {
-          final reload = await SettingsFeedback.showConfirmation(
+          final compare = await SettingsFeedback.showConfirmation(
             context: context,
             title: l10n.agentProfileHubVersionConflictTitle,
-            message: l10n.agentProfileHubVersionConflictMessage(detail),
-            confirmText: l10n.agentProfileActionReloadFromServer,
+            message: l10n.agentProfileConflict,
+            confirmText: l10n.agentProfileCompare,
             cancelText: l10n.btnClose,
           );
-          if (reload && mounted) {
-            await _reloadProfileFromHub(l10n, failureOutcome.profile);
+          if (compare && mounted) {
+            await _compareProfile();
           }
           return;
         }
@@ -448,38 +446,96 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
 
   Future<void> _retryHubSync(AppLocalizations l10n, AgentProfile profile) async {
     _isSaving.value = true;
+    final AgentProfileSaveOutcome outcome;
     try {
-      final outcome = await _resolveSaveCoordinator().retryHubSync(
+      outcome = await _resolveSaveCoordinator().retryHubSync(
         profile,
         validationMessages: agentProfileValidationMessages(l10n),
         localizations: l10n,
       );
-      if (mounted) {
-        await _showSaveFeedback(l10n, outcome);
-      }
     } finally {
+      if (mounted) _isSaving.value = false;
+    }
+    if (mounted) await _showSaveFeedback(l10n, outcome);
+  }
+
+  Future<void> _compareProfile() async {
+    if (_isSaving.value || !_canSave.value) return;
+    final l = AppLocalizations.of(context)!;
+    final config = _configProvider?.currentConfig;
+    if (config == null ||
+        !(_formConfig?.sameProfileTarget(config) ?? false) ||
+        (widget.configId != null && widget.configId != config.id)) {
+      await SettingsFeedback.showWarning(
+        context: context,
+        title: l.agentProfileComparisonTitle,
+        message: l.agentProfileChanged,
+      );
+      return;
+    }
+    final draft = _formController.readDraft();
+    final coordinator = _resolveSaveCoordinator();
+    _isSaving.value = true;
+    try {
+      final response = await coordinator.compare(config, draft, l);
+      if (!mounted) return;
+      _isSaving.value = false;
+      if (response.isError()) {
+        await _comparisonFailure(response.exceptionOrNull()!, l);
+        return;
+      }
+      final comparison = response.getOrThrow();
+      bool unchanged() =>
+          mounted &&
+          comparison.matchesDraft(_formController.readDraft()) &&
+          (_formConfig?.sameProfileTarget(config) ?? false) &&
+          (widget.configId == null || widget.configId == config.id);
+      if (!unchanged()) {
+        await _comparisonFailure(ProfileVersionConflictFailure(l.agentProfileChanged), l);
+        return;
+      }
+      final choices = await showDialog<Map<ProfileField, ProfileSource>>(
+        context: context,
+        builder: (_) => AgentProfileComparisonDialog(comparison: comparison),
+      );
+      if (!mounted || choices == null) return;
+      _isSaving.value = true;
+      final result = await coordinator.reconcile(comparison, choices, l, draftUnchanged: unchanged);
+      if (!mounted) return;
+      _isSaving.value = false;
+      if (result.isError()) {
+        await _comparisonFailure(result.exceptionOrNull()!, l);
+        return;
+      }
+      if (!unchanged() || !(_configProvider?.currentConfig?.sameProfileTarget(config) ?? false)) {
+        await _comparisonFailure(ProfileVersionConflictFailure(l.agentProfileChanged), l);
+        return;
+      }
+      _formController.applyValidatedProfile(result.getOrThrow());
+      await SettingsFeedback.showSuccess(context: context, title: l.modalTitleSuccess, message: l.agentProfileDone);
+    } on Object catch (error, stackTrace) {
+      AppLogger.error('Profile comparison failed', '${error.runtimeType}\n$stackTrace');
       if (mounted) {
         _isSaving.value = false;
+        await SettingsFeedback.showError(
+          context: context,
+          title: l.modalTitleError,
+          message: l.agentProfileUnconfirmed,
+        );
       }
+    } finally {
+      if (mounted) _isSaving.value = false;
     }
   }
 
-  Future<void> _reloadProfileFromHub(AppLocalizations l10n, AgentProfile fallbackProfile) async {
-    _isSaving.value = true;
-    try {
-      final outcome = await _resolveSaveCoordinator().reloadProfileFromHub(
-        fallbackProfile: fallbackProfile,
-        validationMessages: agentProfileValidationMessages(l10n),
-        localizations: l10n,
-      );
-      if (mounted) {
-        await _showSaveFeedback(l10n, outcome);
-      }
-    } finally {
-      if (mounted) {
-        _isSaving.value = false;
-      }
-    }
+  Future<void> _comparisonFailure(Object error, AppLocalizations l) async {
+    if (error is Failure) error.log(operation: 'compareAgentProfile');
+    final message = switch (error) {
+      ProfileVersionConflictFailure() => l.agentProfileChanged,
+      Failure(:final context) when context['code'] == 'AGENT_DOCUMENT_CONFLICT' => l.agentProfileOtherDocument,
+      _ => error.toAgentProfileHubDisplayMessage(l),
+    };
+    await SettingsFeedback.showWarning(context: context, title: l.agentProfileComparisonTitle, message: message);
   }
 
   void _clearProviderError() {
@@ -538,6 +594,17 @@ class _AgentProfilePageState extends State<AgentProfilePage> {
                             ),
                             const SizedBox(height: AppSpacing.md),
                           ],
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: _canSave,
+                              builder: (context, enabled, _) => Button(
+                                onPressed: enabled ? _compareProfile : null,
+                                child: Text(l10n.agentProfileCompare),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
                           SettingsSectionBlock(
                             title: l10n.agentProfileFormSectionTitle,
                             child: Column(

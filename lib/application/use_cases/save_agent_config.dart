@@ -33,6 +33,12 @@ class SaveAgentConfig {
   IOdbcCircuitBreakerReset? get _resolvedCircuitBreakerReset =>
       _circuitBreakerReset ?? _circuitBreakerResetProvider?.call();
 
+  Future<Result<void>> saveProfileSnapshot(Config expected, Config next) async {
+    final result = await _repository.saveProfileSnapshot(expected, next);
+    if (result.isSuccess()) _metadataCache?.invalidate();
+    return result;
+  }
+
   Future<Result<Config>> call(Config config) async {
     final validationResult = await _service.validateConfig(
       config,
