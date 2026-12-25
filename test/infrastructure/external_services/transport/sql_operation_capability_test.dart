@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/core/config/feature_flags.dart';
 import 'package:plug_agente/core/settings/app_settings_store.dart';
@@ -13,7 +15,10 @@ void main() {
   });
 
   test('each protected field prevents fallback, even when its value is invalid', () {
+    final routes = <String, Map<String, bool>>{};
     for (final method in ['sql.executeBatch', 'sql.bulkInsert']) {
+      final decisions = <String, bool>{};
+      routes[method] = decisions;
       for (final field in [
         'protectedOperation',
         'operationId',
@@ -24,23 +29,38 @@ void main() {
         'expectedStructure',
         'contractVersion',
       ]) {
-        expect(SqlOperationCapability.isProtectedBatch(method, {field: null}), isTrue, reason: '$method $field');
+        final guarded = SqlOperationCapability.isProtectedBatch(method, {field: null});
+        expect(guarded, isTrue, reason: '$method $field');
+        decisions[field] = guarded;
       }
       expect(SqlOperationCapability.isProtectedBatch(method, {'commands': <Object?>[]}), isFalse);
-      expect(SqlOperationCapability.isProtectedBatch(method, null), isFalse);
+      final missing = SqlOperationCapability.isProtectedBatch(method, null);
+      expect(missing, isFalse);
+      decisions['missing'] = missing;
     }
     expect(SqlOperationCapability.isProtectedBatch('sql.execute', {'steps': <Object?>[]}), isFalse);
+    expect(routes['sql.bulkInsert'], routes['sql.executeBatch']);
   });
 
   test('protectedBatch needs exact v1 support on both ends', () {
     const local = SqlOperationCapability.advertisement;
-    expect(SqlOperationCapability.supportsProtectedBatch(null), isFalse);
-    for (final v in [null, true, '1', 1.0, 2]) {
+    final absent = SqlOperationCapability.supportsProtectedBatch(null);
+    expect(absent, isFalse);
+    // The double equals the supported version but has the wrong wire type.
+    for (final v in [1.0, null, true, '1', 2]) {
       final remote = {...local, 'protectedBatch': v};
       expect(SqlOperationCapability.negotiate(local, remote)!.containsKey('protectedBatch'), isFalse);
       expect(SqlOperationCapability.negotiate(remote, local)!.containsKey('protectedBatch'), isFalse);
     }
-    expect(SqlOperationCapability.negotiate(local, local)!['protectedBatch'], 1);
+    final version = SqlOperationCapability.negotiate(local, local)!['protectedBatch'];
+    expect(version, allOf(isA<int>(), 1));
+    final advertisement = jsonDecode(jsonEncode(local)) as Map<String, dynamic>;
+    final advertisedVersion = advertisement['protectedBatch'];
+    expect(advertisedVersion, allOf(isA<int>(), 1));
+    final missingPeer = SqlOperationCapability.negotiate(local, null);
+    expect(absent, missingPeer?.containsKey('protectedBatch') ?? false);
+    expect(jsonEncode(version), jsonEncode(advertisedVersion));
+    expect(jsonEncode(version), jsonEncode(local['protectedBatch']));
   });
   test('structure guard is negotiated only when both peers explicitly support it', () {
     expect(

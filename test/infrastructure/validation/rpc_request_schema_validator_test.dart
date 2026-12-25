@@ -13,7 +13,10 @@ void main() {
 
     group('validateSingle', () {
       test('requires an exact definition digest and excludes interactive I/O from guarded actions', () {
+        final decisions = <String, List<bool>>{};
         for (final method in ['agent.action.run', 'agent.action.validateRun']) {
+          final outcomes = <bool>[];
+          decisions[method] = outcomes;
           for (final digest in ['a' * 64, 'F' * 64, 'a' * 63, 'a' * 65, '${'a' * 64}\n', null]) {
             for (final io in [false, true]) {
               final result = validator.validateSingle({
@@ -27,9 +30,16 @@ void main() {
                   if (io) 'io': <String, dynamic>{},
                 },
               });
-              expect(result.isSuccess(), digest == 'a' * 64 && !io);
+              final allowed = result.isSuccess();
+              expect(allowed, digest == 'a' * 64 && !io);
+              outcomes.add(allowed);
             }
           }
+        }
+        expect(decisions['agent.action.validateRun'], decisions['agent.action.run']);
+        // Only one digest and I/O combination per route may be admitted.
+        for (final outcomes in decisions.values) {
+          expect(outcomes.where((allowed) => allowed), hasLength(1));
         }
       });
 

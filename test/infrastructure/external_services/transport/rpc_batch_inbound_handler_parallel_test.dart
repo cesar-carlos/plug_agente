@@ -166,7 +166,7 @@ void main() {
     });
   }
 
-  test('batch precheck leaves unguarded validation and missing parameters to the dispatcher', () async {
+  test('batch precheck delegates missing parameters but rejects the whole batch for guarded validation', () async {
     final dispatched = <Object?>[];
     when(
       () => dispatcher.dispatch(
@@ -184,14 +184,34 @@ void main() {
         error: RpcError(code: RpcErrorCode.invalidParams, message: RpcErrorCode.getMessage(RpcErrorCode.invalidParams)),
       );
     });
-    await batchHandler.handleBatchRequest([
+    final requests = [
       _batchItem(id: 'missing', method: 'agent.action.validateRun'),
       _batchItem(id: 'unguarded', method: 'agent.action.validateRun', params: {'action_id': 'saved'}),
       _batchItem(id: 'unrelated', method: 'agent.getHealth', params: {'expected_definition_hash': 'a' * 64}),
-    ]);
+    ];
+    final requestedIds = requests.map((item) => item['id']).toList();
+    await batchHandler.handleBatchRequest(requests);
     expect(validationErrors, isEmpty);
     expect(dispatched, ['missing', 'unguarded', 'unrelated']);
     expect(emittedResponses, hasLength(1));
+    final replies = emittedResponses.cast<List<RpcResponse>>().single;
+    final replyIds = replies.map((reply) => reply.id).toList();
+    expect(replyIds, ['missing', 'unguarded', 'unrelated']);
+
+    final acceptedIds = dispatched.toList();
+    dispatched.clear();
+    await batchHandler.handleBatchRequest([
+      _batchItem(id: 'missing', method: 'agent.action.validateRun'),
+      _batchItem(id: 'guarded', method: 'agent.action.validateRun', params: {'expected_definition_hash': 'a' * 64}),
+    ]);
+    expect(validationErrors, [RpcErrorCode.invalidRequest]);
+    expect(dispatched, isEmpty);
+    expect(emittedResponses, hasLength(1));
+    // Both batches must terminate once. Only dispatched requests may produce replies.
+    expect(emittedResponses.length + validationErrors.length, 2);
+    final laterReplies = emittedResponses.cast<List<RpcResponse>>().skip(1).expand((batch) => batch);
+    expect([...replyIds, ...laterReplies.map((reply) => reply.id)], [...acceptedIds, ...dispatched]);
+    expect(acceptedIds, requestedIds);
   });
 
   group('parallel JSON-RPC batch dispatch', () {

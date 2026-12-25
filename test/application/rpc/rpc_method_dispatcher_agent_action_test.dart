@@ -899,7 +899,8 @@ void main() {
     });
 
     test('guarded runs require exact version one and a single request before trigger resolution', () async {
-      for (final (version, batch) in [(null, false), (1.0, false), (2, false), (1, true)]) {
+      // 1.0 equals 1 in Dart. Only the type check rejects this version.
+      for (final (version, batch) in [(1.0, false), (null, false), (2, false), (1, true)]) {
         final context = ActionIoRpcCallContext(
           connectionId: 'fixture',
           deadline: DateTime.now().add(const Duration(seconds: 30)),
@@ -1006,14 +1007,40 @@ void main() {
       verifyNever(() => mockRun.validateRemoteRun(any()));
     });
 
-    test('a run without a params object cannot dispatch a trigger', () async {
-      final response = await dispatcher.dispatch(
-        const RpcRequest(jsonrpc: '2.0', method: 'agent.action.run', id: 33),
+    test('run distinguishes malformed parameters from an unsupported definition guard before dispatch', () async {
+      final malformed = <(int?, Object?)>[];
+      for (final params in [null, <Object?>[]]) {
+        final response = await dispatcher.dispatch(
+          RpcRequest(jsonrpc: '2.0', method: 'agent.action.run', id: 33, params: params),
+          'agent-1',
+        );
+        final code = response.error?.code;
+        final detail = (response.error!.data as Map)['detail'];
+        expect(code, RpcErrorCode.invalidParams);
+        expect(detail, 'params must be an object');
+        malformed.add((code, detail));
+      }
+      final params = {'action_id': 'saved', 'idempotency_key': 'key', 'expected_definition_hash': 'a' * 64};
+      final guarded = await dispatcher.dispatch(
+        RpcRequest(
+          jsonrpc: '2.0',
+          method: 'agent.action.run',
+          id: 34,
+          params: params,
+        ),
         'agent-1',
       );
-      expect(response.error?.code, RpcErrorCode.invalidParams);
-      expect((response.error!.data as Map)['detail'], 'params must be an object');
+      final guardedCode = guarded.error?.code;
+      final reason = (guarded.error!.data as Map)['reason'];
+      expect(guardedCode, RpcErrorCode.invalidParams);
+      expect(reason, 'CAPABILITY_UNAVAILABLE');
+      final validation = await dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', method: 'agent.action.validateRun', id: 35, params: params),
+        'agent-1',
+      );
       verifyZeroInteractions(mockRemoteRun);
+      expect(malformed[0], malformed[1]);
+      expect((guardedCode, reason), (validation.error?.code, (validation.error!.data as Map)['reason']));
     });
 
     test('guarded validation requires both a nonblank Client and an explicit action list', () async {

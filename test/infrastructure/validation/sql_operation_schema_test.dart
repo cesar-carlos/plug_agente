@@ -18,12 +18,19 @@ void main() {
       ..['protectedOperation'] = 1
       ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
     expect(loader.get(TransportSchemaIds.paramsSqlOperationExecute)!.validate(raw).isValid, isFalse);
+    final admissions = <String, bool>{};
+    final schemaResults = <String, bool>{};
+    final refusals = <String, List<(Object?, String)>>{};
     for (final method in ['sql.bulkInsert', 'sql.executeBatch']) {
       const catalog = RpcMethodSchemaCatalog();
       const gate = RpcRequestSchemaValidator();
       final request = {'id': 'id', 'method': method, 'params': raw, 'jsonrpc': '2.0'};
       const limits = TransportLimits(maxBatchSize: 2);
-      expect(gate.validateSingle(request, limits: limits).isSuccess(), isTrue);
+      final admitted = gate.validateSingle(request, limits: limits).isSuccess();
+      expect(admitted, isTrue);
+      admissions[method] = admitted;
+      final errors = <(Object?, String)>[];
+      refusals[method] = errors;
       expect(gate.validateSingle({...request}..remove('id')).isError(), isTrue);
       for (final change in <Map<String, dynamic>>[
         {'protectedOperation': 1.0},
@@ -40,11 +47,16 @@ void main() {
         }, limits: limits);
         expect(rejected.exceptionOrNull(), isA<ValidationFailure>());
         final failure = rejected.exceptionOrNull()! as ValidationFailure;
-        expect(failure.context['rpc_error_code'], RpcErrorCode.invalidRequest);
-        expect(failure.message, 'Invalid protected SQL operation');
+        final code = failure.context['rpc_error_code'];
+        final message = failure.message;
+        expect(code, RpcErrorCode.invalidRequest);
+        expect(message, 'Invalid protected SQL operation');
+        errors.add((code, message));
       }
       final schema = loader.get(catalog.paramsSchemaFor(method)!)!;
-      expect(schema.validate(raw).isValid, isTrue, reason: schema.validate(raw).errors.toString());
+      final validation = schema.validate(raw);
+      expect(validation.isValid, isTrue, reason: validation.errors.toString());
+      schemaResults[method] = validation.isValid;
       expect(schema.validate({...raw}..remove('expectedSource')).isValid, isFalse);
       expect(schema.validate({...raw}..remove('protectedOperation')).isValid, isFalse);
       expect(schema.validate({...raw, 'protectedOperation': 2}).isValid, isFalse);
@@ -63,6 +75,8 @@ void main() {
         isTrue,
       );
     }
+    expect(admissions, schemaResults);
+    expect(refusals['sql.bulkInsert'], refusals['sql.executeBatch']);
     ((raw['steps'] as List).first as Map)['effect'] = 'update';
     expect(loader.get(TransportSchemaIds.paramsSqlBulkInsert)!.validate(raw).isValid, isFalse);
   });

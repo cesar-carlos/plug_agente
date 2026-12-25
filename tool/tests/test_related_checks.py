@@ -156,7 +156,601 @@ bool other(int x) => x > 0 && x != 2;
             self.assertIsNone(read(changed))
 
 
+class SimultaneousGuardTests(unittest.TestCase):
+    def test_conflicts_require_two_distinct_observations_in_both_orders(self):
+        from dataclasses import replace
+        from tool.ci.guard_pairs import cross_matrix, matrix
+        from tool.ci.guard_expectations import SCENARIOS
+
+        orientations = controls = 0
+        for scenario in SCENARIOS:
+            probes, _, conflicts = matrix(scenario)
+            expanded, cross = cross_matrix(scenario, probes, conflicts)
+            expected = {(i, j) for a, b in conflicts for i, j in ((a, b), (b, a))}
+            expected.update((i, i) for pair in conflicts for i in pair)
+            self.assertEqual({(i, j) for (i, _), (j, _) in cross.items()}, expected)
+            self.assertEqual(len(cross), len(expected))
+            for (i, k), (j, backup) in cross.items():
+                self.assertGreaterEqual(k, len(probes))
+                self.assertNotEqual(expanded[i].line, expanded[k].line)
+                self.assertNotEqual(expanded[i].assertion, expanded[k].assertion)
+                self.assertEqual(expanded[i].secondary, expanded[k].secondary)
+                self.assertNotEqual(backup, expanded[i].secondary)
+                orientations += i != j
+                controls += i == j
+            if conflicts:
+                with self.assertRaises(ValueError):
+                    cross_matrix(replace(scenario, suite="unknown_test.dart"), probes, conflicts)
+        self.assertEqual((orientations, controls), (10, 7))
+
+    def test_equal_faults_must_escape_only_with_the_independent_check_disabled(self):
+        from tool.ci.guard_pairs import matching_control
+
+        trace = "o1;w1;o2;w2;s10;"
+        normal = trace, "11:5"
+        passive = trace + "s11;", None
+        blind = trace + "d11;", None
+        self.assertTrue(matching_control(passive, normal, blind, blind, "11:5"))
+        for invalid in (passive, (trace, None), (trace, "11:5"), ("", None),
+                        (trace + "d11;d11;", None), (trace + "d12;", None)):
+            self.assertFalse(matching_control(passive, normal, invalid, invalid, "11:5"))
+            self.assertFalse(matching_control(passive, normal, blind, invalid, "11:5"))
+        self.assertFalse(matching_control(passive, (trace, "12:5"), blind, blind, "11:5"))
+        self.assertFalse(matching_control(passive, ("o1;w1;", "11:5"), blind, blind, "11:5"))
+
+    def test_incomplete_pair_does_not_pass_the_coverage_check(self):
+        from collections import Counter
+        from tool.ci.guard_pairs import verified_matrix
+
+        verified = Counter(rejected=193, rescued=4)
+        self.assertTrue(verified_matrix(verified, 197))
+        self.assertFalse(verified_matrix(Counter(), 0))
+        for outcome in ("interrupted", "blocked", "unverified", "escaped"):
+            self.assertFalse(verified_matrix(verified + Counter([outcome]), 198))
+
+    def test_only_reviewed_unit_increments_share_a_counter(self):
+        from dataclasses import replace
+        from tool.ci.guard_expectations import SCENARIOS
+        from tool.ci.guard_pairs import effect_code, matrix, variants
+
+        controls = []
+        for index, scenario in enumerate(SCENARIOS):
+            probes, pairs, _ = matrix(scenario)
+            for mode, ids in variants(index, probes, pairs).values():
+                if mode == "drift":
+                    controls.append(tuple(sorted(probes[i].occurrence for i in ids)))
+                    for i in ids:
+                        effect = probes[i]
+                        self.assertEqual(effect.counter, "transactions.opened")
+                        for field in ("valid", "action", "changed"):
+                            with self.assertRaises(ValueError):
+                                effect_code(i, replace(effect, **{field: "unreviewed"}))
+        self.assertCountEqual(controls, [(a, b) for a in range(3, 9) for b in range(a+1, 9)])
+
+    def test_failure_must_follow_the_passive_sequence_up_to_the_exact_cross_check(self):
+        from tool.ci.guard_pairs import classify
+
+        later = ("10:5", "11:5")
+        active = "o1;o0;w1;w0;"
+        passive = (active + "s10;s11;", None)
+        for suffix, expected in (("s10;", "rejected"), ("", "unverified"),
+                                 ("s10;s10;", "unverified"), ("s11;", "unverified")):
+            trial = (active + suffix, "11:5")
+            self.assertEqual(classify((0, 1), later, True, passive, trial, trial), expected)
+
+    def test_counter_pairs_require_a_repeatable_block_on_unexplained_drift(self):
+        from tool.ci.guard_pairs import drift_control
+
+        clean = ("o3;o2;w3;w2;s528;", None)
+        drift = ("o3;b2;w3;", "528:7")
+        self.assertTrue(drift_control((2, 3), clean, drift, drift, "528:7"))
+        for trace, error in (("o2;b3;w2;", "528:7"), ("o3;b2;w3;", "530:7"),
+                             ("o3;o2;w3;w2;", "528:7"), ("o3;b2;", "528:7")):
+            wrong = trace, error
+            self.assertFalse(drift_control((2, 3), clean, wrong, wrong, "528:7"))
+            self.assertFalse(drift_control((2, 3), clean, drift, wrong, "528:7"))
+
+    def test_rescue_requires_both_cross_checks_to_pass_before_a_pinned_failure(self):
+        from tool.ci.guard_pairs import classify
+
+        related = ("10:5", "10:5")
+        control = ("o0;w0;o1;w1;s10;", None)
+        rescued = (control[0], "12:5")
+        missing = ("o0;w0;o1;w1;", "12:5")
+        for trial, backup, expected in (
+            (rescued, "12:5", "rescued"),
+            (rescued, None, "unverified"),
+            (rescued, "13:5", "unverified"),
+            (missing, "12:5", "unverified"),
+        ):
+            self.assertEqual(classify((0, 1), related, True, control, trial, trial, backup=backup), expected)
+
+    def test_only_distinct_compatible_occurrences_in_one_test_are_combined(self):
+        from tool.ci.guard_pairs import matrix
+        from tool.ci.guard_expectations import SCENARIOS
+
+        plans = [matrix(s) for s in SCENARIOS]
+        self.assertEqual(sum(len(probes) for probes, _, _ in plans), 66)
+        self.assertEqual(sum(len(conflicts) for _, _, conflicts in plans), 5)
+        for probes, pairs, conflicts in plans:
+            self.assertEqual(len(pairs) + len(conflicts), len(probes) * (len(probes) - 1) // 2)
+            self.assertEqual({i for pair in pairs for i in pair}, set(range(len(probes))))
+            for a, b in pairs:
+                self.assertNotEqual((probes[a].line, probes[a].occurrence), (probes[b].line, probes[b].occurrence))
+
+    def test_joint_escape_needs_two_individual_rejections_and_exact_repeated_markers(self):
+        from tool.ci.guard_pairs import classify
+
+        active = ("o0;w0;o1;w1;s10;s11;", None)
+        later = ("10:5", "11:5")
+
+        def check(first=active, repeat=active, controls=True, passive=active):
+            return classify((0, 1), later, controls, passive, first, repeat)
+
+        self.assertEqual(check(), "escaped")
+        self.assertEqual(check(controls=False), "unverified")
+        self.assertEqual(check(repeat=("o1;w1;o0;w0;", None)), "unverified")
+        missing = ("o0;w0;o1;w1;s10;", None)
+        self.assertEqual(check(missing, missing), "unverified")
+        self.assertEqual(check(missing, missing, passive=missing), "unverified")
+        for trace, failure, expected in (
+            ("o0;w0;o1;w1;", "10:5", "rejected"),
+            ("o0;o1;w0;w1;", "10:5", "unverified"),
+            ("o0;w0;", "10:5", "interrupted"),
+            ("o0;b1;w0;", "10:5", "blocked"),
+            ("o0;w0;o1;", None, "unverified"),
+            ("o0;w0;o1;w1;", "99:5", "unverified"),
+            ("o0;w0;o0;w0;", None, "unverified"),
+            ("o0;w0;w1;o1;", None, "unverified"),
+        ):
+            trial = trace, failure
+            self.assertEqual(check(trial, trial), expected)
+
+
 class DirectionTests(unittest.TestCase):
+    def test_indirect_assertion_requires_a_repeatable_rejection_on_the_reviewed_path(self):
+        from tool.ci.guard_assertions import rejected
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 0, "F-", "TT", None)
+        key, other = ("test/x_test.dart", "nullable"), ("test/x_test.dart", "peer")
+        before = Run({key: "B0FDFB0T1TDT", other: "B0FDF"}, {})
+        bad = Run({key: "B0FDF", other: "B0FDF"}, {key: "7:5"})
+
+        def check(a, b, path="F-"):
+            return rejected(pair, path, key, "7:5", before, a, b)
+
+        self.assertTrue(check(bad, bad))
+        self.assertFalse(check(bad, bad, "TT"))
+        self.assertFalse(check(bad, None))
+        self.assertFalse(check(bad, before))
+        # Seeing F- earlier cannot explain the last result of a multi-call test.
+        later = Run(before.traces, bad.failures)
+        self.assertFalse(check(later, later))
+        self.assertTrue(rejected(pair, "F-", key, "7:5", before, later, later, later_calls=1))
+        self.assertFalse(rejected(pair, "F-", key, "7:5", before, later, later, later_calls=2))
+        for trial in (None, before, Run(bad.traces, {key: "8:5"}), Run(bad.traces, {other: "7:5"}),
+                      Run({key: "", other: "B0FDF"}, bad.failures),
+                      Run({key: "B0FDF", other: ""}, bad.failures),
+                      Run({key: "B0T1TDTB0FDF", other: "B0FDF"}, bad.failures)):
+            with self.subTest(trial=trial):
+                self.assertFalse(check(trial, trial))
+
+    def test_guard_checkpoint_rejects_absent_repeated_and_unrelated_observations(self):
+        from tool.ci.guard_assertions import checkpoint
+
+        start = {"type": "testStart", "test": {"name": "guard", "id": 7}}
+        done = {"type": "print", "testID": 7, "message": "abc:g1@0:DF"}
+        mark = {"type": "print", "testID": 7, "message": "abc:observation"}
+
+        def position(*events):
+            return checkpoint("\n".join(map(json.dumps, (start, done, *events))), "abc", 1, "guard")
+
+        self.assertEqual(position(mark, done), 1)
+        self.assertIsNone(position())
+        self.assertIsNone(position(mark, mark))
+        self.assertIsNone(position({**mark, "testID": 8}))
+        self.assertIsNone(position(mark, start))
+        failure = {"type": "error", "testID": 7}
+        self.assertEqual(position(mark, failure), 1)
+        self.assertIsNone(position(failure, mark))
+        self.assertIsNone(position({"type": "testDone", "testID": 7}, mark))
+        # A weakened copy can never be considered an ordinary observation.
+        self.assertIsNone(position(mark, {**mark, "message": "abc:weakened"}))
+
+    def test_weak_match_must_follow_one_observation_in_the_same_test_at_the_expected_distance(self):
+        from tool.ci.guard_assertions import checkpoint
+
+        start = {"type": "testStart", "test": {"name": "guard", "id": 7}}
+        mark = {"type": "print", "testID": 7, "message": "abc:observation"}
+        done = {**mark, "message": "abc:g1@0:DT"}
+        weak = {**mark, "message": "abc:weakened"}
+
+        def position(*events, delay=0):
+            stream = "\n".join(map(json.dumps, (start, done, *events)))
+            return checkpoint(stream, "abc", 1, "guard", weak_delay=delay)
+
+        self.assertEqual(position(mark, weak, done), 1)
+        self.assertEqual(position(mark, done, weak, delay=1), 1)
+        for events in ((mark,), (weak,), (weak, mark), (mark, weak, weak), (mark, done, weak),
+                       (mark, {**weak, "testID": 8}), (mark, {"type": "error", "testID": 7}, weak),
+                       (mark, {"type": "testDone", "testID": 7}, weak)):
+            with self.subTest(events=events):
+                self.assertIsNone(position(*events))
+
+    def test_negative_control_needs_two_clean_weak_trials_and_must_lose_positive_evidence(self):
+        from tool.ci import guard_assertions as g
+        from tool.ci.guard_expectations import Challenge, Probe
+        from tool.ci.mutations import Run
+
+        key = "test/x_test.dart", "guard"
+        challenge = Challenge("primary", "F-", Probe(4, "flag()", "!v", "true"))
+        control = Run({key: "B0FDFB0T1TDT"}, {})
+        clean = 1, control
+
+        def check(*runs):
+            return g.negative_confirmed(None, challenge, key, "4:3", control, 1, *runs)
+
+        self.assertTrue(check(*([clean] * 4)))
+        with patch.object(g, "confirmed", return_value=True):
+            self.assertFalse(check(*([clean] * 4)))
+        for bad in ((None, control), (1, None), (2, control), (1, Run({key: "B0FDF"}, {})),
+                    (1, Run(control.traces, {key: "4:3"})), (1, Run(control.traces, {key: "5:3"}))):
+            for index in range(4):
+                runs = [clean] * 4
+                runs[index] = bad
+                with self.subTest(index=index, bad=bad):
+                    self.assertFalse(check(*runs))
+
+    def test_negative_copy_preserves_observation_and_targets_only_the_armed_expectation(self):
+        from tool.ci.guard_assertions import clone
+        from tool.ci.guard_expectations import Probe
+        from tool.ci.guard_negatives import MATCHERS, weaken
+
+        suite = "test/flag_test.dart"
+        self.enterContext(patch.dict(MATCHERS, {"flag_test.dart": {2: "isA<bool>()"}}))
+        code = "import 'package:flutter_test/flutter_test.dart';\nexpect(flag(), isFalse);\n"
+        probe = Probe(2, "flag()", "!v", "true")
+        for active in (False, True):
+            content, _ = clone(code, "guard", probe, "abc", active)
+            weak = weaken(content, suite, "guard", probe, "abc")
+            self.assertEqual(weak.count("flag()"), 1)
+            self.assertEqual(weak.count("abc:observation"), 1)
+            self.assertEqual(weak.count("abc:weakened"), 1)
+            self.assertIn("expect(actual, isA<bool>()", weak)
+            self.assertIn("expect(actual, original", weak)
+            self.assertIn("return wrong;" if active else "return value;", weak)
+            self.assertNotIn("abc:weakened", content)
+            for invalid in (content.replace("expect(", "check("), content.replace("expect(", "expect(expect("),
+                            content.replace("abc:observation", "missing")):
+                with self.assertRaises(ValueError):
+                    weaken(invalid, suite, "guard", probe, "abc")
+            with self.assertRaises(ValueError):
+                weaken(content, "test/other.dart", "guard", probe, "abc")
+
+    def test_secondary_detection_requires_the_exact_reviewed_later_failure_in_both_runs(self):
+        from tool.ci.guard_assertions import negative_confirmed
+        from tool.ci.guard_expectations import Challenge, Effect, Probe
+        from tool.ci.mutations import Run
+
+        key = "test/x_test.dart", "guard"
+        control = Run({key: "B0FDFB0T1T2FDF"}, {})
+        neutral = 2, control
+        later = 2, Run(control.traces, {key: "9:3"})
+
+        def check(challenge, first, repeat):
+            return negative_confirmed(None, challenge, key, "5:3", control, 2, neutral, first, neutral, repeat)
+
+        for probe in (Effect(4, "n == 1", "n++", "n == 2", 5, secondary="9:3"),
+                      Probe(4, "read()", "v == 1", "2", assertion=5, secondary="9:3")):
+            challenge = Challenge("shared", "TTF", probe)
+            self.assertTrue(check(challenge, later, later))
+            for bad in (neutral, (2, Run(control.traces, {key: "5:3"})),
+                        (2, Run(control.traces, {key: "10:3"})), (2, Run({key: "B0FDF"}, later[1].failures)),
+                        (2, Run(control.traces, {(key[0], "peer"): "9:3"}))):
+                with self.subTest(probe=probe, bad=bad):
+                    self.assertFalse(check(challenge, bad, bad))
+                    self.assertFalse(check(challenge, later, bad))
+
+    def test_shared_result_requires_a_single_binding_and_a_distinct_later_matcher(self):
+        from dataclasses import replace
+        from tool.ci.guard_assertions import clone
+        from tool.ci.guard_expectations import Probe
+
+        code = ("import 'package:flutter_test/flutter_test.dart';\n  final id = read();\n"
+                "  expect(id, 'a');\n  expect(history.keys, contains(id));\n")
+        probe = Probe(2, "read()", "v == 'a'", "'b'", assertion=3, secondary="4:3")
+        for active in (False, True):
+            copy, location = clone(code, "guard", probe, "abc", active)
+            self.assertEqual(location, "3:3")
+            self.assertEqual(copy.count("read()"), 1)
+            self.assertIn("final id = _challengeabc(read()", copy)
+            self.assertIn("expect(id, 'a');\n  expect(history.keys, contains(id));", copy)
+        for invalid in (replace(probe, secondary="3:3"), replace(probe, secondary="4:4"),
+                        replace(probe, secondary="5:3"), replace(probe, line=3, actual="id")):
+            with self.assertRaises(ValueError):
+                clone(code, "guard", invalid, "abc", True)
+        for invalid in (code.replace("final id", "final unrelated"), code.replace("expect(history", "check(history")):
+            with self.assertRaises(ValueError):
+                clone(invalid, "guard", probe, "abc", True)
+
+    def test_refusal_probe_preserves_the_assignment_for_the_independent_check(self):
+        from tool.ci.guard_assertions import clone
+        from tool.ci.guard_expectations import Probe
+
+        code = ("import 'package:flutter_test/flutter_test.dart';\n  expect(() => parsed = plan(), invalid);\n"
+                "  expect(parsed != null, schema.isValid);\n")
+        probe = Probe(2, "plan()", "v.code == 'INVALID'", "accepted", catches=True, secondary="3:3")
+        for active in (False, True):
+            copy, location = clone(code, "guard", probe, "abc", active)
+            self.assertEqual(location, "2:3")
+            self.assertEqual(copy.count("plan()"), 1)
+            self.assertIn("expect(() => parsed = ", copy)
+            self.assertIn("expect(parsed != null, schema.isValid);", copy)
+        for invalid in (code.replace("parsed = ", ""), code.replace("parsed !", "another !"),
+                        code.replace("parsed = ", "parsed = again() ?? ")):
+            with self.assertRaises(ValueError):
+                clone(invalid, "guard", probe, "abc", True)
+
+    def test_assertion_copy_keeps_the_matcher_and_evaluates_the_real_call_once(self):
+        from tool.ci.guard_assertions import clone
+        from tool.ci.guard_expectations import Probe
+
+        code = "import 'package:flutter_test/flutter_test.dart';\n  expect(read(), isFalse);\n"
+        probe = Probe(2, "read()", "!v", "true")
+        for active in (False, True):
+            copy, location = clone(code, "case", probe, "abc", active)
+            self.assertEqual(location, "2:3")
+            self.assertEqual(copy.count("read()"), 1)
+            self.assertTrue(copy.splitlines()[1].endswith(", isFalse);"))
+        for replacement in ("unrelated()", "read() || read()"):
+            with self.assertRaises(ValueError):
+                clone(code.replace("read()", replacement), "case", probe, "abc", True)
+
+    def test_side_effect_requires_confirmation_before_the_exact_later_assertion(self):
+        from dataclasses import replace
+        from tool.ci.guard_assertions import confirmed
+        from tool.ci.guard_expectations import Challenge, Effect
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 0, "F-", "TT", None)
+        key = ("test/x_test.dart", "refused")
+        original = Run({key: "B0FDFB0T1TDTB0FDF"}, {})
+        failed = Run({key: "B0FDFB0T1TDT"}, {key: "7:5"})
+        effect = Effect(4, "opened == 0", "opened++", "opened == 1", 7, remaining=1)
+        neutral, changed = (1, original), (1, failed)
+
+        def check(probe=effect, active=changed, repeat=changed, reference=neutral):
+            return confirmed(pair, Challenge("open", "F-", probe), key, "7:5", original,
+                             neutral, active, reference, repeat)
+
+        self.assertTrue(check())
+        self.assertFalse(check(replace(effect, remaining=0)))
+        self.assertFalse(check(replace(effect, later_calls=1)))
+        self.assertFalse(check(replace(effect, remaining=-1)))
+        self.assertFalse(check(reference=(2, original)))
+        self.assertFalse(check(repeat=(2, failed)))
+        self.assertFalse(check(active=(None, failed), repeat=(None, failed)))
+        self.assertFalse(check(active=neutral, repeat=neutral))
+
+    def test_side_effect_copy_changes_only_the_active_double_and_checks_its_state(self):
+        from tool.ci.guard_assertions import clone
+        from tool.ci.guard_expectations import Effect
+
+        code = "import 'package:flutter_test/flutter_test.dart';\n  send();\n  expect(opened, 0);\n"
+        probe = Effect(2, "opened == 0", "opened++", "opened == 1", 3)
+        neutral, location = clone(code, "refusal", probe, "abc", False)
+        active, other = clone(code, "refusal", probe, "abc", True)
+        self.assertEqual((location, other), ("3:3", "3:3"))
+        self.assertNotIn("opened++", neutral)
+        self.assertIn("opened++; if (opened == 1) print('abc:observation')", active)
+        for copy in (neutral, active):
+            self.assertIn("opened == 0", copy)
+            self.assertEqual(copy.splitlines()[2], "  expect(opened, 0);")
+        with self.assertRaises(ValueError):
+            clone(code.replace("send();", "send("), "refusal", probe, "abc", True)
+
+    def test_reviewed_challenges_are_unique_and_target_only_the_paired_paths(self):
+        from dataclasses import replace
+        from tool.ci.guard_assertions import challenges
+        from tool.ci.guard_expectations import SCENARIOS
+        from tool.ci.guard_negatives import MATCHERS
+
+        reviewed_lines = {}
+        for scenario in SCENARIOS:
+            for entry in scenario.checks.values():
+                with self.subTest(suite=scenario.suite, paths=entry[:2]):
+                    reviewed = challenges(entry)
+                    self.assertGreater(len(reviewed), 2)
+                    lines = reviewed_lines.setdefault(Path(scenario.suite).name, set())
+                    lines.update(c.probe.assertion or c.probe.line for c in reviewed)
+                    for other in (entry[-1], replace(entry[-1], vector="unknown"),
+                                  replace(entry[-1], label="alias")):
+                        with self.assertRaises(ValueError):
+                            challenges((*entry, other))
+        self.assertEqual(reviewed_lines, {suite: set(lines) for suite, lines in MATCHERS.items()})
+
+    def test_secondary_expectations_cannot_silently_revert_to_local_substitutions(self):
+        from tool.ci.guard_assertions import challenges
+        from tool.ci.guard_expectations import SCENARIOS
+
+        reviewed = {
+            (Path(scenario.suite).name, site, challenge.vector, challenge.label): challenge.probe.secondary
+            for scenario in SCENARIOS for site, entry in scenario.checks.items()
+            for challenge in challenges(entry)
+        }
+        self.assertFalse([key for key, later in reviewed.items() if not later])
+        # Removing a previously local challenge must not make this check pass.
+        self.assertLessEqual({
+            ("agent_action_execution_orchestrator_test.dart", (121, 33), "TF-", "primary"),
+            ("sql_operation_contract_test.dart", (68, 11), "T--", "primary"),
+            ("agent_action_repository_test.dart", (410, 11), "FFT-", "wrong-cause"),
+        }, reviewed.keys())
+
+    def test_guard_check_needs_current_files_and_every_challenge_including_the_extra_one(self):
+        from hashlib import sha256
+        from tool.ci import guard_assertions as g
+        from tool.ci.guard_expectations import Challenge, Probe, Scenario
+        from tool.ci.guard_negatives import MATCHERS
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, Stop
+
+        code = "import 'package:flutter_test/flutter_test.dart';\nexpect(flag(), isFalse);\nexpect(version(), 1);\n"
+        scenario = Scenario("lib/x.dart", "test/x_test.dart", sha256(("source\0" + code).encode()).hexdigest(),
+                            "version check", {(31, 7): (
+                                "F--", "TTT", Probe(2, "flag()", "!v", "true"), Probe(3, "version()", "v == 1", "2"),
+                                Challenge("wrong-wire-type", "TTT", Probe(3, "version()", "v == 1", "1.0")),
+                            )})
+        self.enterContext(patch.object(g, "SCENARIOS", (scenario,)))
+        self.enterContext(patch.dict(MATCHERS, {"x_test.dart": {2: "isA<bool>()", 3: "isA<num>()"}}))
+        decision = Decision(scenario.source, 31, [[31, 7, 0, 1]], paths_for(["&&", 0, ["&&", 1, 2]]))
+        decision.observe(1, scenario.name, {"F--", "TTT"})
+        pair = Pair(decision, 0, "F--", "TTT", None)
+        stop = Stop(scenario.source, 0, 0, 31, 7, 0, 1, (0, 6), "F")
+        key = scenario.suite, scenario.name
+        controls = {(0, scenario.suite): Run({key: "B0FDFB0T1T2TDT"}, {})}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g, "clone") as clone, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            test = Path(tmp) / scenario.suite
+            test.parent.mkdir(parents=True)
+            test.write_text("void main() {}", encoding="utf-8")
+            count = g.verify(Path(tmp), "abc", {scenario.source: "changed"}, [stop], {(0, 0): pair},
+                             controls, controls)
+        self.assertEqual(count, 0)
+        self.assertIn("unverified", output.getvalue())
+        clone.assert_not_called()
+
+        # Both primary substitutions fail at their expected matchers. Leaving the
+        # numeric type substitution undetected must still invalidate the pair.
+        sources = {scenario.source: "source"}
+        control = controls[0, scenario.suite]
+
+        def run_trials(dest, nonce, cases, *, weakened=False):
+            runs = {}
+            for file, (_, _, location, probe) in cases.items():
+                position = 1 if probe.line == 2 else 2
+                result = control
+                content = (dest / file).read_text(encoding="utf-8")
+                self.assertEqual("abc:weakened" in content, weakened)
+                if "return wrong;" in content and not weakened and probe.wrong != missed:
+                    trace = "B0FDF" if position == 1 else control.traces[key]
+                    result = Run({key: trace}, {key: location})
+                if weakened and probe.wrong == missing_marker:
+                    position = None
+                runs[file] = position, result
+            return runs
+
+        for extended, missed, missing_marker, expected in (
+            (False, "1.0", None, 0), (True, "1.0", None, 0),
+            (True, None, "1.0", 0), (True, None, None, 1),
+        ):
+            with self.subTest(extended=extended, missed=missed, missing_marker=missing_marker), \
+                    tempfile.TemporaryDirectory() as tmp, patch.object(g, "trials", side_effect=run_trials), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                test = Path(tmp) / scenario.suite
+                test.parent.mkdir(parents=True)
+                test.write_text(code, encoding="utf-8")
+                count = g.verify(Path(tmp), "abc", sources, [stop], {(0, 0): pair}, controls, controls,
+                                 negative_controls=extended)
+                self.assertEqual(count, expected)
+                report = output.getvalue()
+                self.assertIn("2/3 rejected" if missed else "3/3 rejected", report)
+                if not expected:
+                    self.assertIn("wrong-wire-type unverified", report)
+                if extended:
+                    self.assertIn("3/3 withheld" if expected else "2/3 withheld", report)
+                else:
+                    self.assertNotIn("Negative controls:", report)
+
+    def test_indirect_guard_needs_both_original_paths_in_one_stable_ordinary_test(self):
+        from tool.ci.mcdc import Decision, paths_for
+        from tool.ci.mutations import Run
+        from tool.ci.short_circuit_mutations import Pair, guard_witness
+
+        decision = Decision("lib/x.dart", 1, [], paths_for(["&&", 0, 1]))
+        pair = Pair(decision, 0, "F-", "TT", None)
+        key = "test/x_test.dart", "nullable"
+        trace = "B0FDFB0T1TDT"
+        control = Run({key: trace}, {})
+        decision.observe(1, key[1], {"F-"})
+        decision.observe(2, key[1], {"TT"})
+        self.assertIsNone(guard_witness(pair, control, control))
+        decision.observe(3, key[1], {"F-", "TT"})
+        self.assertEqual(guard_witness(pair, control, control), key)
+        other = key[0], "other"
+        fault = key[0], "[fault injection] nullable"
+        decision.observe(4, fault[1], {"F-", "TT"})
+        for trial in (
+            Run({key: "B0FDF", other: "B0T1TDT"}, {}),
+            Run({key: "B0FDFB0T1FDF"}, {}),
+            Run({key: trace + "B"}, {}),
+            Run({key: "B0FX1TDTB0T1TDT"}, {}),
+            Run({fault: trace}, {}),
+            Run({key: trace}, {key: "8:3"}),
+        ):
+            with self.subTest(trial=trial):
+                self.assertIsNone(guard_witness(pair, trial, trial))
+        self.assertIsNone(guard_witness(pair, control, Run({key: trace * 2}, {})))
+        self.assertIsNone(guard_witness(pair, control, None))
+        decision.ambiguous = True
+        self.assertIsNone(guard_witness(pair, control, control))
+
+    def test_guard_review_expires_on_source_suite_site_or_direction_change(self):
+        from hashlib import sha256
+        from tool.ci.guard_reviews import REVIEWS, Review, reviewed_case
+
+        path, suite = "lib/x.dart", "test/x_test.dart"
+        source = "bool f(int? x) => x != null && x == 1;"
+        test = "void main() {}"
+        review = Review(sha256(source.encode()).hexdigest(), suite, sha256(test.encode()).hexdigest(),
+                        {(1, 19, "T"): ("x != null", "nullable")})
+        with patch.dict(REVIEWS, {path: review}, clear=True):
+            args = [path, source, {suite: test}, (1, 19, 18, 27), "T"]
+            self.assertEqual(reviewed_case(*args), (suite, "nullable"))
+            for index, value in [(0, "lib/y.dart"), (1, source.replace("x == 1", "x.isEven")),
+                                 (2, {}), (2, {suite: test + " "}), (3, (2, 19, 18, 27)),
+                                 (3, (1, 19, 18, 28)), (4, "F")]:
+                with self.subTest(index=index, value=value):
+                    changed = args.copy()
+                    changed[index] = value
+                    self.assertIsNone(reviewed_case(*changed))
+            for name in ("", "   ", "[fault injection] nullable"):
+                with self.subTest(name=name):
+                    review.sites[1, 19, "T"] = ("x != null", name)
+                    self.assertIsNone(reviewed_case(*args))
+
+    def test_guard_review_never_activates_another_test_or_injection(self):
+        from tool.ci.short_circuit_mutations import Pair, eligible, fault_pair
+
+        pair = Pair(None, 0, "F-", "TT", None, review_test="nullable")
+        paths = [("F-", False)]
+        self.assertTrue(eligible(("suite", "nullable"), paths, pair))
+        self.assertFalse(eligible(("suite", "other"), paths, pair))
+        self.assertFalse(eligible(("suite", "nullable"), [("TT", False)], pair))
+        self.assertIsNone(fault_pair(pair))
+
+    def test_guard_control_never_selects_another_suite_even_for_faults(self):
+        from tool.ci import short_circuit_mutations as m
+
+        suite = "test/x_test.dart"
+        stop = m.Stop("lib/x.dart", 0, 0, 1, 19, 18, 27, (18, 37), "T",
+                      pair=object(), review_suite=suite)
+        streams = [(file, "", 0) for file in (suite, "test/other_test.dart")]
+        faults = {}
+        with patch.object(m, "suites", return_value=streams), patch.object(m, "observe") as observe, \
+                patch.object(m, "selected_names", return_value={"name"}), patch.object(m, "fault_pair"):
+            selected = m.controls(None, [], [stop], "abc", fault_runs=faults)
+        self.assertEqual(set(selected), {(0, suite)})
+        self.assertEqual(set(faults), {(0, suite)})
+        observe.assert_called_once()
+
     def test_injected_probe_cannot_override_a_survivor_or_an_unstable_ordinary_run(self):
         from tool.ci.mcdc import Decision, paths_for
         from tool.ci.mutations import Run
@@ -280,7 +874,10 @@ class DirectionTests(unittest.TestCase):
             _, decisions = instrument_decisions(sources, targets, "abc")
             decision = decisions[0]
             decision.observe(1, "ordinary", set(decision.paths))
-            stops = select_stops(sources, targets, decisions, bidirectional=True)
+            withheld = {}
+            stops = select_stops(sources, targets, decisions, bidirectional=True, withheld=withheld)
+            self.assertEqual(set(withheld), {(0, 0)})
+            self.assertEqual(withheld[0, 0].force, "T")
             self.assertEqual([(s.index, s.force) for s in stops],
                              [(0, "F"), (1, "T"), (1, "F"), (2, "T"), (2, "F")])
             decision.ambiguous = True

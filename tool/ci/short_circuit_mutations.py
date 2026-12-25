@@ -9,10 +9,11 @@ import shutil
 import subprocess
 import tempfile
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tool.ci.condition_outcomes import copy_package, rewrite, wrap
+from tool.ci.guard_reviews import REVIEWS, reviewed_case
 from tool.ci.mcdc import Decision, assess
 from tool.ci.mutations import Run, read_run
 from tool.ci.related_checks import local_flutter, parse_dart
@@ -25,6 +26,7 @@ class Pair:
     source: str
     target: str
     fault_test: str | None
+    review_test: str | None = None
 
     @property
     def force(self):
@@ -71,6 +73,7 @@ class Stop:
     force: str
     scope: int | None = None
     pair: Pair | None = None
+    review_suite: str | None = None
 
 
 def directions(decision, index, assessment):
@@ -90,7 +93,8 @@ def directions(decision, index, assessment):
         yield Pair(decision, index, source, target, fault)
 
 
-def select_stops(sources, targets, decisions: dict[int, Decision], *, pairs=False, bidirectional=False) -> list[Stop]:
+def select_stops(sources, targets, decisions: dict[int, Decision], *, pairs=False, bidirectional=False,
+                 review_tests=None, withheld=None) -> list[Stop]:
     parsed = parse_dart({path: sources[path] for path in targets if targets[path]}, probes=True)
     groups = {(path, tuple(map(tuple, group["leaves"]))): group
               for path, result in parsed.items() for group in result["decisions"]}
@@ -105,11 +109,20 @@ def select_stops(sources, targets, decisions: dict[int, Decision], *, pairs=Fals
                 if not options:
                     print(f"  {decision.path}:{line}:{col} no reliable pair. Review both directions manually.")
                 for pair in options:
+                    suite = None
                     if group["guardBypass"][i] == pair.force:
-                        print(f"  {decision.path}:{line}:{col} {pair.source[i]}->{pair.force} protected guard")
-                        continue
+                        case = reviewed_case(decision.path, sources[decision.path], review_tests or {},
+                                             decision.leaves[i], pair.force)
+                        if case is None:
+                            if withheld is not None:
+                                withheld[key, i] = pair
+                            print(f"  {decision.path}:{line}:{col} {pair.source[i]}->{pair.force} protected guard")
+                            continue
+                        suite, name = case
+                        pair = replace(pair, review_test=name)
+                        print(f"Reviewed guard {decision.path}:{line}:{col} {pair.source[i]}->{pair.force} | {suite} | {name}")
                     stops.append(Stop(decision.path, key, i, line, col, start, end,
-                                      (group["start"], group["end"]), pair.force, group.get("scope"), pair))
+                                      (group["start"], group["end"]), pair.force, group.get("scope"), pair, suite))
                 continue
             if (start, end) in numeric:
                 continue
@@ -235,7 +248,51 @@ def vectors(trace, pair, *, active, occurrence=None):
     return results
 
 
+def guard_witness(pair, control, repeat):
+    """Observe a withheld pair passively. This can never establish a mutation result."""
+    decision = pair.decision
+    if (not control or control != repeat or control.failures or pair.fault_test
+            or decision.ambiguous or decision.coupled):
+        return None
+    for key, trace in sorted(control.traces.items()):
+        name = key[1]
+        if "[fault injection]" in name or not any(
+            group.get(pair.source) == group.get(pair.target) == name for group in decision.tests.values()
+        ):
+            continue
+        paths = vectors(trace, pair, active=False)
+        if paths and (pair.source, False) in paths and (pair.target, False) in paths:
+            return key
+    return None
+
+
+def report_guard_controls(stops, withheld, original, repeat):
+    # The opposite direction already collected the unmodified controls.
+    # Never add the withheld pair to the instrumentation or trial list.
+    witnesses = {}
+    for key, run in sorted(original.items()):
+        stop = stops[key[0]]
+        site = stop.group, stop.index
+        pair = withheld.get(site)
+        if not pair or site in witnesses or stop.force == pair.force:
+            continue
+        witness = guard_witness(pair, run, repeat.get(key))
+        if witness:
+            witnesses[site] = witness
+    for site, pair in withheld.items():
+        line, col, *_ = pair.decision.leaves[pair.index]
+        label = f"{pair.decision.path}:{line}:{col} {pair.source[pair.index]}->{pair.force}"
+        if site in witnesses:
+            file, name = witnesses[site]
+            print(f"Guard controls {label} | {pair.source} / {pair.target} | {file} | {name}")
+        else:
+            print(f"Guard controls {label} | no stable same-test pair")
+    print(f"Indirect guard observations: {len(witnesses)}/{len(withheld)} paired. No mutation credit.")
+
+
 def eligible(key, paths, pair):
+    if pair.review_test and key[1] != pair.review_test:
+        return False
     if pair.fault_test:
         observed = key[1] == pair.fault_test or any(
             entries.get(pair.source) == entries.get(pair.target) == key[1]
@@ -248,7 +305,7 @@ def eligible(key, paths, pair):
 
 def fault_pair(pair):
     """A defensive witness needs both paths in one named injection, even for an ordinary pair."""
-    if pair.fault_test or pair.decision.ambiguous or pair.decision.coupled:
+    if pair.review_test or pair.fault_test or pair.decision.ambiguous or pair.decision.coupled:
         return None
     for group in pair.decision.faults.values():
         name = group.get(pair.source)
@@ -376,14 +433,15 @@ def evaluate_pair(control, first, repeat, pair, *, scoped=False):
     return ("masked", min(masked)) if masked else ("inconclusive", None)
 
 
-def suites(dest: Path, files: list[str]):
+def suites(dest: Path, files: list[str], *, name_pattern: str | None = None):
     """Split one machine stream by suite, preserving test identity and global completion checks."""
     for offset in range(0, len(files), 30):
         batch = files[offset:offset+30]
         try:
             result = subprocess.run([
                 shutil.which("flutter") or "flutter", "test", "--no-pub", "--machine", "--concurrency=3",
-                "--exclude-tags", "live || slow || perf", "--timeout", "45s", *batch,
+                "--exclude-tags", "live || slow || perf", "--timeout", "45s",
+                *(["--name", name_pattern] if name_pattern else []), *batch,
             ], cwd=dest, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", timeout=480)
         except subprocess.TimeoutExpired as error:
             raise ValueError("Short-circuit mutation run timed out") from error
@@ -458,6 +516,8 @@ def controls(dest, tests, stops, nonce, *, fault_runs=None):
         if code:
             raise ValueError(f"Instrumented control failed in {file}. No detection inferred.")
         for i, stop in enumerate(stops):
+            if stop.review_suite and stop.review_suite != file:
+                continue
             run = observe(dest, file, stream, code, nonce, i, stop)
             if run is None:
                 raise ValueError(f"Unreliable control in {file}")
@@ -534,10 +594,10 @@ def isolate_calls(dest, stops, nonce, parsed, candidates):
     return witnesses
 
 
-def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirectional=False):
+def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirectional=False,
+              guard_check=None, controls_only=False):
     label = "Bidirectional" if bidirectional else "MC/DC pair" if pairs else "Short-circuit"
-    stops = select_stops(sources, targets, decisions, pairs=pairs, bidirectional=bidirectional)
-    if not stops or not tests:
+    if not tests:
         print(f"No eligible {label} mutations.")
         return
     if not all(local_flutter(path) for path in tests):
@@ -546,12 +606,24 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp)
         copy_package(root, dest)
+        review_tests = {}
+        if bidirectional:
+            for file in {r.suite for r in REVIEWS.values()} & set(tests):
+                review_tests[file] = (dest / file).read_text(encoding="utf-8")
+        withheld = {}
+        stops = select_stops(sources, targets, decisions, pairs=pairs, bidirectional=bidirectional,
+                             review_tests=review_tests, withheld=withheld)
+        if controls_only:
+            stops = [s for s in stops if (s.group, s.index) in withheld]
+        if not stops:
+            print(f"No eligible {label} mutations.")
+            return
         for path, code in instrument(sources, stops, nonce).items():
             if (dest / path).read_text(encoding="utf-8") != sources[path]:
                 raise ValueError(f"{path} changed during review")
             (dest / path).write_text(code, encoding="utf-8")
         total = len({(s.group, s.index) for s in stops})
-        if bidirectional:
+        if bidirectional and not controls_only:
             possible = sum(len(d.leaves) for d in decisions.values()) * 2
             print(f"Direction plan: {len(stops)} selected, {possible - len(stops)} withheld of {possible}.")
         print(f"{label} review: {total} conditions. Checking two controls...", flush=True)
@@ -559,6 +631,14 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
         original = controls(dest, tests, stops, nonce, fault_runs=fault_runs if bidirectional else None)
         repeat = controls(dest, tests, stops, nonce, fault_runs=repeated_faults if bidirectional else None)
         inputs = {file: (dest / file).read_text(encoding="utf-8") for _, file in original.keys() | fault_runs.keys()}
+        verified = 0
+        if withheld:
+            report_guard_controls(stops, withheld, original, repeat)
+            if guard_check:
+                verified = guard_check(dest, nonce, sources, stops, withheld, original, repeat)
+        if controls_only:
+            check_snapshots(root, dest, inputs, sources, stops)
+            return verified
         parsed = parse_dart(inputs, probes=True)
         cases = {}
         for (i, file), run in original.items():
@@ -576,12 +656,7 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
                       if repeated_faults.get(k) == run and parsed[k[1]].get("testEntry")}
             candidates = isolated_candidates(stops, original, first, second, stable)
             isolated = isolate_calls(dest, stops, nonce, parsed, candidates)
-        for path in inputs:
-            if (root / path).read_bytes() != (dest / path).read_bytes():
-                raise ValueError(f"{path} changed during the mutation run. Repeat the review.")
-        for path in {s.path for s in stops}:
-            if (root / path).read_text(encoding="utf-8") != sources[path]:
-                raise ValueError(f"{path} changed during the mutation run. Repeat the review.")
+        check_snapshots(root, dest, inputs, sources, stops)
         counts = Counter()
         confirmed = Counter()
         for i, stop in enumerate(stops):
@@ -635,3 +710,12 @@ def run_stops(root, targets, tests, sources, decisions, *, pairs=False, bidirect
             both = sum(n == 2 for n in confirmed.values())
             print(f"Conditions with detection: {both} both directions, {len(confirmed) - both} one direction, "
                   f"{possible // 2 - len(confirmed)} neither.")
+
+
+def check_snapshots(root, dest, inputs, sources, stops):
+    for path in inputs:
+        if (root / path).read_bytes() != (dest / path).read_bytes():
+            raise ValueError(f"{path} changed during the mutation run. Repeat the review.")
+    for path in {s.path for s in stops}:
+        if (root / path).read_text(encoding="utf-8") != sources[path]:
+            raise ValueError(f"{path} changed during the mutation run. Repeat the review.")

@@ -3,9 +3,13 @@ import 'package:plug_agente/application/rpc/sql_operation_params_reader.dart';
 import 'package:plug_agente/application/services/sql_operation_statement_guard.dart';
 import 'package:plug_agente/domain/entities/sql_operation_plan.dart';
 import 'package:plug_agente/domain/errors/sql_operation_failure.dart';
+import 'package:plug_agente/infrastructure/validation/rpc_method_schema_catalog.dart';
+import 'package:plug_agente/infrastructure/validation/schema_loader.dart';
+
 import '../services/sql_operation_executor_test.dart' show envelope;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const reader = SqlOperationParamsReader();
   SqlOperationPlan acceptedPlan(Map<String, dynamic> raw) {
     late final SqlOperationPlan plan;
@@ -43,26 +47,42 @@ void main() {
         },
       ],
     };
-  test('protected admission validates route, marker type, version and source independently', () {
+  test('protected admission validates route, marker type, version and source independently', () async {
     final raw = envelope()
       ..['protectedOperation'] = 1
       ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
     const batch = 'sql.executeBatch';
+    final loader = TransportSchemaLoader();
+    await loader.loadAll();
+    final schema = loader.get(const RpcMethodSchemaCatalog().paramsSchemaFor(batch)!)!;
+    expect(schema.validate(raw).isValid, isTrue);
     late final SqlOperationPlan accepted;
     expect(() => accepted = reader.plan(raw, protectedMethod: batch), returnsNormally);
     expect(accepted.expectedSource?.identityHash, 'a' * 64);
     late final SqlOperationPlan inserts;
     expect(() => inserts = reader.plan(raw, protectedMethod: 'sql.bulkInsert'), returnsNormally);
-    expect(inserts.steps.map((step) => step.effect), everyElement(SqlOperationEffect.insert));
+    final effects = inserts.steps.map((step) => step.effect);
+    expect(effects, [SqlOperationEffect.insert, SqlOperationEffect.insert]);
     expect(inserts.contentHash, isNot(accepted.contentHash));
     final invalid = throwsA(isA<SqlOperationFailure>().having((e) => e.code, 'code', 'SQL_OPERATION_INVALID'));
     expect(() => reader.plan(raw, protectedMethod: 'sql.execute'), invalid);
     expect(() => reader.plan({...raw}..remove('expectedSource'), protectedMethod: batch), invalid);
-    for (final marker in [null, true, '1', 1.0, 2]) {
+    // Exercise the type check independently of numeric equality.
+    for (final marker in [1.0, null, true, '1', 2]) {
       expect(() => reader.plan({...raw, 'protectedOperation': marker}, protectedMethod: batch), invalid);
     }
-    ((raw['steps'] as List).first as Map)['effect'] = 'unknown';
-    expect(() => reader.plan(raw, protectedMethod: batch), invalid);
+    final steps = raw['steps'] as List<Map<String, dynamic>>;
+    final requestedEffects = steps.map((step) => step['effect']).toList();
+    steps.first['effect'] = 'unknown';
+    final wireAdmission = schema.validate(raw).isValid;
+    expect(wireAdmission, isFalse);
+    SqlOperationPlan? parsed;
+    expect(() => parsed = reader.plan(raw, protectedMethod: batch), invalid);
+    final batchEffects = accepted.steps.map((step) => step.effect);
+    expect(batchEffects, [SqlOperationEffect.insert, SqlOperationEffect.insert]);
+    expect(effects, batchEffects);
+    expect(effects.map((effect) => effect.name), requestedEffects);
+    expect(parsed != null, wireAdmission);
   });
 
   test('structural expectation is hashed, requires identity and is execution-only', () {

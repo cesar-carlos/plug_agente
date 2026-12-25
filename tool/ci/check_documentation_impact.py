@@ -19,6 +19,7 @@ from tool.ci.related_checks import Analysis
 from tool.ci.condition_outcomes import run_outcomes
 from tool.ci.mcdc import run_mcdc
 from tool.ci.mutations import run_mutations
+from tool.ci.guard_assertions import verify as verify_guard_assertions
 from tool.ci.short_circuit_mutations import run_stops
 
 
@@ -251,7 +252,8 @@ def main() -> int:
                         or args.bidirectional_mutations) and not index.errors:
                     decisions = run_mcdc(ROOT, plan.lines, plan.flutter, analysis.snapshots, details=args.coverage_details)
                     if args.bidirectional_mutations:
-                        run_stops(ROOT, plan.lines, plan.flutter, analysis.snapshots, decisions, bidirectional=True)
+                        run_stops(ROOT, plan.lines, plan.flutter, analysis.snapshots, decisions, bidirectional=True,
+                                  guard_check=verify_guard_assertions)
                     if args.mcdc_mutations:
                         run_stops(ROOT, plan.lines, plan.flutter, analysis.snapshots, decisions, pairs=True)
                     if args.short_circuit_mutations:

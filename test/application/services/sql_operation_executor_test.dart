@@ -484,7 +484,7 @@ void main() {
       final raw = envelope()
         ..['protectedOperation'] = 1
         ..['expectedSource'] = {'version': 1, 'dialect': 'postgres', 'identityHash': 'a' * 64};
-      Future<String?> refusal(
+      Future<RpcResponse> send(
         Map<String, dynamic> params, {
         int batchSize = 2,
         num identity = 1,
@@ -499,24 +499,38 @@ void main() {
             'sourceIdentity': identity,
           },
         );
-        return (response.error?.data as Map?)?['failure_code'] as String?;
+        return response;
       }
 
-      expect(await refusal(raw, identity: 1.0), 'CAPABILITY_UNAVAILABLE');
-      expect(await refusal({...raw}..remove('expectedSource'), identity: 2), 'CAPABILITY_UNAVAILABLE');
-      expect(await refusal(raw, batchSize: 1), 'SQL_OPERATION_NEGOTIATED_LIMIT');
+      String? failureCode(RpcResponse response) => (response.error?.data as Map?)?['failure_code'] as String?;
+      expect(failureCode(await send(raw, identity: 1.0)), 'CAPABILITY_UNAVAILABLE');
+      expect(failureCode(await send({...raw}..remove('expectedSource'), identity: 2)), 'CAPABILITY_UNAVAILABLE');
+      final batch = await send(raw, batchSize: 1);
+      final batchCode = failureCode(batch);
+      expect(batchCode, 'SQL_OPERATION_NEGOTIATED_LIMIT');
+      final refusals = <(String?, int?)>{(batchCode, batch.error?.code)};
       for (final field in ['maxAffectedRows', 'timeoutMs']) {
-        expect(
-          await refusal({...raw, field: SqlOperationCapability.limits[field]! + 1}),
-          'SQL_OPERATION_NEGOTIATED_LIMIT',
-        );
+        final excess = await send({...raw, field: SqlOperationCapability.limits[field]! + 1});
+        final limitCode = failureCode(excess);
+        expect(limitCode, 'SQL_OPERATION_NEGOTIATED_LIMIT');
+        refusals.add((limitCode, excess.error?.code));
       }
       for (final field in ['steps', 'maxAffectedRows', 'timeoutMs']) {
-        expect(await refusal({...raw, field: 'invalid'}), 'SQL_OPERATION_INVALID');
+        final malformed = await send({...raw, field: 'invalid'});
+        final invalidCode = failureCode(malformed);
+        expect(invalidCode, 'SQL_OPERATION_INVALID');
+        refusals.add((invalidCode, malformed.error?.code));
       }
       expect(transactions.opened, 0);
-      expect(await refusal(raw), isNull);
+      expect((await send(raw)).isSuccess, isTrue);
       expect(transactions.commits, 1);
+      expect(transactions.closes, 1);
+      expect(transactions.opened, transactions.closes);
+      // The public SQL failure must agree with the JSON-RPC error category.
+      expect(refusals, {
+        ('SQL_OPERATION_INVALID', RpcErrorCode.invalidParams),
+        ('SQL_OPERATION_NEGOTIATED_LIMIT', -32000),
+      });
     });
 
     test('$method rolls back the entire plan when its second step loses authority', () async {

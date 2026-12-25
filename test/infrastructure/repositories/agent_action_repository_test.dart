@@ -8,6 +8,22 @@ import 'package:plug_agente/infrastructure/repositories/agent_action_drift_mappe
 import 'package:plug_agente/infrastructure/repositories/agent_action_repository.dart';
 import 'package:plug_agente/infrastructure/repositories/agent_config_drift_database.dart';
 
+class _ObservedDatabase extends AppDatabase {
+  _ObservedDatabase() : super(executor: NativeDatabase.memory());
+
+  final rollbackErrors = <Exception>[];
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action, {bool requireNew = false}) async {
+    try {
+      return await super.transaction(action, requireNew: requireNew);
+    } on Exception catch (error) {
+      rollbackErrors.add(error);
+      rethrow;
+    }
+  }
+}
+
 void main() {
   group('AgentActionRepository', () {
     late AppDatabase database;
@@ -72,6 +88,9 @@ void main() {
     });
 
     test('invalid guarded admissions leave no execution or consumed key behind', () async {
+      final observed = _ObservedDatabase();
+      addTearDown(observed.close);
+      final admissions = AgentActionRepository(observed);
       AgentActionExecution admission(
         String id, {
         String? key = 'valid',
@@ -87,27 +106,49 @@ void main() {
         idempotencyKey: key,
         consumeGuardedKey: true,
       );
-      for (final invalid in [
+      final invalidAdmissions = [
         admission('missing', key: null),
         admission('empty', key: '  '),
         admission('local', source: AgentActionRequestSource.localUi),
         admission('late', status: AgentActionExecutionStatus.running),
-      ]) {
-        final result = await repository.saveExecution(invalid);
+      ];
+      final failures = <Exception?>[];
+      final causes = <Object?>[];
+      for (final invalid in invalidAdmissions) {
+        final result = await admissions.saveExecution(invalid);
         final failure = result.exceptionOrNull();
         expect(failure, isA<DatabaseFailure>());
-        expect((failure! as DatabaseFailure).cause, isA<FormatException>());
+        failures.add(failure);
+        final original = result.exceptionOrNull()! as DatabaseFailure;
+        final cause = original.cause;
+        expect(cause, isA<FormatException>());
+        causes.add(cause);
       }
-      expect((await repository.listExecutions()).getOrThrow(), isEmpty);
-      final accepted = await repository.saveExecution(admission('accepted'));
-      expect(accepted.isSuccess(), isTrue);
-      expect(accepted.getOrThrow().id, 'accepted');
+      final before = (await admissions.listExecutions()).getOrThrow();
+      expect(before, isEmpty);
+      final accepted = await admissions.saveExecution(admission('accepted'));
+      final saved = accepted.isSuccess();
+      expect(saved, isTrue);
+      final acceptedId = accepted.getOrThrow().id;
+      expect(acceptedId, 'accepted');
+      final history = (await admissions.listExecutions(actionId: 'saved')).getOrThrow();
+      expect(history.map((row) => row.id), [acceptedId]);
+      expect(saved, history.isNotEmpty);
+      expect(history.length - before.length, 1);
+      final rejected = failures.whereType<DatabaseFailure>();
+      expect(rejected.map((error) => error.context['execution_id']), invalidAdmissions.map((row) => row.id));
+      expect(observed.rollbackErrors, hasLength(invalidAdmissions.length));
+      expect(observed.rollbackErrors, hasLength(causes.length));
+      for (final (index, cause) in causes.indexed) {
+        expect(cause, same(observed.rollbackErrors[index]));
+      }
     });
 
     test('consumes the guarded key with queue admission and keeps it after history cleanup', () async {
       AgentActionExecution queued(
         String id, {
         bool guarded = true,
+        String? key = 'opaque-key',
         AgentActionRequestSource source = AgentActionRequestSource.remoteHub,
       }) => AgentActionExecution(
         id: id,
@@ -116,7 +157,7 @@ void main() {
         status: AgentActionExecutionStatus.queued,
         requestedAt: DateTime.utc(2026),
         source: source,
-        idempotencyKey: 'opaque-key',
+        idempotencyKey: key,
         consumeGuardedKey: guarded,
       );
       final concurrent = await Future.wait([
@@ -152,26 +193,59 @@ void main() {
           after: AgentActionHistoryCursor(DateTime.utc(2026), 'last'),
         ),
       ]);
+      final outcomes = <bool>[];
+      final filteredIds = <String>[];
       for (final page in pages) {
-        expect(page.isSuccess(), isTrue);
-        expect(page.getOrThrow(), isEmpty);
+        final listed = page.isSuccess();
+        expect(listed, isTrue);
+        final rows = page.getOrThrow();
+        expect(rows, isEmpty);
+        outcomes.add(listed);
+        filteredIds.addAll(rows.map((row) => row.id));
       }
       final check = await reopened.listExecutions(actionId: 'a1', idempotencyKey: 'opaque-key', limit: 1);
       expect(check.exceptionOrNull(), isA<ActionValidationFailure>());
       final missing = check.exceptionOrNull()! as ActionValidationFailure;
-      expect(missing.context['reason'], 'ACTION_RECEIPT_UNAVAILABLE');
-      expect(missing.context['retryable'], isFalse);
+      final reason = missing.context['reason'];
+      final retryable = missing.context['retryable'];
+      expect(reason, 'ACTION_RECEIPT_UNAVAILABLE');
+      expect(retryable, isFalse);
       expect((await reopened.saveExecution(queued('third'))).isError(), isTrue);
       final downgrade = await reopened.saveExecution(queued('downgrade', guarded: false));
-      expect(downgrade.exceptionOrNull(), isA<DatabaseFailure>());
-      final failure = downgrade.exceptionOrNull()! as DatabaseFailure;
-      expect(failure.cause, isA<FormatException>());
-      expect(failure.cause.toString(), contains('cannot be downgraded'));
-      expect((await reopened.listExecutions()).getOrThrow(), isEmpty);
+      final downgradeError = downgrade.exceptionOrNull();
+      expect(downgradeError, isA<DatabaseFailure>());
+      final unfiltered = await reopened.listExecutions();
+      final remaining = unfiltered.getOrThrow();
+      expect(remaining, isEmpty);
+      // A consumed key must not block independent records without a key.
+      final independent = await reopened.saveExecution(queued('keyless', guarded: false, key: null));
+      expect(independent.isSuccess(), isTrue);
+      final admittedKey = independent.getOrThrow().idempotencyKey;
+      expect(admittedKey, isNull);
+      final retry = await reopened.saveExecution(queued('retry', guarded: false));
+      expect(retry.exceptionOrNull(), isA<DatabaseFailure>());
+      final historyIds = (await reopened.listExecutions()).getOrThrow().map((row) => row.id);
+      expect(historyIds, ['keyless']);
+      // Read the consumed key before creating a local receipt with that same key.
+      final original = await repository.listExecutions(actionId: 'a1', idempotencyKey: 'opaque-key');
+      expect(original.exceptionOrNull(), isA<ActionValidationFailure>());
+      final refusal = original.exceptionOrNull()! as ActionValidationFailure;
       final local = queued('local', guarded: false, source: AgentActionRequestSource.localUi);
       final localSave = await reopened.saveExecution(local);
       expect(localSave.isSuccess(), isTrue);
       expect(localSave.getOrThrow().source, AgentActionRequestSource.localUi);
+      final stored = (await reopened.getExecution('keyless')).getOrThrow();
+      expect(stored.idempotencyKey, admittedKey);
+      expect(historyIds, contains(stored.id));
+      expect(reason, refusal.context['reason']);
+      expect(retryable, refusal.isRecoverable);
+      expect(outcomes, everyElement(unfiltered.isSuccess()));
+      expect(filteredIds, remaining.map((row) => row.id));
+      final refused = await repository.getExecution('downgrade');
+      expect(downgradeError != null, refused.isError());
+      final failure = downgradeError! as DatabaseFailure;
+      expect(failure.cause, isA<FormatException>());
+      expect(failure.cause.toString(), contains('cannot be downgraded'));
     });
 
     test('should save and load action definition with config and policies', () async {

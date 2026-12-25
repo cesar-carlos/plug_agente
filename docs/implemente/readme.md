@@ -158,7 +158,8 @@ check uses conservative Dart tokens and can flag complex formatting. For
 these cases use the [parser and related tests](#verify-related-tests).
 For changed Dart decisions, add [`--run-related --bidirectional-mutations`](#test-both-mutation-directions)
 to check which operand changes the selected tests catch. This optional
-local review leaves the documentation check and CI defaults unchanged.
+local review also [checks reviewed indirect assertions](#verify-indirect-assertions)
+for selected guards. The documentation check and CI defaults stay unchanged.
 
 ## Verify related tests
 
@@ -410,7 +411,7 @@ and boundary values.
   in a named injection test and stay separate from ordinary detections.
 - `protected guard` withholds a direction that would assume a non-null
   value, a successful type test or a successful result checked with
-  `isSuccess()` or `isError()`. This syntactic filter is conservative.
+  `isSuccess()` or `isError()`, except for a [reviewed case](#review-protected-directions).
   Ambiguous or incomplete pairs also need manual review. Withheld
   directions count separately from executed mutations.
 - Read the direction totals first, then the count of conditions detected
@@ -418,6 +419,254 @@ and boundary values.
   unchanged. An exception, a missing trace or an unrelated failure cannot
   prove detection. Review surviving changes against the expected effect.
   These observations do not upgrade partial MC/DC evidence to strict.
+
+#### Review protected directions
+
+Keep the veto when the continuation needs a cast, a promoted value,
+a non-null key or a successful result. Exercise the opposite direction
+and test invalid inputs through the public API. Never insert a fallback
+value or weaken a production guard to compile a mutation.
+
+For a safe continuation, inspect the whole branch and the test doubles.
+For example, Dart compares `1.0` equal to `1`, so a double isolates an
+integer version check when only equality follows. Verify the observable
+effect, such as a rejected version or zero cache reads without a store.
+
+[Guard reviews](../../tool/ci/guard_reviews.py) bind an exception to
+the source, operand location and text, forced value, local suite and
+exact test name. A changed file fingerprint or missing suite restores
+the veto. Review both files before updating their SHA-256 digests
+(UTF-8 text with LF endings). Do not refresh them automatically.
+Only the named ordinary test can activate the switch. A missing
+source path gives no credit. The usual repeated checks still apply.
+
+The review against `--base dc1b8e19` confirmed 18 of 35 withheld
+directions in ordinary tests. The remaining 17 protect nine typed
+accesses, seven required non-null values and one result unwrap.
+Across 109 operands, 91 had detections both ways. The other 18 each
+had one detection and either a protected direction or the overlapping
+hash check below. Recompute these figures after changes.
+
+#### Check guarded behavior indirectly
+
+For a withheld direction, exercise both inputs through the same public
+API in one ordinary test. Assert the response and the effects on each
+side. For example, a failed receipt lookup must release the reservation.
+A recovered local receipt can satisfy a local retry, while a guarded
+remote request must still fail without starting the runner.
+
+The bidirectional report lists `Guard controls` separately. It requires
+the exact two MC/DC paths in one passing test during tracing and in
+both identical, unmodified controls from the opposite direction.
+Separate tests, fault injection, interrupted traces and skipped operands
+in place of the target do not qualify. A pair shows reachability only.
+Inspect the named assertions before relying on the behavior. The
+withheld direction stays protected and earns no mutation credit.
+
+Against `dc1b8e19`, 10 of 17 guards initially had both paths in one
+test. Paired replay, authorization, routing and storage scenarios brought
+that to 17 of 17, with all 218 direction classifications unchanged.
+
+#### Verify indirect assertions
+
+Run the [focused check](../../tool/ci/guard_assertions.py) from the root
+after Flutter setup, including when the Git diff is empty.
+
+```powershell
+python -m tool.ci.guard_assertions
+```
+
+Each [reviewed scenario](../../tool/ci/guard_expectations.py) binds a
+guard, both paths and one named test. Challenge one behavior at a time
+in disposable copies, keeping the original matcher and production guards.
+
+- A `Probe` substitutes a specific wrong result after observing the real
+  value. Examples include a retryable refusal, a stale receipt or an
+  incomplete plan. Substituting a repository result tests its consumer's
+  assertion without writing a row.
+- An `Effect` changes a local test double and checks its new state before
+  the original assertion. Examples include saving after rejection,
+  duplicating a batch response and incrementing the transaction counter
+  after a refused SQL request. No connection or real execution is needed.
+
+Both runs of the passive copy must match the original. Both altered runs
+must reach the same observation before failing at exactly the reviewed
+assertion, with unchanged peers. For grouped results, `later_calls` counts
+decisions between the target path and the observation. For a deferred
+assertion, `remaining` counts decisions from the effect to the failure.
+Every extra challenge must pass alongside the two primary checks.
+
+The focused command requires all reviewed pairs. The bidirectional
+report is advisory and covers selected guards only. Investigate
+`unverified` results, including changed source or test fingerprints,
+before revising an expectation. Check the contract and loop iteration
+manually. Never regenerate fingerprints from passing results. A verified
+pair shows sensitivity to those specific wrong outcomes only. It adds
+no mutation detections or MC/DC credit.
+
+The 17 pairs across 12 tests have 34 primary checks and 33 additional
+challenges, including 14 changes to test doubles. Two replay guards share
+one primary rejection. Count 66 distinct challenges across 67 checks.
+Negative controls exposed two gaps. Numeric equality accepted `1.0` for
+integer version `1`, and `everyElement` accepted an empty insert plan.
+Require an integer and both expected insert steps in these fixtures.
+
+#### Verify negative controls
+
+Run the extended check after changing probes, matchers or the verifier.
+It repeats the ordinary checks and adds two more copies per challenge.
+
+```powershell
+python -m tool.ci.guard_assertions --negative-controls
+```
+
+Each [weaker matcher](../../tool/ci/guard_negatives.py) applies to one
+observed invocation. For example, a nonempty response list accepts a
+duplicate that an exact count rejects. Each row below runs twice.
+
+| Assertion | Real observation | Deliberately wrong observation |
+| --- | --- | --- |
+| Original | Pass | Fail at the reviewed assertion |
+| Weakened | Pass | Accept the fault at this matcher and lose evidence here |
+
+`Negative control ... withheld` means the verifier denied credit to
+the weakened assertion. Both runs must confirm the observation and the
+weaker match in order and preserve the complete control trace. The
+report separates two outcomes.
+
+- `escaped` applies only to controls without a pinned secondary assertion
+  whose weakened suites pass with the fault. All current controls pin one.
+- `later rejection` requires the same independently reviewed failure in
+  both runs. An extra lookup and an execution saved after failure remain
+  visible on the fake. The final counter and history assertions must
+  still reject them. Removing that second check also fails the control.
+
+A missing secondary failure is `unverified`, as are missing markers,
+unexpected failures, invalid casts and changed peers. Require all 67
+controls withheld and all 17 pairs verified before interpreting zero
+escapes. These controls add no mutation credit.
+
+Keep each simulated fault independent. When changing a failure reason,
+preserve the retry policy. When changing the failure subtype, keep the
+base type and context valid so an unrelated cast cannot end the test.
+Never relax the original test or a production guard.
+
+#### Check independent assertions
+
+Use the [extended command](#verify-negative-controls). A substitution
+inside `expect` is invisible to the next check. Inject into a shared
+result or recorded effect instead. Pin `secondary` to a different
+assertion's line and column. Both weakened trials must accept the fault
+at the first matcher and fail at that exact later location.
+
+| Independent evidence | Checks |
+| --- | ---: |
+| Concurrent callers, receipt history, lookup counts and persisted refusals | 12 |
+| Action RPC results vs runner receipts, authorization and validation requests | 8 |
+| Insert effects across routes and plan acceptance vs the bundled batch schema | 4 |
+| SQL error categories and transactions opened vs closed after a valid retry | 12 |
+| Run vs validation with the same digest and I/O settings | 3 |
+| Batch capabilities across routes, missing peers and the advertised version | 6 |
+| Dispatch IDs vs replies and one terminal response or error per batch | 5 |
+| Admission and cleanup vs rollback causes, request IDs, history and reopened records | 13 |
+| Transport admission vs schema and malformed input across batch routes | 4 |
+
+Three checks need specific injection points.
+
+- Capture the second concurrent caller's lookup exception before checking
+  the store failure. Compare it by identity with the first caller's result.
+- Validate the original batch against the bundled schema, then change
+  only the effect to an unknown value. Capture a returned plan inside the
+  existing `throwsA` closure. The probe substitutes a plan only after the
+  expected refusal. Compare plan presence with schema admission without
+  parsing twice or executing SQL. An unrelated refusal must produce no
+  observation even if it fails at the expected line.
+- Record and rethrow each exception leaving the in-memory Drift transaction.
+  Compare each mapped cause by identity with that independent observation.
+  A fresh exception of the same type and message passes a type check.
+
+The [regression suite](../../tool/tests/test_related_checks.py) requires
+all 67 checks to name a later assertion and retains these three cases.
+There are 53 result probes and 14 changes to test doubles. Matching
+paths can share a bug, so keep the original expectations. Read the
+consumed key before adding a local receipt with that key. A later
+lookup can legitimately return the receipt.
+
+#### Check simultaneous faults
+
+Run the [pair check](../../tool/ci/guard_pairs.py) from the root after
+Flutter setup. It uses the same local fixtures and reviewed fingerprints
+as the [individual controls](#verify-negative-controls).
+
+```powershell
+python -m tool.ci.guard_pairs
+```
+
+Pair only distinct injections in the same named test. The 67 checks
+share one injection. There are 202 possible pairs within the 12 tests.
+Five conflict at the same line and invocation, leaving 197 direct pairs.
+Review those five [across separate observations](#cross-check-conflicting-faults).
+Each group has fresh state. Repeat the baseline, individual strong and
+weakened trials, and passive and altered pair trials. Only the selected
+primary matchers are weakened in the pair.
+
+| Report | Interpretation |
+| --- | --- |
+| `rejected` | Both injections and weak matches completed. A reviewed secondary assertion failed at the next expected point in the passive trace. |
+| `rescued` | The cross-checks passed together, then a separately pinned assertion caught the pair. |
+| `escaped` | Both isolated faults were caught, but the pair passed with the full passive sequence including the cross-checks. |
+| `blocked` / `interrupted` | The first fault invalidated a precondition or ended the test before the second injection. Exclude both from joint evidence. |
+| `unverified` | Unexpected failure, missing evidence or disagreement between runs. Investigate before drawing conclusions. |
+
+The command requires every compatible pair to be rejected or rescued.
+A blocked or interrupted trial is a coverage gap. An escape concerns the
+weakened copies only. Preserve the original assertions. These trials add
+no direct mutation or MC/DC credit.
+
+Two replay refusals can agree on an incorrect reason or retry policy.
+Compare with a fresh gate decision on a changed definition. Run and
+validation can both admit a missing digest. Also check how many inputs
+each route admits. A duplicate batch response can offset a missing
+validation error in the total, so compare reply IDs with dispatched IDs.
+
+The reviewed run covered all 197 direct pairs, up from 176.
+There were 193 rejections, four rescues and no escapes. The 21 additional pairs
+depend on three checks.
+
+- **15 transaction pairs.** In the [SQL fixture](../../test/application/services/sql_operation_executor_test.dart),
+  calls 3–8 have distinct inputs. Start at zero and accept only the exact
+  increments already confirmed in that trial. Each pair also runs with an
+  untracked increment between calls. Require the second injection to be
+  blocked and the first to fail the opening/closing balance check.
+- **Two replay pairs.** [Snapshot writes after the failed lookup](../../test/application/actions/agent_action_execution_orchestrator_test.dart),
+  compare them after refusal, then check the lookup count, persisted
+  receipt and empty write history. The queued write must append exactly
+  one entry and update the stored receipt.
+- **Four admission pairs.** [Collect each cause from the original result](../../test/infrastructure/repositories/agent_action_repository_test.dart)
+  before comparing admission history. Check the cause against the
+  exception recorded at rollback. The two injections alter observations
+  of the result independently, even when the collected failure is absent.
+
+##### Cross-check conflicting faults
+
+Never assign two replacements to one result. For each conflict, the
+[pair runner](../../tool/ci/guard_pairs.py) mirrors one fault at a second
+observation, then swaps the assignments. Report these trials separately.
+
+| Faults | Independent observations | Reference when both agree |
+| --- | --- | --- |
+| Wrong effect, empty plan, lost step (three pairs) | [Bulk and batch plan effects](../../test/application/rpc/sql_operation_contract_test.dart) | Requested effect names captured before the invalid-input test |
+| Version 2 vs floating-point 1.0 | [Negotiation and JSON advertisement](../../test/infrastructure/external_services/transport/sql_operation_capability_test.dart) | Original advertised value encoded as JSON to preserve numeric type |
+| Missing vs duplicate ID | [Dispatch log and reply IDs](../../test/infrastructure/external_services/transport/rpc_batch_inbound_handler_parallel_test.dart) | Ordered request IDs captured before dispatch |
+
+The reviewed run repeated 681 variants twice, including 73 isolated
+injections and 15 counter drift controls. All ten crossed trials failed
+at the expected comparison. Seven matching faults passed that comparison
+and failed against the original input. Each also had to escape in a
+disposable copy with the independent matcher weakened. Require its unique
+`d` marker in place of the corresponding `s` marker and the rest of the
+passive trace unchanged. A missing control or unexpected assertion fails
+the check. The five original collisions remain excluded.
 
 #### Investigate masked directions
 

@@ -109,6 +109,7 @@ AgentActionRpcExecutionOperations _buildOperations({
   RunAgentActionViaRemoteTrigger? remoteRunner,
   RunAgentActionLocally? localRunner,
   List<String?>? cacheReads,
+  bool storeAvailable = true,
   AgentActionRemoteAuthorizationService? authorization,
 }) {
   final support = AgentActionRpcMethodHandlerSupport(
@@ -131,7 +132,7 @@ AgentActionRpcExecutionOperations _buildOperations({
   );
   final infrastructure = AgentActionRpcRemoteInfrastructure(
     featureFlags: featureFlags,
-    idempotencyStore: cacheReads == null ? null : _CacheStore(),
+    idempotencyStore: storeAvailable && cacheReads != null ? _CacheStore() : null,
     agentActionRemoteAuthorization: authorization,
     support: support,
   );
@@ -178,6 +179,7 @@ void main() {
       bool withDigest = true,
       bool includeScopes = true,
       List<String?>? cacheReads,
+      List<String>? queuedIds,
     }) {
       final remote = MockRunAgentActionViaRemoteTrigger();
       final local = MockRunAgentActionLocally();
@@ -191,18 +193,18 @@ void main() {
           requestedBy: any(named: 'requestedBy'),
           traceId: any(named: 'traceId'),
         ),
-      ).thenAnswer(
-        (_) async => Success(
-          AgentActionExecution(
-            id: 'queued',
-            actionId: 'saved',
-            actionType: AgentActionType.commandLine,
-            status: AgentActionExecutionStatus.queued,
-            requestedAt: DateTime.utc(2026),
-            source: AgentActionRequestSource.remoteHub,
-          ),
-        ),
-      );
+      ).thenAnswer((_) async {
+        final execution = AgentActionExecution(
+          id: 'queued',
+          actionId: 'saved',
+          actionType: AgentActionType.commandLine,
+          status: AgentActionExecutionStatus.queued,
+          requestedAt: DateTime.utc(2026),
+          source: AgentActionRequestSource.remoteHub,
+        );
+        queuedIds?.add(execution.id);
+        return Success(execution);
+      });
       when(() => local.validateRemoteRun(any())).thenAnswer(
         (_) async =>
             const Success(AgentActionValidateRunSummary(actionId: 'saved', actionType: AgentActionType.commandLine)),
@@ -284,7 +286,7 @@ void main() {
       verifyZeroInteractions(local);
     });
 
-    test('run rejects invalid guards and missing Client authority before dispatch', () async {
+    test('run rejects invalid guards and missing Client authority before accepting an authorized retry', () async {
       when(() => featureFlags.enableClientTokenAuthorization).thenReturn(false);
       final remote = MockRunAgentActionViaRemoteTrigger();
       when(
@@ -298,10 +300,11 @@ void main() {
         ),
       ).thenAnswer((_) async => Failure(ActionValidationFailure.withContext(message: 'Unexpected dispatch')));
       final operations = _buildOperations(featureFlags: featureFlags, remoteRunner: remote);
+      final authorityErrors = <(int?, Object?)>[];
       for (final (digest, credential, detail) in [
         ('invalid', null, 'Invalid action definition guard'),
         ('a' * 64, null, 'Guarded action requires Client authorization.'),
-        ('a' * 64, 'credential-without-policy', 'Guarded action requires Client authorization.'),
+        ('a' * 64, 'credential', 'Guarded action requires Client authorization.'),
       ]) {
         final response = await operations.handleAgentActionRun(
           RpcRequest(
@@ -317,10 +320,22 @@ void main() {
           'agent',
           credential,
         );
-        expect(response.error?.code, RpcErrorCode.invalidParams);
-        expect((response.error!.data as Map<String, dynamic>)['detail'], detail);
+        final code = response.error?.code;
+        final description = (response.error!.data as Map<String, dynamic>)['detail'];
+        expect(code, RpcErrorCode.invalidParams);
+        expect(description, detail);
+        if (digest != 'invalid') authorityErrors.add((code, description));
       }
       verifyZeroInteractions(remote);
+      final queuedIds = <String>[];
+      final authorized = await sendAction(method: 'agent.action.run', credential: 'credential', queuedIds: queuedIds);
+      final success = authorized.isSuccess;
+      final executionId = (authorized.result as Map)['execution_id'];
+      expect(success, isTrue);
+      expect(executionId, 'queued');
+      expect(authorityErrors[0], authorityErrors[1]);
+      expect(success, queuedIds.isNotEmpty);
+      expect(queuedIds, [executionId]);
     });
 
     test('handleAgentActionRun returns internal error when remote runner is not configured', () async {
@@ -436,9 +451,12 @@ void main() {
         ),
       ).thenAnswer((_) async => Success(execution));
 
+      final reads = <String?>[];
       final operations = _buildOperations(
         featureFlags: featureFlags,
         remoteRunner: remoteRunner,
+        cacheReads: reads,
+        storeAvailable: false,
       );
 
       final response = await operations.handleAgentActionRun(
@@ -456,6 +474,7 @@ void main() {
         null,
       );
 
+      expect(reads, isEmpty);
       expect(response.isSuccess, isTrue);
       final result = response.result! as Map<String, dynamic>;
       expect(result['execution_id'], 'exec-ops-1');

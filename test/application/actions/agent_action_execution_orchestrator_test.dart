@@ -42,11 +42,15 @@ void main() {
         expectedDefinitionHash: definition.definitionSnapshotHash!.substring(7),
       );
 
-      void expectMismatch(Object? error) {
-        expect(error, isA<ActionValidationFailure>());
-        final failure = error! as ActionValidationFailure;
-        expect(failure.context['reason'], 'ACTION_DEFINITION_MISMATCH');
-        expect(failure.context['retryable'], isFalse);
+      (Type, Object?, Object?) expectMismatch(Object? error) {
+        expect(error, isA<ActionFailure>());
+        final failure = error! as ActionFailure;
+        expect(failure, isA<ActionValidationFailure>());
+        final reason = failure.context['reason'];
+        final retryable = failure.context['retryable'];
+        expect(reason, 'ACTION_DEFINITION_MISMATCH');
+        expect(retryable, isFalse);
+        return (failure.runtimeType, reason, retryable);
       }
 
       setUp(() {
@@ -135,32 +139,87 @@ void main() {
         expect(repository.savedExecutions.last.exitCode, 1);
       });
 
-      test('propagates receipt lookup failure without submitting a replacement execution', () async {
-        final store = _UnavailableHistory();
-        final execution = AgentActionExecutionOrchestrator(store, const Uuid());
-        final results = await Future.wait([
-          execution.run(gatedContext: context(approved), request: request(approved)),
-          execution.run(gatedContext: context(approved), request: request(approved)),
-        ]);
-        for (final result in results) {
-          expect(result.exceptionOrNull(), same(store.failure));
-        }
-        expect(store.lookups, 1);
-        expect(runner.startedCount, 0);
-        expect(store.savedExecutions, isEmpty);
-      });
+      AgentActionExecution localReceipt() => AgentActionExecution(
+        id: 'local',
+        actionId: approved.id,
+        actionType: approved.type,
+        status: AgentActionExecutionStatus.succeeded,
+        requestedAt: DateTime.utc(2026),
+        source: AgentActionRequestSource.localUi,
+        idempotencyKey: request(approved).idempotencyKey,
+        definitionSnapshotHash: approved.definitionSnapshotHash,
+      );
+
+      test(
+        'a failed lookup releases the key without allowing a recovered local receipt to authorize remote replay',
+        () async {
+          final store = _RecoveringHistory();
+          final execution = AgentActionExecutionOrchestrator(store, const Uuid());
+          final results = await Future.wait([
+            execution.run(gatedContext: context(approved), request: request(approved)),
+            execution.run(gatedContext: context(approved), request: request(approved)),
+          ]);
+          final lookupErrors = <Exception?>[];
+          for (final result in results) {
+            final error = result.exceptionOrNull();
+            expect(error, same(store.failure));
+            lookupErrors.add(error);
+          }
+          expect(store.lookups, 1);
+          expect(runner.startedCount, 0);
+          expect(store.savedExecutions, isEmpty);
+          final writesAfterFailure = store.savedExecutions.toList();
+          // A later lookup finds the original local receipt under the same key.
+          store.executions['local'] = localReceipt();
+          store.available = true;
+          final local = AgentActionExecutionRequest(
+            actionId: approved.id,
+            source: AgentActionRequestSource.localUi,
+            idempotencyKey: request(approved).idempotencyKey,
+          );
+          final (first, duplicate, remote) = await (
+            execution.run(gatedContext: context(approved), request: local),
+            execution.run(gatedContext: context(approved), request: local),
+            execution.run(gatedContext: context(approved), request: request(approved)),
+          ).wait;
+          final firstId = first.getOrThrow().id;
+          final duplicateId = duplicate.getOrThrow().id;
+          expect(firstId, 'local');
+          expect(duplicateId, 'local');
+          final inFlightRefusal = expectMismatch(remote.exceptionOrNull());
+          expect(store.lookups, 2);
+          final persisted = await execution.validateRemoteAdmission(
+            gatedContext: context(approved),
+            request: request(approved),
+          );
+          final storedRefusal = expectMismatch(persisted.exceptionOrNull());
+          expect(runner.startedCount, 0);
+          expect(store.savedExecutions, writesAfterFailure);
+          expect(store.lookups, 3);
+          final history = (await store.listExecutions(idempotencyKey: local.idempotencyKey)).getOrThrow();
+          expect(history.map((row) => row.id).toSet(), {firstId, duplicateId});
+          expect(history.map((row) => row.status), [AgentActionExecutionStatus.succeeded]);
+          expect(store.savedExecutions, isEmpty);
+          expect(inFlightRefusal, storedRefusal);
+          expect(lookupErrors.last, same(lookupErrors.first));
+
+          // Both replay paths can agree on the wrong policy. Check a fresh admission
+          // against a changed definition, independently of the receipt store.
+          final gate = AgentActionExecutionGateChain(
+            repository: repository,
+            runnerRegistry: AgentActionLocalRunnerRegistry([runner]),
+          );
+          final changed = await gate.evaluate(request: request(withDigest('Changed')));
+          final refusal = changed.exceptionOrNull();
+          expect(refusal, isA<ActionValidationFailure>());
+          final policy = refusal! as ActionValidationFailure;
+          expect(inFlightRefusal.$2, policy.context['reason']);
+          expect(inFlightRefusal.$3, policy.isRecoverable);
+        },
+      );
 
       test('a matching key and snapshot from a local run cannot satisfy remote admission', () async {
-        repository.executions['local'] = AgentActionExecution(
-          id: 'local',
-          actionId: approved.id,
-          actionType: approved.type,
-          status: AgentActionExecutionStatus.succeeded,
-          requestedAt: DateTime.utc(2026),
-          source: AgentActionRequestSource.localUi,
-          idempotencyKey: request(approved).idempotencyKey,
-          definitionSnapshotHash: approved.definitionSnapshotHash,
-        );
+        repository.executions['local'] = localReceipt();
         final result = await orchestrator.run(gatedContext: context(approved), request: request(approved));
         expectMismatch(result.exceptionOrNull());
         expect(runner.startedCount, 0);
@@ -783,9 +842,10 @@ class _FixedHistory extends FakeAgentActionRepository {
   }
 }
 
-class _UnavailableHistory extends FakeAgentActionRepository {
+class _RecoveringHistory extends FakeAgentActionRepository {
   final failure = ActionRuntimeFailure('History unavailable');
   int lookups = 0;
+  bool available = false;
 
   @override
   Future<Result<List<AgentActionExecution>>> listExecutions({
@@ -796,7 +856,14 @@ class _UnavailableHistory extends FakeAgentActionRepository {
     int? limit,
   }) async {
     lookups++;
-    return Failure(failure);
+    if (!available) return Failure(failure);
+    return super.listExecutions(
+      actionId: actionId,
+      idempotencyKey: idempotencyKey,
+      statuses: statuses,
+      requestedAfter: requestedAfter,
+      limit: limit,
+    );
   }
 }
 
