@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Feedback shared by fields in a form without coupling them to its domain.
@@ -36,6 +37,11 @@ class AppFormFeedbackScope extends InheritedWidget {
   static AppFormFeedbackScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppFormFeedbackScope>();
 
+  String hintForController(TextEditingController? controller) =>
+      requiredControllers.contains(controller) ? requiredHint : optionalHint;
+
+  String hintForKey(Object? key) => requiredKeys.contains(key) ? requiredHint : optionalHint;
+
   @override
   bool updateShouldNotify(AppFormFeedbackScope oldWidget) {
     // Callers such as the action editor allocate a new map on every build.
@@ -45,27 +51,82 @@ class AppFormFeedbackScope extends InheritedWidget {
         focusKey != oldWidget.focusKey ||
         requiredHint != oldWidget.requiredHint ||
         optionalHint != oldWidget.optionalHint ||
-        !_sameMap(errors, oldWidget.errors) ||
-        !_sameSet(requiredControllers, oldWidget.requiredControllers) ||
-        !_sameMap(keyedErrors, oldWidget.keyedErrors) ||
-        !_sameSet(requiredKeys, oldWidget.requiredKeys);
+        !mapEquals(errors, oldWidget.errors) ||
+        !setEquals(requiredControllers, oldWidget.requiredControllers) ||
+        !mapEquals(keyedErrors, oldWidget.keyedErrors) ||
+        !setEquals(requiredKeys, oldWidget.requiredKeys);
   }
 }
 
-bool _sameMap<K, V>(Map<K, V> left, Map<K, V> right) {
-  if (identical(left, right)) return true;
-  if (left.length != right.length) return false;
-  for (final entry in left.entries) {
-    if (right[entry.key] != entry.value) return false;
-  }
-  return true;
+/// Handles validation and one-shot focus requests for a labeled form control.
+class AppFormControl<T> extends StatefulWidget {
+  const AppFormControl({
+    required this.enabled,
+    required this.focusRequest,
+    required this.builder,
+    this.focusNode,
+    this.initialValue,
+    this.validator,
+    this.valueChanges,
+    super.key,
+  });
+
+  final bool enabled;
+  final int? focusRequest;
+  final FocusNode? focusNode;
+  final T? initialValue;
+  final FormFieldValidator<T>? validator;
+  final Listenable? valueChanges;
+  final Widget Function(FocusNode focusNode, FormFieldState<T> field) builder;
+
+  @override
+  State<AppFormControl<T>> createState() => _AppFormControlState<T>();
 }
 
-bool _sameSet<T>(Set<T> left, Set<T> right) {
-  if (identical(left, right)) return true;
-  if (left.length != right.length) return false;
-  for (final value in left) {
-    if (!right.contains(value)) return false;
+class _AppFormControlState<T> extends State<AppFormControl<T>> {
+  final _localFocus = FocusNode();
+  FocusNode get _focus => widget.focusNode ?? _localFocus;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleFocus();
   }
-  return true;
+
+  @override
+  void didUpdateWidget(AppFormControl<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusRequest != widget.focusRequest) _scheduleFocus();
+  }
+
+  void _scheduleFocus() {
+    final request = widget.focusRequest;
+    if (request == null || request == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.focusRequest != request || !_focus.canRequestFocus) return;
+      _focus.requestFocus();
+      Scrollable.ensureVisible(context, alignment: 0.2);
+    });
+  }
+
+  @override
+  void dispose() {
+    _localFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget validatedControl(BuildContext context, Widget? _) => FormField<T>(
+      initialValue: widget.initialValue,
+      enabled: widget.enabled,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      validator: widget.enabled ? widget.validator : null,
+      builder: (field) => widget.builder(_focus, field),
+    );
+
+    final changes = widget.valueChanges;
+    if (changes == null) return validatedControl(context, null);
+    return ListenableBuilder(listenable: changes, builder: validatedControl);
+  }
 }

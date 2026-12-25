@@ -1,10 +1,11 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:plug_agente/core/theme/theme.dart';
 
 class SettingsActionRow extends StatelessWidget {
   const SettingsActionRow({
     required this.leading,
     required this.trailing,
-    this.spacing = 16,
+    this.spacing = AppSpacing.md,
     super.key,
   });
 
@@ -14,12 +15,11 @@ class SettingsActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        leading,
-        SizedBox(width: spacing),
-        trailing,
-      ],
+    return Wrap(
+      spacing: spacing,
+      runSpacing: AppSpacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [leading, trailing],
     );
   }
 }

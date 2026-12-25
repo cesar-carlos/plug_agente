@@ -3,7 +3,7 @@ import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_form_feedback_scope.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_labeled_field.dart';
 
-class AppDropdown<T> extends StatefulWidget {
+class AppDropdown<T> extends StatelessWidget {
   const AppDropdown({
     required this.label,
     required this.value,
@@ -38,90 +38,44 @@ class AppDropdown<T> extends StatefulWidget {
   final String? helperText;
 
   @override
-  State<AppDropdown<T>> createState() => _AppDropdownState<T>();
-}
-
-class _AppDropdownState<T> extends State<AppDropdown<T>> {
-  bool _touched = false;
-  final FocusNode _focusNode = FocusNode();
-  int _lastFocusRequest = 0;
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final feedback = AppFormFeedbackScope.maybeOf(context);
-    final key = widget.feedbackKey;
-    if (feedback == null || key == null || feedback.focusKey != key || feedback.focusRequest == _lastFocusRequest) {
-      return;
-    }
-    _lastFocusRequest = feedback.focusRequest;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _focusNode.requestFocus();
-      Scrollable.ensureVisible(context, alignment: 0.2);
-    });
-  }
-
-  String? get _errorText {
-    if (!_touched) {
-      return null;
-    }
-    return widget.validator?.call(widget.value);
-  }
-
-  void _handleChanged(T? value) {
-    setState(() {
-      _touched = true;
-    });
-    widget.onChanged?.call(value);
-    final key = widget.feedbackKey;
-    if (key != null) {
-      AppFormFeedbackScope.maybeOf(context)?.onKeyedChanged?.call(key);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final feedback = AppFormFeedbackScope.maybeOf(context);
-    final key = widget.feedbackKey;
-    final isRequired = key != null && (feedback?.requiredKeys.contains(key) ?? false);
-    final scopeError = key == null ? null : feedback?.keyedErrors[key];
-    final dropdown = SizedBox(
-      width: double.infinity,
-      child: ComboBox<T>(
-        value: widget.value,
-        items: widget.items,
-        onChanged: widget.onChanged == null ? null : _handleChanged,
-        isExpanded: true,
-        focusNode: _focusNode,
-        placeholder: widget.placeholder ?? Text('${l10n.formDropdownSelectPrefix}${widget.label}'),
+    final change = onChanged;
+    final validate = validator;
+    return AppFormControl<T>(
+      enabled: change != null,
+      focusRequest: feedbackKey != null && feedbackKey == feedback?.focusKey ? feedback?.focusRequest : null,
+      initialValue: value,
+      validator: validate == null ? null : (_) => validate(value),
+      builder: (focus, field) => AppLabeledField(
+        label: label,
+        errorText: feedback?.keyedErrors[feedbackKey] ?? field.errorText,
+        helperText: helperText ?? feedback?.hintForKey(feedbackKey),
+        helpTitle: helpTitle,
+        helpMessage: helpMessage,
+        helpTooltip: helpTooltip,
+        helpButtonKey: helpButtonKey,
+        reserveHelpAffordance: reserveHelpAffordance,
+        labelMinLines: labelMinLines,
+        child: SizedBox(
+          width: double.infinity,
+          child: ComboBox<T>(
+            value: value,
+            items: items,
+            onChanged: change == null
+                ? null
+                : (value) {
+                    field.didChange(value);
+                    change(value);
+                    if (feedbackKey case final key?) feedback?.onKeyedChanged?.call(key);
+                  },
+            isExpanded: true,
+            focusNode: focus,
+            placeholder: placeholder ?? Text('${l10n.formDropdownSelectPrefix}$label'),
+          ),
+        ),
       ),
-    );
-
-    return AppLabeledField(
-      label: widget.label,
-      errorText: scopeError ?? _errorText,
-      helperText:
-          widget.helperText ??
-          (feedback == null
-              ? null
-              : isRequired
-              ? feedback.requiredHint
-              : feedback.optionalHint),
-      helpTitle: widget.helpTitle,
-      helpMessage: widget.helpMessage,
-      helpTooltip: widget.helpTooltip,
-      helpButtonKey: widget.helpButtonKey,
-      reserveHelpAffordance: widget.reserveHelpAffordance,
-      labelMinLines: widget.labelMinLines,
-      child: dropdown,
     );
   }
 }

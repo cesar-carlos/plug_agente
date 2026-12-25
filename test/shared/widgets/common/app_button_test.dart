@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
@@ -66,6 +68,49 @@ void main() {
     });
 
     group('with icon', () {
+      testWidgets('uses the filled foreground for both text and icon', (tester) async {
+        const foreground = Color(0xFFFFEEDD);
+        await tester.pumpWidget(
+          const FluentApp(
+            home: Center(
+              child: AppButton(
+                label: 'Add',
+                icon: FluentIcons.add,
+                filledForegroundColor: foreground,
+                onPressed: _noop,
+              ),
+            ),
+          ),
+        );
+
+        final text = find.descendant(of: find.text('Add'), matching: find.byType(RichText));
+        expect(tester.widget<RichText>(text).text.style?.color, foreground);
+        final icon = find.byIcon(FluentIcons.add);
+        expect(tester.widget<Icon>(icon).color ?? IconTheme.of(tester.element(icon)).color, foreground);
+      });
+
+      testWidgets('wraps the full label inside a narrow button with enlarged text', (tester) async {
+        const label = 'Restaurar configurações';
+        await tester.pumpWidget(
+          const FluentApp(
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.5)),
+              child: Center(
+                child: SizedBox(
+                  width: 200,
+                  child: AppButton(label: label, icon: FluentIcons.settings, onPressed: _noop),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final button = tester.getRect(find.byType(FilledButton));
+        final text = tester.getRect(find.text(label));
+        expect(text.right, lessThanOrEqualTo(button.right));
+        expect(text.left, greaterThan(tester.getRect(find.byIcon(FluentIcons.settings)).right));
+      });
+
       testWidgets('should render icon when provided', (tester) async {
         // Arrange
         const icon = FluentIcons.add;
@@ -292,6 +337,36 @@ void main() {
     });
 
     group('semantics', () {
+      for (final primary in [true, false]) {
+        testWidgets('supports accessible activation only when enabled (primary=$primary)', (tester) async {
+          var presses = 0;
+          Future<void> showButton({required bool loading}) => tester.pumpWidget(
+            FluentApp(
+              home: Center(
+                child: AppButton(
+                  label: 'Save',
+                  semanticsLabel: 'Save document',
+                  tooltip: 'Confirm changes',
+                  isPrimary: primary,
+                  isLoading: loading,
+                  onPressed: () => presses++,
+                ),
+              ),
+            ),
+          );
+
+          await showButton(loading: false);
+          final save = find.semantics.byLabel('Save document');
+          tester.semantics.tap(save);
+          await tester.pumpAndSettle();
+          expect(presses, 1);
+
+          await showButton(loading: true);
+          expect(save, findsOne);
+          expect(save.evaluate().single.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+        });
+      }
+
       testWidgets('should expose loading label for screen readers when loading', (
         tester,
       ) async {

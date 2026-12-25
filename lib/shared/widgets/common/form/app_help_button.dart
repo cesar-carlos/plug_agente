@@ -15,6 +15,8 @@ class AppHelpButton extends StatefulWidget {
     this.semanticHint,
   });
 
+  static const double dimension = 24;
+
   final String title;
   final String message;
   final String? tooltip;
@@ -70,7 +72,7 @@ class _AppHelpButtonState extends State<AppHelpButton> {
           label: widget.semanticLabel ?? tooltip,
           hint: widget.semanticHint ?? widget.message,
           child: SizedBox.square(
-            dimension: 24,
+            dimension: AppHelpButton.dimension,
             child: IconButton(
               icon: Icon(
                 FluentIcons.info,

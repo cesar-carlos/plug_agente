@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:plug_agente/core/theme/theme.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/presentation/providers/agent_actions_provider.dart';
+import 'package:plug_agente/shared/widgets/common/form/app_form_field_pair.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_text_field.dart';
 import 'package:plug_agente/shared/widgets/common/layout/app_card.dart';
 
@@ -135,52 +136,27 @@ class _AgentActionsRetentionCardState extends State<AgentActionsRetentionCard> {
             style: context.bodyMuted,
           ),
           const SizedBox(height: AppSpacing.sm),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final stackFields = AppLayout.formFieldsStack(context, constraints.maxWidth);
-              final executionField = AppTextField(
+          AppFormFieldRow(
+            fields: (_) => [
+              AppTextField(
                 label: l10n.agentActionsRetentionExecutionHistory,
                 controller: _executionDaysController,
                 enabled: !_isSaving,
                 keyboardType: TextInputType.number,
-              );
-              final auditField = AppTextField(
+              ),
+              AppTextField(
                 label: l10n.agentActionsRetentionRemoteAudit,
                 controller: _auditDaysController,
                 enabled: !_isSaving,
                 keyboardType: TextInputType.number,
-              );
-              final capturedField = AppTextField(
+              ),
+              AppTextField(
                 label: l10n.agentActionsRetentionCapturedOutput,
                 controller: _capturedHoursController,
                 enabled: !_isSaving,
                 keyboardType: TextInputType.number,
-              );
-
-              if (stackFields) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    executionField,
-                    const SizedBox(height: AppSpacing.sm),
-                    auditField,
-                    const SizedBox(height: AppSpacing.sm),
-                    capturedField,
-                  ],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: executionField),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(child: auditField),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(child: capturedField),
-                ],
-              );
-            },
+              ),
+            ],
           ),
           if (_validationMessage != null) ...[
             const SizedBox(height: AppSpacing.sm),

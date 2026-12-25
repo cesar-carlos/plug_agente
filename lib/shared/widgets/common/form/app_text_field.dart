@@ -5,7 +5,7 @@ import 'package:plug_agente/shared/widgets/common/form/app_form_feedback_scope.d
 import 'package:plug_agente/shared/widgets/common/form/app_labeled_field.dart';
 import 'package:plug_agente/shared/widgets/common/form/field_spec.dart';
 
-class AppTextField extends StatefulWidget {
+class AppTextField extends StatelessWidget {
   const AppTextField({
     required this.label,
     super.key,
@@ -61,42 +61,15 @@ class AppTextField extends StatefulWidget {
   final String? helperText;
   final int labelMinLines;
 
-  @override
-  State<AppTextField> createState() => _AppTextFieldState();
-}
+  String? get _effectiveHint => hint ?? fieldSpec?.hint;
 
-class _AppTextFieldState extends State<AppTextField> {
-  bool _touched = false;
-  String _lastChangedValue = '';
-  final FocusNode _focusNode = FocusNode();
-  int _lastFocusRequest = 0;
+  TextInputType? get _effectiveKeyboardType => keyboardType ?? fieldSpec?.keyboardType;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final feedback = AppFormFeedbackScope.maybeOf(context);
-    if (feedback == null ||
-        feedback.focusController != widget.controller ||
-        feedback.focusRequest == _lastFocusRequest) {
-      return;
-    }
-    _lastFocusRequest = feedback.focusRequest;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      (widget.focusNode ?? _focusNode).requestFocus();
-      Scrollable.ensureVisible(context, alignment: 0.2);
-    });
-  }
-
-  String? get _effectiveHint => widget.hint ?? widget.fieldSpec?.hint;
-
-  TextInputType? get _effectiveKeyboardType => widget.keyboardType ?? widget.fieldSpec?.keyboardType;
-
-  String? Function(String?)? get _effectiveValidator => widget.validator ?? widget.fieldSpec?.validator;
+  String? Function(String?)? get _effectiveValidator => validator ?? fieldSpec?.validator;
 
   List<TextInputFormatter> get _effectiveFormatters {
-    final fromSpec = widget.fieldSpec?.formatters ?? const <TextInputFormatter>[];
-    final explicit = widget.inputFormatters;
+    final fromSpec = fieldSpec?.formatters ?? const <TextInputFormatter>[];
+    final explicit = inputFormatters;
     if (explicit == null || explicit.isEmpty) {
       return fromSpec;
     }
@@ -106,121 +79,56 @@ class _AppTextFieldState extends State<AppTextField> {
     return <TextInputFormatter>[...fromSpec, ...explicit];
   }
 
-  String? get _errorText {
-    if (!_touched) {
-      return null;
-    }
-    final validate = _effectiveValidator;
-    if (validate == null) {
-      return null;
-    }
-    final text = widget.controller?.text ?? _lastChangedValue;
-    return validate(text);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller?.addListener(_onControllerChanged);
-  }
-
-  @override
-  void didUpdateWidget(AppTextField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?.removeListener(_onControllerChanged);
-      widget.controller?.addListener(_onControllerChanged);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller?.removeListener(_onControllerChanged);
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _onControllerChanged() {
-    if (!mounted || !_touched) return;
-    _publishEdited(widget.controller?.text ?? '');
-  }
-
-  void _handleChanged(String value) {
-    widget.onChanged?.call(value);
-    final controller = widget.controller;
-    if (controller != null) {
-      AppFormFeedbackScope.maybeOf(context)?.onChanged(controller);
-    }
-    _publishEdited(value);
-  }
-
-  void _publishEdited(String value) {
-    if (_touched && value == _lastChangedValue) return;
-    setState(() {
-      _touched = true;
-      _lastChangedValue = value;
-    });
-  }
-
-  Widget? _buildPrefixIcon() {
-    if (widget.prefixIcon == null) {
-      return null;
-    }
-
-    if (widget.prefixIcon is Icon) {
-      final icon = widget.prefixIcon! as Icon;
-      return Padding(
-        padding: const EdgeInsets.only(left: AppSpacing.sm),
-        child: Icon(icon.icon, size: 18, color: icon.color),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(left: AppSpacing.sm),
-      child: widget.prefixIcon,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final feedback = AppFormFeedbackScope.maybeOf(context);
-    final isRequired = feedback?.requiredControllers.contains(widget.controller) ?? false;
-    final textBox = TextBox(
-      controller: widget.controller,
-      placeholder: _effectiveHint,
-      style: context.bodyText,
-      obscureText: widget.obscureText,
-      keyboardType: _effectiveKeyboardType,
-      maxLines: widget.maxLines,
-      enabled: widget.enabled,
-      readOnly: widget.readOnly,
-      inputFormatters: _effectiveFormatters,
-      onChanged: _handleChanged,
-      suffix: widget.suffixIcon,
-      prefix: _buildPrefixIcon(),
-      focusNode: widget.focusNode ?? _focusNode,
-      autofocus: widget.autofocus,
-      textInputAction: widget.textInputAction,
-      onSubmitted: widget.onSubmitted,
-    );
-
-    return AppLabeledField(
-      label: widget.label,
-      errorText: feedback?.errors[widget.controller] ?? _errorText,
-      helperText:
-          widget.helperText ??
-          (feedback == null || widget.readOnly
+    final validate = _effectiveValidator;
+    final prefix = prefixIcon;
+    return AppFormControl<String>(
+      enabled: enabled,
+      focusNode: focusNode,
+      focusRequest: controller != null && controller == feedback?.focusController ? feedback?.focusRequest : null,
+      initialValue: controller?.text ?? '',
+      valueChanges: controller,
+      validator: validate == null ? null : (value) => validate(controller?.text ?? value),
+      builder: (focus, field) => AppLabeledField(
+        label: label,
+        errorText: feedback?.errors[controller] ?? field.errorText,
+        helperText: helperText ?? (readOnly ? null : feedback?.hintForController(controller)),
+        helpTitle: helpTitle,
+        helpMessage: helpMessage,
+        helpTooltip: helpTooltip,
+        helpButtonKey: helpButtonKey,
+        reserveHelpAffordance: reserveHelpAffordance,
+        labelMinLines: labelMinLines,
+        child: TextBox(
+          controller: controller,
+          placeholder: _effectiveHint,
+          style: context.bodyText,
+          obscureText: obscureText,
+          keyboardType: _effectiveKeyboardType,
+          maxLines: maxLines,
+          enabled: enabled,
+          readOnly: readOnly,
+          inputFormatters: _effectiveFormatters,
+          onChanged: (value) {
+            field.didChange(value);
+            onChanged?.call(value);
+            if (controller case final edited?) feedback?.onChanged(edited);
+          },
+          suffix: suffixIcon,
+          prefix: prefix == null
               ? null
-              : isRequired
-              ? feedback.requiredHint
-              : feedback.optionalHint),
-      helpTitle: widget.helpTitle,
-      helpMessage: widget.helpMessage,
-      helpTooltip: widget.helpTooltip,
-      helpButtonKey: widget.helpButtonKey,
-      reserveHelpAffordance: widget.reserveHelpAffordance,
-      labelMinLines: widget.labelMinLines,
-      child: textBox,
+              : Padding(
+                  padding: const EdgeInsets.only(left: AppSpacing.sm),
+                  child: IconTheme.merge(data: const IconThemeData(size: 18), child: prefix),
+                ),
+          focusNode: focus,
+          autofocus: autofocus,
+          textInputAction: textInputAction,
+          onSubmitted: onSubmitted,
+        ),
+      ),
     );
   }
 }

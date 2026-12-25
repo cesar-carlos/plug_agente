@@ -39,7 +39,7 @@ class AppButton extends StatelessWidget {
   final String? tooltip;
   final String? semanticsLabel;
 
-  /// Overrides default `bodyText` + w600 for the label (and icon row text).
+  /// Overrides the Fluent button typography for the label.
   final TextStyle? labelStyle;
 
   /// Overrides the filled primary background; wins over [isDestructive].
@@ -48,20 +48,10 @@ class AppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final theme = FluentTheme.of(context);
-    final baseTextStyle = labelStyle ?? context.bodyText.copyWith(fontWeight: FontWeight.w600);
-
-    final labelChild = icon != null
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: baseTextStyle.color),
-              const SizedBox(width: AppSpacing.sm),
-              Text(label, style: baseTextStyle),
-            ],
-          )
-        : Text(label, style: baseTextStyle);
+    final effectiveOnPressed = isLoading ? null : onPressed;
+    final loadingSuffix =
+        isLoadingSemanticsLabelSuffix ?? AppLocalizations.of(context)?.buttonLoadingSemanticsSuffix ?? ', loading';
+    final text = Text(label, style: labelStyle ?? const TextStyle(fontWeight: FontWeight.w600));
     final child = Stack(
       alignment: Alignment.center,
       children: [
@@ -70,102 +60,68 @@ class AppButton extends StatelessWidget {
           maintainSize: true,
           maintainState: true,
           maintainAnimation: true,
-          child: labelChild,
+          child: icon == null
+              ? text
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: AppSpacing.sm,
+                  children: [
+                    Icon(icon, size: 16, color: labelStyle?.color),
+                    Flexible(child: text),
+                  ],
+                ),
         ),
-        if (isLoading)
-          const SizedBox(
-            width: 16,
-            height: 16,
-            child: ProgressRing(strokeWidth: 2),
-          ),
+        if (isLoading) const SizedBox.square(dimension: 16, child: ProgressRing(strokeWidth: 2)),
       ],
     );
 
-    final effectiveOnPressed = isLoading ? null : onPressed;
-    final loadingSuffix =
-        isLoadingSemanticsLabelSuffix ?? AppLocalizations.of(context)?.buttonLoadingSemanticsSuffix ?? ', loading';
-    final effectiveSemanticsLabel = semanticsLabel ?? (isLoading ? '$label$loadingSuffix' : label);
-
-    Widget button = isPrimary
+    final style = _buttonStyle(context);
+    final button = isPrimary
         ? FilledButton(
             focusNode: focusNode,
             autofocus: autofocus,
-            style: _primaryFilledStyle(colors),
+            style: style,
             onPressed: effectiveOnPressed,
             child: child,
           )
         : Button(
             focusNode: focusNode,
             autofocus: autofocus,
-            style: _secondaryStyle(theme),
+            style: style,
             onPressed: effectiveOnPressed,
             child: child,
           );
 
-    if (tooltip != null && tooltip!.trim().isNotEmpty) {
-      button = Tooltip(
-        message: tooltip,
-        excludeFromSemantics: true,
-        child: button,
-      );
-    }
-
     return Semantics(
       button: true,
       enabled: effectiveOnPressed != null,
-      label: effectiveSemanticsLabel,
+      onTap: effectiveOnPressed,
+      label: semanticsLabel ?? (isLoading ? '$label$loadingSuffix' : label),
       excludeSemantics: true,
-      child: button,
+      child: tooltip?.trim().isNotEmpty ?? false
+          ? Tooltip(message: tooltip, excludeFromSemantics: true, child: button)
+          : button,
     );
   }
 
-  ButtonStyle _secondaryStyle(FluentThemeData theme) {
+  ButtonStyle _buttonStyle(BuildContext context) {
+    final destructive = isPrimary && isDestructive && filledBackgroundColor == null;
+    final background = destructive ? context.appColors.error : filledBackgroundColor;
+    final foreground = filledForegroundColor ?? (destructive ? AppColors.onAccent : null);
     return ButtonStyle(
-      padding: WidgetStateProperty.all(
-        const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
       ),
-      shape: WidgetStateProperty.all(
+      shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          side: BorderSide(color: theme.resources.controlStrokeColorDefault),
+          side: isPrimary
+              ? BorderSide.none
+              : BorderSide(color: FluentTheme.of(context).resources.controlStrokeColorDefault),
         ),
       ),
+      backgroundColor: isPrimary && background != null ? WidgetStatePropertyAll(background) : null,
+      foregroundColor: isPrimary && foreground != null ? WidgetStatePropertyAll(foreground) : null,
     );
-  }
-
-  ButtonStyle _primaryFilledStyle(AppThemeColors colors) {
-    var style = ButtonStyle(
-      padding: WidgetStateProperty.all(
-        const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-      ),
-      shape: WidgetStateProperty.all(
-        RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-      ),
-    );
-
-    final bg = filledBackgroundColor ?? (isDestructive ? colors.error : null);
-    final fg = filledForegroundColor ?? (isDestructive && filledBackgroundColor == null ? AppColors.onAccent : null);
-
-    if (bg != null || fg != null) {
-      final merged = style.merge(
-        ButtonStyle(
-          backgroundColor: bg != null ? WidgetStateProperty.all(bg) : null,
-          foregroundColor: fg != null ? WidgetStateProperty.all(fg) : null,
-        ),
-      );
-      if (merged != null) {
-        style = merged;
-      }
-    }
-
-    return style;
   }
 }

@@ -1,5 +1,6 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:plug_agente/core/theme/theme.dart';
+import 'package:plug_agente/shared/widgets/common/form/app_form_field_pair.dart';
 
 /// Lays out [children] in a [Row] with optional flex weights on wide widths
 /// and stacks them vertically when the available width is too narrow for
@@ -15,35 +16,11 @@ class ResponsiveFieldRow extends StatelessWidget {
   final List<int>? flexes;
 
   @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (AppLayout.formFieldsStack(context, constraints.maxWidth)) {
-          return Column(
-            children: [
-              for (var index = 0; index < children.length; index++) ...[
-                children[index],
-                if (index < children.length - 1) const SizedBox(height: AppSpacing.md),
-              ],
-            ],
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var index = 0; index < children.length; index++) ...[
-              Expanded(
-                flex: flexes?[index] ?? 1,
-                child: children[index],
-              ),
-              if (index < children.length - 1) const SizedBox(width: AppSpacing.md),
-            ],
-          ],
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => AppFormFieldRow(
+    fields: (_) => children,
+    flexes: flexes,
+    stackedSpacing: AppSpacing.md,
+  );
 }
 
 /// Pairs a primary form [field] with a secondary [action] button on the
@@ -59,32 +36,13 @@ class ResponsiveFieldActionRow extends StatelessWidget {
   final Widget action;
 
   @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (AppLayout.formFieldsStack(context, constraints.maxWidth)) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              field,
-              const SizedBox(height: AppSpacing.md),
-              Align(
-                alignment: Alignment.centerRight,
-                child: action,
-              ),
-            ],
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(flex: 3, child: field),
-            const SizedBox(width: AppSpacing.md),
-            action,
-          ],
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => AppFormFieldRow(
+    fields: (_) => [
+      field,
+      Align(alignment: Alignment.centerRight, widthFactor: 1, heightFactor: 1, child: action),
+    ],
+    flexes: const [1, 0],
+    alignment: CrossAxisAlignment.end,
+    stackedSpacing: AppSpacing.md,
+  );
 }

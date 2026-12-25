@@ -81,6 +81,14 @@ and cancellation handlers.
 
 ## Desktop and security
 
+Shared Fluent controls keep focus and inline errors across layout changes.
+Enabled inputs with validators participate in `Form.validate()`. Password
+fields hide the value when disabled or assigned a different controller.
+Settings actions wrap at narrow widths. Buttons expose the same action to
+assistive technology and pointer users, including the disabled loading state.
+The [widget tests](../test/shared/widgets/common/) cover these behaviors.
+Verify keyboard focus and announcements with Narrator or NVDA on Windows.
+
 The desktop uses `window_manager` and `tray_manager`, with a machine-wide
 single-instance mutex. Windows startup behavior belongs to
 [requirements](install/requirements.md); installation and data-retention behavior

@@ -6,6 +6,7 @@ import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/presentation/pages/agent_actions/widgets/editor/agent_action_editor_widgets.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_checkbox.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_dropdown.dart';
+import 'package:plug_agente/shared/widgets/common/form/app_form_field_pair.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_text_field.dart';
 
 /// Change handlers for [AgentActionExecutionPoliciesSection]. Grouped so the
@@ -302,99 +303,68 @@ class _RuntimeLimitFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final sideBySide = !AppLayout.formFieldsStack(context, constraints.maxWidth);
-        final attempts = _attemptsField(reserveLabelLines: sideBySide);
-        final runtime = _runtimeField(reserveLabelLines: sideBySide);
-        final unit = _unitField(reserveLabelLines: sideBySide);
-        if (!sideBySide) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              attempts,
-              const SizedBox(height: AppSpacing.sm),
-              runtime,
-              const SizedBox(height: AppSpacing.sm),
-              unit,
+    return AppFormFieldRow(
+      fields: (stacked) {
+        final labelLines = stacked ? 1 : _labelLines;
+        return [
+          AppDropdown<int>(
+            label: l10n.agentActionsFormMaxAttempts,
+            labelMinLines: labelLines,
+            helpTitle: l10n.agentActionsHelpMaxAttemptsTitle,
+            helpMessage: l10n.agentActionsHelpMaxAttemptsMessage,
+            value: maxAttempts,
+            items: List<ComboBoxItem<int>>.generate(
+              visibleRetryLimit,
+              (index) {
+                final attempts = index + 1;
+                return ComboBoxItem<int>(
+                  value: attempts,
+                  enabled: attempts <= retryLimit,
+                  child: Text('$attempts'),
+                );
+              },
+              growable: false,
+            ),
+            onChanged: enabled
+                ? (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    callbacks.onMaxAttemptsChanged(value);
+                  }
+                : null,
+          ),
+
+          AppTextField(
+            label: runtimeInSeconds ? l10n.agentActionsFormMaxRuntimeSeconds : l10n.agentActionsFormMaxRuntimeMinutes,
+            labelMinLines: labelLines,
+            helpTitle: l10n.agentActionsHelpTimeoutTitle,
+            helpMessage: l10n.agentActionsHelpTimeoutMessage,
+            controller: maxRuntimeMinutesController,
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.next,
+            onChanged: callbacks.onMaxRuntimeMinutesChanged,
+          ),
+
+          AppDropdown<bool>(
+            label: l10n.agentActionsFormRuntimeUnit,
+            labelMinLines: labelLines,
+            helpTitle: l10n.agentActionsHelpTimeoutTitle,
+            helpMessage: l10n.agentActionsHelpTimeoutMessage,
+            value: runtimeInSeconds,
+            items: [
+              ComboBoxItem(value: false, child: Text(l10n.agentActionsFormRuntimeUnitMinutes)),
+              ComboBoxItem(value: true, child: Text(l10n.agentActionsFormRuntimeUnitSeconds)),
             ],
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: attempts),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(child: runtime),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(child: unit),
-          ],
-        );
+            onChanged: enabled
+                ? (value) {
+                    if (value != null) callbacks.onRuntimeUnitChanged(value);
+                  }
+                : null,
+          ),
+        ];
       },
-    );
-  }
-
-  Widget _attemptsField({required bool reserveLabelLines}) {
-    return AppDropdown<int>(
-      label: l10n.agentActionsFormMaxAttempts,
-      labelMinLines: reserveLabelLines ? _labelLines : 1,
-      helpTitle: l10n.agentActionsHelpMaxAttemptsTitle,
-      helpMessage: l10n.agentActionsHelpMaxAttemptsMessage,
-      value: maxAttempts,
-      items: List<ComboBoxItem<int>>.generate(
-        visibleRetryLimit,
-        (index) {
-          final attempts = index + 1;
-          return ComboBoxItem<int>(
-            value: attempts,
-            enabled: attempts <= retryLimit,
-            child: Text('$attempts'),
-          );
-        },
-        growable: false,
-      ),
-      onChanged: enabled
-          ? (value) {
-              if (value == null) {
-                return;
-              }
-              callbacks.onMaxAttemptsChanged(value);
-            }
-          : null,
-    );
-  }
-
-  Widget _runtimeField({required bool reserveLabelLines}) {
-    return AppTextField(
-      label: runtimeInSeconds ? l10n.agentActionsFormMaxRuntimeSeconds : l10n.agentActionsFormMaxRuntimeMinutes,
-      labelMinLines: reserveLabelLines ? _labelLines : 1,
-      helpTitle: l10n.agentActionsHelpTimeoutTitle,
-      helpMessage: l10n.agentActionsHelpTimeoutMessage,
-      controller: maxRuntimeMinutesController,
-      enabled: enabled,
-      keyboardType: TextInputType.number,
-      textInputAction: TextInputAction.next,
-      onChanged: callbacks.onMaxRuntimeMinutesChanged,
-    );
-  }
-
-  Widget _unitField({required bool reserveLabelLines}) {
-    return AppDropdown<bool>(
-      label: l10n.agentActionsFormRuntimeUnit,
-      labelMinLines: reserveLabelLines ? _labelLines : 1,
-      helpTitle: l10n.agentActionsHelpTimeoutTitle,
-      helpMessage: l10n.agentActionsHelpTimeoutMessage,
-      value: runtimeInSeconds,
-      items: [
-        ComboBoxItem(value: false, child: Text(l10n.agentActionsFormRuntimeUnitMinutes)),
-        ComboBoxItem(value: true, child: Text(l10n.agentActionsFormRuntimeUnitSeconds)),
-      ],
-      onChanged: enabled
-          ? (value) {
-              if (value != null) callbacks.onRuntimeUnitChanged(value);
-            }
-          : null,
     );
   }
 }

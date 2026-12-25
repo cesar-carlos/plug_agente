@@ -97,6 +97,50 @@ void main() {
     expect(name.text, 'Lista de Transmissao');
   });
 
+  testWidgets('switching a shared scroll controller preserves each page draft and scroll position', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    var index = 0;
+    await tester.pumpWidget(
+      FluentApp(
+        locale: const Locale('pt'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: StatefulBuilder(
+          builder: (context, setState) => AppPagedView(
+            scrollController: scroll,
+            currentIndex: index,
+            onPageChanged: (next) => setState(() => index = next),
+            pages: const [
+              AppPageItem(
+                id: 'first',
+                label: 'Primeira',
+                body: Column(children: [TextBox(), SizedBox(height: 1200)]),
+              ),
+              AppPageItem(id: 'second', label: 'Segunda', body: SizedBox(height: 1200)),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextBox), 'Rascunho');
+    await tester.pump();
+    scroll.jumpTo(180);
+    await tester.pump();
+
+    await tester.tap(find.text('Segunda'));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 0);
+    scroll.jumpTo(60);
+    await tester.pump();
+    await tester.tap(find.text('Primeira'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rascunho'), findsOneWidget);
+    expect(scroll.offset, 180);
+  });
+
   testWidgets('wraps page tabs instead of clipping the last label', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 360));
     addTearDown(() => tester.binding.setSurfaceSize(null));

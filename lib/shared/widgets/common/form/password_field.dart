@@ -27,6 +27,14 @@ class _PasswordFieldState extends State<PasswordField> {
   bool _obscureText = true;
 
   @override
+  void didUpdateWidget(PasswordField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || widget.controller != oldWidget.controller) {
+      _obscureText = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final label = widget.label ?? l10n.formFieldLabelPassword;
@@ -50,11 +58,7 @@ class _PasswordFieldState extends State<PasswordField> {
         message: _obscureText ? l10n.formPasswordShow : l10n.formPasswordHide,
         child: IconButton(
           icon: Icon(_obscureText ? FluentIcons.view : FluentIcons.hide),
-          onPressed: () {
-            setState(() {
-              _obscureText = !_obscureText;
-            });
-          },
+          onPressed: widget.enabled ? () => setState(() => _obscureText = !_obscureText) : null,
         ),
       ),
     );

@@ -21,6 +21,11 @@ aprovado + Hub com policy/live signing alinhados.
 
 ## Superficies principais
 
+- **Editor layout:** Profile and action fields share the same responsive row.
+  Resizing keeps the active field and its validation message. Changing editor
+  tabs keeps each draft and scroll position with one active scrollbar.
+  The [secret dialog](../../../test/presentation/widgets/agent_actions/agent_action_secret_dialog_test.dart)
+  rejects blank input before saving and preserves whitespace in nonblank values.
 - **Toolbar:** `AgentActionsToolbarCard` — nova, atualizar, export/import
   bundle JSON, executar, testar, modo de manutencao. Run / test / bundle
   transfer sao mutuamente exclusivos (`hasBlockingLocalOperation`). Falha ao

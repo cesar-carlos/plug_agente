@@ -2,7 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:plug_agente/core/theme/theme.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_help_button.dart';
 
-/// [InfoLabel] + child control + optional inline error (shared by form fields).
+/// Keeps the control mounted while the label, hint or validation message changes.
 class AppLabeledField extends StatelessWidget {
   const AppLabeledField({
     required this.label,
@@ -50,99 +50,64 @@ class AppLabeledField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final trimmed = errorText?.trim();
-    final colors = context.appColors;
-    final content = (trimmed != null && trimmed.isNotEmpty) || helperText != null
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              child,
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                trimmed != null && trimmed.isNotEmpty ? trimmed : helperText!,
-                style: context.captionText.copyWith(
-                  color: trimmed != null && trimmed.isNotEmpty ? colors.error : null,
-                ),
-              ),
-            ],
-          )
-        : child;
-
-    if (!_hasHelp) {
-      if (!reserveHelpAffordance) {
-        return InfoLabel(
-          label: label,
-          labelStyle: context.bodyStrong,
-          child: content,
-        );
-      }
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(child: _labelText(context, context.bodyStrong)),
-              const SizedBox(width: AppSpacing.xs),
-              const SizedBox.square(dimension: 24),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          content,
-        ],
-      );
-    }
-
+    final error = errorText?.trim();
+    final hasError = error != null && error.isNotEmpty;
+    final message = hasError ? error : helperText;
+    final hasHelp = _hasHelp;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
+      spacing: AppSpacing.xs,
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final labelText = _labelText(context, context.bodyStrong);
-            return Row(
-              crossAxisAlignment: labelMinLines > 1 ? CrossAxisAlignment.end : CrossAxisAlignment.center,
-              children: [
-                if (constraints.maxWidth.isFinite) Expanded(child: labelText) else Flexible(child: labelText),
-                const SizedBox(width: AppSpacing.xs),
+        if (hasHelp || reserveHelpAffordance)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: labelMinLines > 1 ? CrossAxisAlignment.end : CrossAxisAlignment.center,
+            spacing: AppSpacing.xs,
+            children: [
+              Expanded(
+                child: _FieldLabel(label: label, minLines: labelMinLines),
+              ),
+              if (hasHelp)
                 AppHelpButton(
                   key: _resolvedHelpButtonKey,
                   title: helpTitle!.trim(),
                   message: helpMessage!.trim(),
                   tooltip: helpTooltip,
                   semanticLabel: '$label. ${helpTitle!.trim()}',
-                ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        content,
+                )
+              else
+                const SizedBox.square(dimension: AppHelpButton.dimension),
+            ],
+          )
+        else
+          _FieldLabel(label: label, minLines: labelMinLines),
+        child,
+        if (message != null && message.isNotEmpty)
+          Text(
+            message,
+            style: hasError ? context.captionText.copyWith(color: context.appColors.error) : context.captionText,
+          ),
       ],
     );
   }
+}
 
-  Widget _labelText(BuildContext context, TextStyle style) {
-    final text = Text(
-      label,
-      style: style,
-      maxLines: labelMinLines > 1 ? labelMinLines : null,
-    );
-    if (labelMinLines <= 1) {
-      return text;
-    }
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel({required this.label, required this.minLines});
 
-    final fontSize = style.fontSize ?? 14;
-    final lineHeight = fontSize * (style.height ?? 1);
-    final scaledLineHeight = MediaQuery.textScalerOf(context).scale(lineHeight);
-    return SizedBox(
-      height: scaledLineHeight * labelMinLines,
-      child: Align(
-        alignment: Alignment.bottomLeft,
-        child: text,
-      ),
+  final String label;
+  final int minLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.bodyStrong;
+    final text = Text(label, style: style);
+    if (minLines <= 1) return text;
+    final lineHeight = MediaQuery.textScalerOf(context).scale(style.fontSize ?? 14) * (style.height ?? 1);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: lineHeight * minLines),
+      child: Align(alignment: Alignment.bottomLeft, heightFactor: 1, child: text),
     );
   }
 }

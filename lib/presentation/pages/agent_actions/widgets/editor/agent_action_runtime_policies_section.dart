@@ -148,48 +148,25 @@ class AgentActionRuntimePoliciesSection extends StatelessWidget {
             style: context.bodyMuted,
           ),
           const SizedBox(height: AppSpacing.sm),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final stackFields = AppLayout.formFieldsStack(context, constraints.maxWidth);
-              final maxConcurrentField = AppTextField(
-                label: l10n.agentActionsFormMaxConcurrent,
-                helpTitle: l10n.agentActionsHelpQueueTitle,
-                helpMessage: l10n.agentActionsHelpQueueMessage,
-                controller: maxConcurrentController,
-                enabled: enabled,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.next,
-              );
-              final maxQueuedField = AppTextField(
-                label: l10n.agentActionsFormMaxQueued,
-                helpTitle: l10n.agentActionsHelpQueueTitle,
-                helpMessage: l10n.agentActionsHelpQueueMessage,
-                controller: maxQueuedController,
-                enabled: enabled,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.next,
-              );
-
-              if (stackFields) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    maxConcurrentField,
-                    const SizedBox(height: AppSpacing.sm),
-                    maxQueuedField,
-                  ],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: maxConcurrentField),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(child: maxQueuedField),
-                ],
-              );
-            },
+          AppFormFieldPair(
+            first: AppTextField(
+              label: l10n.agentActionsFormMaxConcurrent,
+              helpTitle: l10n.agentActionsHelpQueueTitle,
+              helpMessage: l10n.agentActionsHelpQueueMessage,
+              controller: maxConcurrentController,
+              enabled: enabled,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.next,
+            ),
+            second: AppTextField(
+              label: l10n.agentActionsFormMaxQueued,
+              helpTitle: l10n.agentActionsHelpQueueTitle,
+              helpMessage: l10n.agentActionsHelpQueueMessage,
+              controller: maxQueuedController,
+              enabled: enabled,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.next,
+            ),
           ),
           const SizedBox(height: AppSpacing.sm),
           AppDropdown<AgentActionConcurrencyBehavior>(
@@ -370,10 +347,10 @@ class AgentActionRuntimePoliciesSection extends StatelessWidget {
           ],
         ],
         if (showLifecycle && capturesProcessOutput) ...[
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final stackFields = AppLayout.formFieldsStack(context, constraints.maxWidth);
-              final exitCodesField = AppTextField(
+          AppFormFieldRow(
+            flexes: const [1, 0],
+            fields: (stacked) => [
+              AppTextField(
                 label: l10n.agentActionsFormAcceptedExitCodes,
                 helpTitle: l10n.agentActionsHelpAcceptedExitCodesTitle,
                 helpMessage: l10n.agentActionsHelpAcceptedExitCodesMessage,
@@ -382,50 +359,33 @@ class AgentActionRuntimePoliciesSection extends StatelessWidget {
                 hint: l10n.agentActionsFormAcceptedExitCodesHint,
                 keyboardType: TextInputType.text,
                 textInputAction: TextInputAction.next,
-              );
-              final onAppExitField = AppDropdown<AgentActionOnAppExitBehavior>(
-                label: l10n.agentActionsFormOnAppExit,
-                helpTitle: l10n.agentActionsHelpOnAppExitTitle,
-                helpMessage: l10n.agentActionsHelpOnAppExitMessage,
-                value: capturesProcessOutput ? onAppExit : AgentActionOnAppExitBehavior.leaveRunning,
-                items: AgentActionOnAppExitBehavior.values
-                    .map(
-                      (behavior) => ComboBoxItem<AgentActionOnAppExitBehavior>(
-                        value: behavior,
-                        child: Text(agentActionEditorOnAppExitLabel(behavior, l10n)),
-                      ),
-                    )
-                    .toList(growable: false),
-                onChanged: enabled && capturesProcessOutput
-                    ? (value) {
-                        if (value == null) {
-                          return;
+              ),
+              SizedBox(
+                width: stacked ? null : 280,
+                child: AppDropdown<AgentActionOnAppExitBehavior>(
+                  label: l10n.agentActionsFormOnAppExit,
+                  helpTitle: l10n.agentActionsHelpOnAppExitTitle,
+                  helpMessage: l10n.agentActionsHelpOnAppExitMessage,
+                  value: capturesProcessOutput ? onAppExit : AgentActionOnAppExitBehavior.leaveRunning,
+                  items: AgentActionOnAppExitBehavior.values
+                      .map(
+                        (behavior) => ComboBoxItem<AgentActionOnAppExitBehavior>(
+                          value: behavior,
+                          child: Text(agentActionEditorOnAppExitLabel(behavior, l10n)),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: enabled && capturesProcessOutput
+                      ? (value) {
+                          if (value == null) {
+                            return;
+                          }
+                          callbacks.onOnAppExitChanged(value);
                         }
-                        callbacks.onOnAppExitChanged(value);
-                      }
-                    : null,
-              );
-
-              if (stackFields) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    exitCodesField,
-                    const SizedBox(height: AppSpacing.sm),
-                    onAppExitField,
-                  ],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: exitCodesField),
-                  const SizedBox(width: AppSpacing.md),
-                  SizedBox(width: 280, child: onAppExitField),
-                ],
-              );
-            },
+                      : null,
+                ),
+              ),
+            ],
           ),
           if (capturesProcessOutput && onAppExit == AgentActionOnAppExitBehavior.waitThenKillMainProcess) ...[
             const SizedBox(height: AppSpacing.sm),

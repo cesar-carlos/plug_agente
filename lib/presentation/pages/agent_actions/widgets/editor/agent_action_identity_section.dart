@@ -5,6 +5,7 @@ import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/presentation/pages/agent_actions/agent_action_draft_kind.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_dropdown.dart';
+import 'package:plug_agente/shared/widgets/common/form/app_form_field_pair.dart';
 import 'package:plug_agente/shared/widgets/common/form/app_text_field.dart';
 
 /// Warning payload for modal feedback in the action editor dialog.
@@ -21,9 +22,7 @@ class AgentActionEditorDialogWarning {
 }
 
 /// Identity row of the editor (name + kind + state) plus the preflight
-/// gate info bar. Extracted from the editor's monolithic `build()` so
-/// the layout-builder + 3 fields + info bar are testable in isolation
-/// and the editor body shrinks to a list of sections.
+/// gate info bar.
 class AgentActionIdentitySection extends StatelessWidget {
   const AgentActionIdentitySection({
     required this.l10n,
@@ -66,113 +65,83 @@ class AgentActionIdentitySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final stackFields = AppLayout.formFieldsStack(context, constraints.maxWidth);
-        final nameField = AppTextField(
-          label: l10n.agentActionsFormName,
-          controller: nameController,
-          hint: l10n.agentActionsEditorNameHint,
-          enabled: enabled,
-          textInputAction: TextInputAction.next,
-          reserveHelpAffordance: true,
-        );
-        final typeField = isEditing
-            ? AppTextField(
-                key: actionTypeDropdownKey,
-                label: l10n.agentActionsFormType,
-                helpTitle: l10n.agentActionsHelpTypeTitle,
-                helpMessage: l10n.agentActionsHelpTypeMessage,
-                controller: actionTypeDisplayController,
-                enabled: enabled,
-                readOnly: true,
-                textInputAction: TextInputAction.next,
-              )
-            : AppDropdown<AgentActionDraftKind>(
-                key: actionTypeDropdownKey,
-                label: l10n.agentActionsFormType,
-                helpTitle: l10n.agentActionsHelpTypeTitle,
-                helpMessage: l10n.agentActionsHelpTypeMessage,
-                value: draftKind,
-                items: editableDraftKinds
-                    .map(
-                      (kind) {
-                        final unavailable = isDraftKindUnavailable(kind);
-                        final label = draftKindLabel(kind);
-                        return ComboBoxItem<AgentActionDraftKind>(
-                          value: kind,
-                          enabled: !unavailable,
-                          child: Text(
-                            unavailable ? '$label (${l10n.agentActionsRiskRunnerUnavailable})' : label,
-                          ),
-                        );
-                      },
-                    )
-                    .toList(growable: false),
-                onChanged: !enabled
-                    ? null
-                    : (value) {
-                        if (value == null || value == draftKind) {
-                          return;
-                        }
-                        onDraftKindChanged(value);
-                      },
-              );
-        final stateField = AppDropdown<AgentActionState>(
-          label: l10n.agentActionsFormState,
-          helpTitle: l10n.agentActionsHelpStateTitle,
-          helpMessage: l10n.agentActionsHelpStateMessage,
-          value: state,
-          items: AgentActionState.values
-              .map(
-                (value) => ComboBoxItem<AgentActionState>(
-                  value: value,
-                  enabled: value != AgentActionState.active || canSelectActiveState,
-                  child: Text(stateLabelForValue(value)),
-                ),
-              )
-              .toList(growable: false),
-          onChanged: !enabled
-              ? null
-              : (value) {
-                  if (value == null) return;
-                  onStateChanged(value);
-                },
-        );
-
-        final inlinePreflight = showInlineFeedback ? preflightInfoBar : const SizedBox.shrink();
-
-        if (stackFields) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              nameField,
-              const SizedBox(height: AppSpacing.sm),
-              typeField,
-              const SizedBox(height: AppSpacing.sm),
-              stateField,
-              inlinePreflight,
-            ],
+    final nameField = AppTextField(
+      label: l10n.agentActionsFormName,
+      controller: nameController,
+      hint: l10n.agentActionsEditorNameHint,
+      enabled: enabled,
+      textInputAction: TextInputAction.next,
+      reserveHelpAffordance: true,
+    );
+    final typeField = isEditing
+        ? AppTextField(
+            key: actionTypeDropdownKey,
+            label: l10n.agentActionsFormType,
+            helpTitle: l10n.agentActionsHelpTypeTitle,
+            helpMessage: l10n.agentActionsHelpTypeMessage,
+            controller: actionTypeDisplayController,
+            enabled: enabled,
+            readOnly: true,
+            textInputAction: TextInputAction.next,
+          )
+        : AppDropdown<AgentActionDraftKind>(
+            key: actionTypeDropdownKey,
+            label: l10n.agentActionsFormType,
+            helpTitle: l10n.agentActionsHelpTypeTitle,
+            helpMessage: l10n.agentActionsHelpTypeMessage,
+            value: draftKind,
+            items: editableDraftKinds
+                .map(
+                  (kind) {
+                    final unavailable = isDraftKindUnavailable(kind);
+                    final label = draftKindLabel(kind);
+                    return ComboBoxItem<AgentActionDraftKind>(
+                      value: kind,
+                      enabled: !unavailable,
+                      child: Text(
+                        unavailable ? '$label (${l10n.agentActionsRiskRunnerUnavailable})' : label,
+                      ),
+                    );
+                  },
+                )
+                .toList(growable: false),
+            onChanged: !enabled
+                ? null
+                : (value) {
+                    if (value == null || value == draftKind) {
+                      return;
+                    }
+                    onDraftKindChanged(value);
+                  },
           );
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: nameField),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(child: typeField),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(child: stateField),
-              ],
+    final stateField = AppDropdown<AgentActionState>(
+      label: l10n.agentActionsFormState,
+      helpTitle: l10n.agentActionsHelpStateTitle,
+      helpMessage: l10n.agentActionsHelpStateMessage,
+      value: state,
+      items: AgentActionState.values
+          .map(
+            (value) => ComboBoxItem<AgentActionState>(
+              value: value,
+              enabled: value != AgentActionState.active || canSelectActiveState,
+              child: Text(stateLabelForValue(value)),
             ),
-            inlinePreflight,
-          ],
-        );
-      },
+          )
+          .toList(growable: false),
+      onChanged: !enabled
+          ? null
+          : (value) {
+              if (value == null) return;
+              onStateChanged(value);
+            },
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppFormFieldRow(fields: (_) => [nameField, typeField, stateField]),
+        if (showInlineFeedback) preflightInfoBar,
+      ],
     );
   }
 }

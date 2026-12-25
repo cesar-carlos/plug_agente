@@ -85,6 +85,7 @@ class AppPagedView extends StatelessWidget {
               children: [
                 for (var pageIndex = 0; pageIndex < pages.length; pageIndex++)
                   Visibility(
+                    key: ValueKey(pages[pageIndex].id),
                     visible: pageIndex == index,
                     maintainState: true,
                     maintainAnimation: true,
@@ -291,7 +292,7 @@ class _AppPageFooter extends StatelessWidget {
   }
 }
 
-class _AppPageBody extends StatelessWidget {
+class _AppPageBody extends StatefulWidget {
   const _AppPageBody({
     required this.page,
     required this.scrollController,
@@ -301,8 +302,19 @@ class _AppPageBody extends StatelessWidget {
   final ScrollController? scrollController;
 
   @override
+  State<_AppPageBody> createState() => _AppPageBodyState();
+}
+
+class _AppPageBodyState extends State<_AppPageBody> {
+  // Reparent the scroll view when the active page gains or loses the scrollbar.
+  final GlobalKey _scrollViewKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
+    final page = widget.page;
+    final scrollController = widget.scrollController;
     final scrollView = SingleChildScrollView(
+      key: _scrollViewKey,
       controller: scrollController,
       primary: false,
       padding: const EdgeInsets.only(
@@ -327,12 +339,7 @@ class _AppPageBody extends StatelessWidget {
 
     return KeyedSubtree(
       key: page.sectionKey ?? ValueKey('app_page_body_${page.id}'),
-      child: scrollController == null
-          ? scrollView
-          : Scrollbar(
-              controller: scrollController,
-              child: scrollView,
-            ),
+      child: scrollController == null ? scrollView : Scrollbar(controller: scrollController, child: scrollView),
     );
   }
 }
