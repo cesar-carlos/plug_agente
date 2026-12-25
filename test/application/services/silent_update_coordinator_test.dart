@@ -168,7 +168,7 @@ void main() {
     coordinator.stop();
   });
 
-  setUpAll(() {
+  setUp(() {
     dotenv.clean();
     dotenv.loadFromString(
       envString:
@@ -325,6 +325,8 @@ void main() {
             settingsStore: InMemoryAppSettingsStore({
               AppSettingsKeys.automaticSilentUpdatesAutoApplyEnabled: false,
             }),
+            // Exercise a time inside the preceding tests' quiet window without inheriting their settings.
+            clock: () => DateTime(2026, 6, 10, 22, 10),
             onDiagnosticsChanged: () {
               if (current case final coordinator?) {
                 observed.add(coordinator.isSilentCheckInProgress);
