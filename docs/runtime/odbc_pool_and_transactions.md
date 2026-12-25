@@ -2,7 +2,7 @@
 
 [ODBC connections](../database/readme.md) · [Troubleshooting](../architecture/QUICKSTART.md) · [Validation](../architecture/odbc_operational_validation_runbook.md)
 
-The agent pins `odbc_fast` **5.0.6** in [pubspec.yaml](../../pubspec.yaml).
+The agent pins `odbc_fast` **5.1.0** in [pubspec.yaml](../../pubspec.yaml).
 The [lockfile](../../pubspec.lock) records the resolved version and package
 hash. [Native setup](../testing/e2e_setup.md#executar) prepares the matching
 library. Earlier versions below identify specific changes or benchmark runs.
@@ -13,6 +13,13 @@ library. Earlier versions below identify specific changes or benchmark runs.
 - [Diagnostics](#diagnostics-snapshot), [counters](#counters-and-metric-keys) and [benchmarks](#benchmarks)
 
 ## Dependency history
+
+Version 5.1.0 adds optional native numeric and BIT decoding. The agent keeps
+`nativeTypes` disabled for regular and streaming connections, including
+merged profiles, to preserve existing result types. The Windows installer
+must bundle the matching x64 DLL and `data/odbc_native_manifest.json`.
+The packaged `plug_install_check.exe --odbc` checks DLL loading and driver
+enumeration without connecting to a database.
 
 The 5.0.4 upgrade includes the 5.0.3 pool validation, transaction exception
 handling and worker percentile-cache fixes. Its metadata cleanup, indexed

@@ -5,6 +5,16 @@ import 'package:plug_agente/infrastructure/config/odbc_recommended_options_merge
 
 void main() {
   group('OdbcRecommendedOptionsMerger.mergeConnectionOptions', () {
+    test('keeps existing result types even when the profile requests native types', () {
+      final merged = OdbcRecommendedOptionsMerger.mergeConnectionOptions(
+        plugOptions: const ConnectionAcquireOptions(),
+        recommended: const odbc.ConnectionOptions(nativeTypes: true),
+        lazyStrings: true,
+      );
+
+      expect(merged.nativeTypes, isFalse);
+    });
+
     test('propagates profile stream/block/sqlPointer fields and prefers plug buffers', () {
       const plug = ConnectionAcquireOptions(
         loginTimeout: Duration(seconds: 12),

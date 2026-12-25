@@ -16,8 +16,8 @@ void main() {
       );
       expect(mapped.lazyStrings, isTrue);
       expect(mapped.queryTimeout, options.queryTimeout);
-      expect(mapped.blockFetchBatchSize, ConnectionConstants.defaultBlockFetchBatchSize);
-      expect(mapped.streamChunkSizeBytes, ConnectionConstants.defaultStreamingChunkSizeKb * 1024);
+      expect(mapped.nativeTypes, isFalse);
+      expect(mapped.replayQueriesAfterReconnect, isFalse);
       expect(mapped.blockFetchBatchSize, ConnectionConstants.defaultBlockFetchBatchSize);
       expect(mapped.streamChunkSizeBytes, ConnectionConstants.defaultStreamingChunkSizeKb * 1024);
     });

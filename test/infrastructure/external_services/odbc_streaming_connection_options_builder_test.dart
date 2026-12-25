@@ -14,5 +14,7 @@ void main() {
 
     expect(options.blockFetchBatchSize, ConnectionConstants.defaultBlockFetchBatchSize);
     expect(options.streamChunkSizeBytes, 256 * 1024);
+    expect(options.nativeTypes, isFalse);
+    expect(options.replayQueriesAfterReconnect, isFalse);
   });
 }
