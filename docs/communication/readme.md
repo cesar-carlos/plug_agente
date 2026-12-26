@@ -62,7 +62,15 @@ flutter test --no-pub test/docs
 
 ### Focused agent checks
 
+For legacy `sql.execute`, `sql.executeBatch` and `sql.bulkInsert`, check both
+the published parameter schemas and request validation. The hub applies
+additional admission limits. The agent still enforces [negotiated page and
+batch limits](socket_communication_standard.md#limites-negociados-por-transporte)
+on each connection. Keep [protected plans](sql_operations.md#protected-batch-v1)
+separate from legacy commands and row arrays.
+
 ```powershell
+flutter test --no-pub test/infrastructure/validation/legacy_sql_contract_test.dart
 flutter test test/application/rpc/sql_operation_contract_test.dart test/application/rpc/source_discovery_test.dart test/infrastructure/validation/sql_operation_schema_test.dart test/infrastructure/external_services/transport/sql_operation_capability_test.dart
 flutter test test/infrastructure/external_services/transport/rpc_response_preparer_test.dart test/infrastructure/external_services/transport/rpc_response_delivery_coordinator_test.dart
 flutter test test/infrastructure/external_services/odbc_source_schema_test.dart
