@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show sleep;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,15 +104,21 @@ void main() {
     affectedRows: const SqlRowBounds(0, 1),
   );
   test('metadata deadline expiry retains the lease until the native response settles', () async {
+    const budget = Duration(seconds: 1);
     final pending = Completer<Result<odbc.DbmsInfo>>();
     when(() => native.getConnectionDbmsInfo('dedicated')).thenAnswer((_) {
-      // Consume the remaining real Stopwatch budget inside native dispatch.
-      final elapsed = Stopwatch()..start();
-      while (elapsed.elapsed < const Duration(milliseconds: 40)) {}
+      // Leave time for setup under load. Expire the real Stopwatch inside
+      // synchronous native dispatch, before the caller receives the Future.
+      sleep(budget);
       return pending.future;
     });
-    final result = await factory.open(target, const Duration(milliseconds: 20));
-    expect(result.isError(), isTrue);
+    final result = await factory.open(target, budget);
+    verify(() => native.getConnectionDbmsInfo('dedicated')).called(1);
+    final failure = result.exceptionOrNull()! as SqlOperationFailure;
+    expect(failure.code, 'SQL_OPERATION_NATIVE_FAILED');
+    expect(failure.context['stage'], 'open');
+    expect(failure.context['outcome_unknown'], isTrue);
+    expect(failure.context['retryable'], isFalse);
     expect(limiter.activeCount, 1);
     verifyNever(() => native.disconnect('dedicated'));
     pending.complete(Success(info('postgres')));
