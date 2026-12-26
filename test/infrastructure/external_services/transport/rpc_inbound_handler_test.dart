@@ -99,6 +99,7 @@ void main() {
   late List<({String event, dynamic payload})> emittedEvents;
   late List<bool> hubSqlCaptureTransitions;
   late RpcInboundHandler handler;
+  late PayloadFrameCodec requestCodec;
   late MetricsCollector inboundMetrics;
   late int activeTransportSessionGeneration;
 
@@ -137,7 +138,7 @@ void main() {
       featureFlags: featureFlags,
     );
     final summarizer = PayloadLogSummarizer(thresholdBytes: 8192);
-    final frameCodec = PayloadFrameCodec(
+    requestCodec = PayloadFrameCodec(
       pipelineCache: pipelineCache,
       protocolProvider: () => protocol,
       localCapabilitiesProvider: ProtocolCapabilities.defaultCapabilities,
@@ -164,7 +165,7 @@ void main() {
       featureFlags: featureFlags,
       protocolProvider: () => protocol,
       agentIdProvider: () => 'agent-1',
-      frameCodec: frameCodec,
+      frameCodec: requestCodec,
       logSummarizer: summarizer,
       responsePreparer: preparer,
       authorizationDecisionLogger: authzLogger,
@@ -1582,6 +1583,46 @@ void main() {
       jsonSchemaValidator: validator,
     );
   }
+
+  test('framed sql.cancel forwards the owner credential after both schema checks', () async {
+    when(() => featureFlags.enableSocketSchemaValidation).thenReturn(true);
+    when(() => featureFlags.enableClientTokenAuthorization).thenReturn(true);
+    final loader = TransportSchemaLoader(assetLoader: (key) => File(key).readAsString());
+    await loader.loadAll();
+    final validatedHandler = buildHandlerWithValidator(JsonSchemaContractValidator(loader: loader));
+    when(
+      () => dispatcher.dispatch(
+        any(),
+        any(),
+        clientToken: any(named: 'clientToken'),
+        streamEmitter: any(named: 'streamEmitter'),
+        limits: any(named: 'limits'),
+        negotiatedExtensions: any(named: 'negotiatedExtensions'),
+      ),
+    ).thenAnswer((invocation) async {
+      final request = invocation.positionalArguments.first as RpcRequest;
+      expect(request.method, 'sql.cancel');
+      expect(request.params, {'request_id': 'target', 'client_token': 'owner'});
+      expect(invocation.namedArguments[#clientToken], 'owner');
+      return RpcResponse.success(id: request.id, result: const {'cancelled': true});
+    });
+    final frame = (await requestCodec.prepareOutgoing(
+      event: 'rpc:request',
+      logicalPayload: const {
+        'jsonrpc': '2.0',
+        'id': 'cancel',
+        'method': 'sql.cancel',
+        'params': {'request_id': 'target', 'client_token': 'owner'},
+      },
+    )).getOrThrow();
+
+    await validatedHandler.handleRequest(frame);
+
+    final response = emittedResponses.single as RpcResponse;
+    expect(response.id, 'cancel');
+    expect(response.error, isNull);
+    expect(response.result, containsPair('cancelled', true));
+  });
 
   for (final large in [false, true]) {
     test('missing method schema blocks ${large ? 'large' : 'small'} framed requests before dispatch', () async {

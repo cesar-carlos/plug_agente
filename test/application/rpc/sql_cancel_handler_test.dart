@@ -118,30 +118,32 @@ void main() {
     verify(() => abortPort.abortInFlightExecution('req-missing')).called(1);
   });
 
-  test('denies materialized cancellation from a different client credential', () async {
-    when(() => featureFlags.enableClientTokenAuthorization).thenReturn(true);
-    final coordinator = SqlStreamingCoordinator(gateway: _MockStreamingGateway());
-    coordinator.reserveRequestOwner(requestId: 'req-owned', clientToken: 'owner-token');
-    final handler = SqlCancelHandler(
-      featureFlags: featureFlags,
-      support: _support(),
-      sqlStreamingCoordinator: coordinator,
-      streamingGateway: _MockStreamingGateway(),
-      inFlightAbortPort: abortPort,
-    );
+  for (final token in [null, 'other-token']) {
+    test('denies materialized cancellation with a ${token == null ? 'missing' : 'different'} credential', () async {
+      when(() => featureFlags.enableClientTokenAuthorization).thenReturn(true);
+      final coordinator = SqlStreamingCoordinator(gateway: _MockStreamingGateway());
+      coordinator.reserveRequestOwner(requestId: 'req-owned', clientToken: 'owner-token');
+      final handler = SqlCancelHandler(
+        featureFlags: featureFlags,
+        support: _support(),
+        sqlStreamingCoordinator: coordinator,
+        streamingGateway: _MockStreamingGateway(),
+        inFlightAbortPort: abortPort,
+      );
 
-    final response = await handler.handleSqlCancel(
-      const RpcRequest(
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'sql.cancel',
-        params: {'request_id': 'req-owned', 'client_token': 'other-token'},
-      ),
-    );
+      final response = await handler.handleSqlCancel(
+        RpcRequest(
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'sql.cancel',
+          params: {'request_id': 'req-owned', 'client_token': ?token},
+        ),
+      );
 
-    expect(response.error?.code, RpcErrorCode.unauthorized);
-    verifyNever(() => abortPort.abortInFlightExecution(any()));
-  });
+      expect(response.error?.code, RpcErrorCode.unauthorized);
+      verifyNever(() => abortPort.abortInFlightExecution(any()));
+    });
+  }
 
   test('accepts matching bearer credential for materialized cancellation', () async {
     when(() => featureFlags.enableClientTokenAuthorization).thenReturn(true);

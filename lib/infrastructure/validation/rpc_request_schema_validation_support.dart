@@ -106,10 +106,14 @@ final class RpcRequestSchemaValidationSupport {
     return const Success(unit);
   }
 
-  static Result<void> validateTokenAliases(Map<String, dynamic> params) {
-    for (final key in ['client_token', 'clientToken', 'auth']) {
+  static const Set<String> tokenAliases = {'client_token', 'clientToken', 'auth'};
+
+  /// Older methods treat null as absent. Cancellation accepts omission only.
+  static Result<void> validateTokenAliases(Map<String, dynamic> params, {bool allowExplicitNull = true}) {
+    for (final key in tokenAliases) {
       final value = params[key];
-      if (value != null && (value is! String || value.trim().isEmpty)) {
+      if (value == null && (allowExplicitNull || !params.containsKey(key))) continue;
+      if (value is! String || value.trim().isEmpty) {
         return invalidParams('Field "params.$key" must be a non-empty string');
       }
     }

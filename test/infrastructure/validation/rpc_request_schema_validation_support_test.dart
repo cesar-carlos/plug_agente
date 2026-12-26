@@ -20,6 +20,15 @@ void main() {
       expect(failure.context['rpc_error_code'], RpcErrorCode.invalidParams);
     });
 
+    test('legacy token checks still treat an explicit null as absent', () {
+      const params = <String, dynamic>{'client_token': null, 'auth': 'fixture'};
+      expect(RpcRequestSchemaValidationSupport.validateTokenAliases(params).isSuccess(), isTrue);
+      expect(
+        RpcRequestSchemaValidationSupport.validateTokenAliases(params, allowExplicitNull: false).exceptionOrNull(),
+        isA<domain.ValidationFailure>().having((e) => e.message, 'field', contains('params.client_token')),
+      );
+    });
+
     test('tryParseNonNegativeInt accepts int and rounded double', () {
       expect(RpcRequestSchemaValidationSupport.tryParseNonNegativeInt(3), 3);
       expect(RpcRequestSchemaValidationSupport.tryParseNonNegativeInt(3.0), 3);

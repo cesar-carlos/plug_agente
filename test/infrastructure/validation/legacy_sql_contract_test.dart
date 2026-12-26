@@ -72,6 +72,33 @@ void main() {
     }
   }
 
+  for (final target in ['execution_id', 'request_id']) {
+    test('sql.cancel accepts $target with or without a documented credential', () {
+      verify('sql.cancel', {target: 'target'});
+      for (final alias in ['client_token', 'clientToken', 'auth']) {
+        verify('sql.cancel', {target: 'target', alias: 'fixture-token'});
+        for (final value in [null, 42]) {
+          verify('sql.cancel', {target: 'target', alias: value}, invalidField: alias);
+        }
+      }
+      verify('sql.cancel', {target: 'target', 'token': 'unknown'}, invalidField: 'token');
+    });
+  }
+
+  test('sql.execute rejects multi_result with page or cursor pagination', () {
+    for (final pagination in [
+      {'page': 1, 'page_size': 1},
+      {'cursor': 'cursor'},
+    ]) {
+      for (final multi in [false, true]) {
+        verify('sql.execute', {
+          ..._query,
+          'options': {...pagination, 'multi_result': multi},
+        }, invalidField: multi ? 'multi_result' : null);
+      }
+    }
+  });
+
   test('sql.executeBatch allows zero as the first execution order', () {
     for (final order in [0, -1]) {
       verify('sql.executeBatch', {

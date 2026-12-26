@@ -20,12 +20,10 @@ final class RpcRequestSchemaSqlParamsValidator {
       return RpcRequestSchemaValidationSupport.invalidParams('Field "params" must be an object');
     }
 
-    final allowedKeys = {
+    const allowedKeys = {
       'sql',
       'params',
-      'client_token',
-      'clientToken',
-      'auth',
+      ...RpcRequestSchemaValidationSupport.tokenAliases,
       'idempotency_key',
       'options',
       'database',
@@ -126,11 +124,9 @@ final class RpcRequestSchemaSqlParamsValidator {
       return RpcRequestSchemaValidationSupport.invalidParams('Field "params" must be an object');
     }
 
-    final allowedKeys = {
+    const allowedKeys = {
       'commands',
-      'client_token',
-      'clientToken',
-      'auth',
+      ...RpcRequestSchemaValidationSupport.tokenAliases,
       'idempotency_key',
       'options',
       'database',
@@ -244,9 +240,7 @@ final class RpcRequestSchemaSqlParamsValidator {
       'table',
       'columns',
       'rows',
-      'client_token',
-      'clientToken',
-      'auth',
+      ...RpcRequestSchemaValidationSupport.tokenAliases,
       'idempotency_key',
       'options',
       'database',
@@ -389,7 +383,7 @@ final class RpcRequestSchemaSqlParamsValidator {
       return RpcRequestSchemaValidationSupport.invalidParams('Field "params" must be an object');
     }
 
-    const allowedKeys = {'execution_id', 'request_id'};
+    const allowedKeys = {'execution_id', 'request_id', ...RpcRequestSchemaValidationSupport.tokenAliases};
     final extraKeys = params.keys.where((key) => !allowedKeys.contains(key));
     if (extraKeys.isNotEmpty) {
       return RpcRequestSchemaValidationSupport.invalidParams(
@@ -414,6 +408,6 @@ final class RpcRequestSchemaSqlParamsValidator {
       return RpcRequestSchemaValidationSupport.invalidParams('Field "params.request_id" must be a string');
     }
 
-    return const Success(unit);
+    return RpcRequestSchemaValidationSupport.validateTokenAliases(params, allowExplicitNull: false);
   }
 }

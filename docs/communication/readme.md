@@ -69,8 +69,16 @@ batch limits](socket_communication_standard.md#limites-negociados-por-transporte
 on each connection. Keep [protected plans](sql_operations.md#protected-batch-v1)
 separate from legacy commands and row arrays.
 
+For [`sql.cancel`](socket_communication_standard.md#metodo-sqlcancel-via-feature-flag),
+check both the framed request and the execution owner. A non-empty
+`client_token`, `clientToken` or `auth` must reach the handler unchanged.
+Older agents may reject those fields with `-32602`. Never retry without
+the credential. With authorization enabled, a missing or mismatched
+credential must prevent the abort.
+
 ```powershell
 flutter test --no-pub test/infrastructure/validation/legacy_sql_contract_test.dart
+flutter test --no-pub test/infrastructure/external_services/transport/rpc_inbound_handler_test.dart test/application/rpc/sql_cancel_handler_test.dart
 flutter test test/application/rpc/sql_operation_contract_test.dart test/application/rpc/source_discovery_test.dart test/infrastructure/validation/sql_operation_schema_test.dart test/infrastructure/external_services/transport/sql_operation_capability_test.dart
 flutter test test/infrastructure/external_services/transport/rpc_response_preparer_test.dart test/infrastructure/external_services/transport/rpc_response_delivery_coordinator_test.dart
 flutter test test/infrastructure/external_services/odbc_source_schema_test.dart

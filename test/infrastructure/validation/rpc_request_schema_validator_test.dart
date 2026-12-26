@@ -316,6 +316,26 @@ void main() {
         check(err.message).contains('execution_order');
       });
 
+      test('sql.cancel checks every supplied credential without echoing its value', () {
+        for (final alias in ['client_token', 'clientToken', 'auth']) {
+          for (final value in ['', '   ', null, 123]) {
+            final result = validator.validateSingle({
+              'jsonrpc': '2.0',
+              'method': 'sql.cancel',
+              'id': 'cancel',
+              'params': {'request_id': 'target', 'client_token': 'private-fixture', alias: value},
+            });
+            expect(
+              result.exceptionOrNull(),
+              isA<domain.ValidationFailure>()
+                  .having((e) => e.context['rpc_error_code'], 'code', RpcErrorCode.invalidParams)
+                  .having((e) => e.message, 'field', contains('params.$alias'))
+                  .having((e) => e.message, 'credential', isNot(contains('private-fixture'))),
+            );
+          }
+        }
+      });
+
       test('should fail when sql.cancel omits execution identifiers', () {
         final data = <String, dynamic>{
           'jsonrpc': '2.0',
