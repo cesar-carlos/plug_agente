@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:plug_agente/domain/protocol/delivery_guarantee.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/infrastructure/external_services/transport/rpc_response_delivery_coordinator.dart';
 import 'package:plug_agente/infrastructure/external_services/transport/rpc_response_preparer.dart';
@@ -184,14 +186,25 @@ void main() {
         ),
       ).thenReturn(null);
 
-      final coordinator = createCoordinator(
-        responseAckTimeout: const Duration(milliseconds: 20),
-      );
-      await coordinator.emit(response);
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      const timeout = Duration(milliseconds: 20);
+      const retries = DeliveryGuaranteeConfig.maxResponseRetries;
+      final coordinator = createCoordinator(responseAckTimeout: timeout);
+      fakeAsync((clock) {
+        unawaited(coordinator.emit(response));
+        clock.flushMicrotasks();
+        for (var attempt = 0; attempt <= retries; attempt++) {
+          expect(metrics.rpcResponseAckRetryCount, attempt);
+          expect(metrics.rpcResponseAckFallbackWithoutAckCount, 0);
+          verify(() => socket.emitWithAck('rpc:response', prepared, ack: any(named: 'ack'))).called(1);
+          verifyNever(() => socket.emit('rpc:response', any<dynamic>()));
+          clock.elapse(timeout);
+        }
+        expect(clock.periodicTimerCount, 0);
+        expect(clock.nonPeriodicTimerCount, 0);
+      });
 
       expect(metrics.rpcResponseAckFallbackWithoutAckCount, 1);
-      expect(metrics.rpcResponseAckRetryCount, greaterThan(0));
+      expect(metrics.rpcResponseAckRetryCount, retries);
       expect(metrics.rpcResponseAckDeliveredCount, 0);
       verify(() => socket.emit('rpc:response', prepared)).called(1);
     });
