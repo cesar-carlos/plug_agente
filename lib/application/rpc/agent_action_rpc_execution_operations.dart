@@ -549,17 +549,29 @@ class AgentActionRpcExecutionOperations {
       }
     }
 
-    return Success(
-      agentActionExecutionToGetExecutionResult(
-        execution,
-        paging: outputOptions.paging,
-        exposeStdout: outputOptions.exposeStdout,
-        exposeStderr: outputOptions.exposeStderr,
-        sanitizeForRemoteHub: true,
-        stdoutWindow: stdoutWindow,
-        stderrWindow: stderrWindow,
-      ),
+    final result = agentActionExecutionToGetExecutionResult(
+      execution,
+      paging: outputOptions.paging,
+      exposeStdout: outputOptions.exposeStdout,
+      exposeStderr: outputOptions.exposeStderr,
+      sanitizeForRemoteHub: true,
+      stdoutWindow: stdoutWindow,
+      stderrWindow: stderrWindow,
     );
+    // Check only exposed output after capture policy and redaction. A client
+    // following next_offset must never receive an empty, nonterminal page.
+    final output = result['output'] as Map<String, dynamic>;
+    for (final stream in output.values) {
+      if (stream case {'response_truncated': true, 'text': ''}) {
+        return Failure(
+          ActionValidationFailure.withContext(
+            code: AgentActionFailureCode.outputWindowTooSmall,
+            message: 'max_output_bytes cannot fit the next UTF-8 character. Request at least 4 bytes.',
+          ),
+        );
+      }
+    }
+    return Success(result);
   }
 
   Future<RpcResponse> handleAgentActionGetExecution(

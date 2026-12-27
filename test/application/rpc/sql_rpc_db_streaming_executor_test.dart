@@ -1,3 +1,4 @@
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:plug_agente/application/rpc/sql_db_streaming_auto_policy.dart';
@@ -43,6 +44,8 @@ class _PassthroughStreamingNamedParameterPreparer implements IStreamingNamedPara
 
 class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
   String? lastConnectionString;
+  StreamingWireChunk? wireChunk;
+  bool? requestedWireOnly;
 
   @override
   bool get hasActiveStream => false;
@@ -72,6 +75,11 @@ class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
     bool columnarWireOnly = false,
   }) async {
     lastConnectionString = connectionString;
+    requestedWireOnly = columnarWireOnly;
+    if (wireChunk case final chunk?) {
+      await onWireChunk!(chunk);
+      return const Success(unit);
+    }
     await onChunk(const <Map<String, dynamic>>[
       <String, dynamic>{'id': 1},
     ]);
@@ -94,11 +102,19 @@ class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
 }
 
 class _AcceptingStreamEmitter implements IRpcStreamEmitter {
-  @override
-  Future<bool> emitChunk(RpcStreamChunk chunk) async => true;
+  final chunks = <RpcStreamChunk>[];
+  int? totalRows;
 
   @override
-  Future<void> emitComplete(RpcStreamComplete complete) async {}
+  Future<bool> emitChunk(RpcStreamChunk chunk) async {
+    chunks.add(chunk);
+    return true;
+  }
+
+  @override
+  Future<void> emitComplete(RpcStreamComplete complete) async {
+    totalRows = complete.totalRows;
+  }
 }
 
 SqlRpcMethodHandlerSupport _support() {
@@ -230,6 +246,65 @@ void main() {
       verifyNever(() => repository.getCurrentConfigMetadata());
       verifyNever(() => repository.getByIdMetadata(any()));
     });
+
+    for (final mode in ['configured', 'negotiated', 'columnar', 'empty']) {
+      test('counts delivered rows under columnar wire-only mode ($mode)', () async {
+        final wireOverride = mode == 'negotiated' ? '' : 'ODBC_STREAM_WIRE_ONLY=true';
+        dotenv.loadFromString(envString: 'ODBC_STREAM_COLUMNAR_WIRE=true\n$wireOverride');
+        addTearDown(dotenv.clean);
+        if (mode == 'columnar' || mode == 'empty') {
+          gateway.wireChunk = StreamingWireChunk(
+            rows: const [],
+            columnar: {
+              'row_count': mode == 'empty' ? 0 : 2,
+              'columns': [
+                {
+                  'name': 'id',
+                  'type': 'int32',
+                  'values': mode == 'empty' ? <int>[] : [1, null],
+                },
+              ],
+            },
+          );
+        }
+        const sql = 'SELECT id FROM users';
+        final emitter = _AcceptingStreamEmitter();
+        final attempt = await executor.tryStreamingFromDb(
+          const RpcRequest(jsonrpc: '2.0', method: 'sql.execute', id: 'r', params: {'sql': sql}),
+          QueryRequest(id: 'q', agentId: 'agent-1', query: sql, timestamp: now),
+          sql,
+          emitter,
+          limits: const TransportLimits(streamingRowThreshold: 10),
+          deadline: DateTime.now().add(const Duration(seconds: 30)),
+          timeoutMs: 0,
+          negotiatedExtensions: {'streamingResults': true, 'columnarWireOnly': mode == 'negotiated'},
+          preferDbStreaming: true,
+          effectiveMaxRows: 10000,
+        );
+        expect(gateway.requestedWireOnly, isTrue);
+        final result = attempt.response!.result as Map;
+        if (mode == 'empty') {
+          expect(result, isNot(contains('stream_id')));
+          expect(emitter.chunks, isEmpty);
+          expect(emitter.totalRows, isNull);
+          return;
+        }
+        expect(emitter.chunks, hasLength(1));
+        final chunk = emitter.chunks.single;
+        expect(result['stream_id'], chunk.streamId);
+        expect(emitter.totalRows, mode == 'columnar' ? 2 : 1);
+        expect(result['affected_rows'], emitter.totalRows);
+        if (mode == 'columnar') {
+          expect(chunk.rows, isEmpty);
+          expect(chunk.columnar, gateway.wireChunk!.columnar);
+        } else {
+          expect(chunk.rows, [
+            {'id': 1},
+          ]);
+          expect(chunk.columnar, isNull);
+        }
+      });
+    }
 
     test('uses PreparedSql without changing streaming success', () async {
       const sql = '/* docs */ SELECT * FROM users';

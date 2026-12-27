@@ -1,9 +1,12 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/core/constants/app_constants.dart';
+import 'package:plug_agente/core/constants/connection_constants.dart';
+import 'package:plug_agente/core/utils/sql_rpc_log_payload_compactor.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/repositories/i_transport_client.dart';
 import 'package:plug_agente/domain/value_objects/hub_lifecycle_notification.dart';
+import 'package:plug_agente/infrastructure/external_services/transport/payload_log_summarizer.dart';
 import 'package:plug_agente/presentation/providers/websocket_log_provider.dart';
 import 'package:result_dart/result_dart.dart';
 
@@ -119,6 +122,71 @@ void main() {
       expect(provider.messages, hasLength(1));
       expect(provider.messages.first.direction, 'OUT');
       expect(provider.messages.first.event, 'rpc:response');
+    });
+
+    for (final columnar in [false, true]) {
+      test('keeps chunk identity and row count without retaining cells (columnar: $columnar)', () {
+        fakeAsync((async) {
+          final provider = WebSocketLogProvider();
+          final rows = columnar
+              ? <Map<String, dynamic>>[]
+              : [
+                  {'value': 'x' * 9000},
+                ];
+          final payload = <String, dynamic>{
+            'chunk_index': 7,
+            'stream_id': 'stream',
+            'request_id': 'request',
+            'rows': rows,
+            if (columnar)
+              'columnar': {
+                'row_count': 2,
+                'columns': [
+                  {
+                    'name': 'id',
+                    'type': 'int32',
+                    'values': [1, null],
+                  },
+                ],
+              },
+          };
+          final compact = SqlRpcLogPayloadCompactor.compactSocketLogPayload('rpc:chunk', payload);
+          final tracer = PayloadLogSummarizer(
+            thresholdBytes: ConnectionConstants.socketLogPayloadSummaryThresholdBytes,
+          );
+          provider.addMessage('SENT', 'rpc:chunk', tracer.summarize('SENT', 'rpc:chunk', compact));
+          async.elapse(const Duration(milliseconds: 60));
+          final message = provider.messages.single;
+          final count = columnar ? 2 : 1;
+          expect(message.formattedData, contains('chunk_index=7 rows=$count'));
+          expect(message.data, {
+            'chunk_index': 7,
+            'request_id': 'request',
+            'stream_id': 'stream',
+            'rows': 'omitted',
+            'row_count': count,
+          });
+          expect(payload['rows'], same(rows));
+          if (columnar) expect(payload, contains('columnar'));
+          provider.dispose();
+        });
+      });
+    }
+
+    test('keeps newest entries first across capped batches with redaction', () {
+      fakeAsync((async) {
+        final provider = WebSocketLogProvider()..setMaxMessages(3);
+        for (var i = 0; i < 4; i++) {
+          provider.addMessage('IN', 'agent:heartbeat', {'order': i, 'password': 'private'});
+          if (i.isOdd) async.elapse(const Duration(milliseconds: 60));
+        }
+        expect(provider.messages.map((m) => (m.data as Map)['order']), [3, 2, 1]);
+        for (final message in provider.messages) {
+          expect(message.data, containsPair('password', '[REDACTED]'));
+          expect(message.formattedData, isNot(contains('private')));
+        }
+        provider.dispose();
+      });
     });
 
     test('should defer flush while hub sql capture is paused', () async {

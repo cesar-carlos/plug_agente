@@ -125,6 +125,7 @@ abstract final class AgentActionFailureCode {
   static const killPermissionDenied = 'ACTION_KILL_PERMISSION_DENIED';
   static const lifecycleTriggerTimeout = 'ACTION_LIFECYCLE_TRIGGER_TIMEOUT';
   static const maintenanceMode = 'ACTION_MAINTENANCE_MODE';
+  static const outputWindowTooSmall = 'OUTPUT_WINDOW_TOO_SMALL';
   static const pathNotFound = 'ACTION_PATH_NOT_FOUND';
   static const pathPermissionDenied = 'ACTION_PATH_PERMISSION_DENIED';
   static const pathSnapshotMismatch = 'ACTION_PATH_SNAPSHOT_MISMATCH';

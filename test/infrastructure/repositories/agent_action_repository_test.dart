@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plug_agente/core/constants/agent_action_captured_output_constants.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/actions/agent_action_captured_output_chunker.dart';
 import 'package:plug_agente/domain/errors/failures.dart' show DatabaseFailure;
@@ -667,6 +670,39 @@ void main() {
       expect(window.totalBytes, largeStdout.length);
       expect(window.responseTruncated, isTrue);
       expect(window.nextOffset, 64);
+    });
+
+    test('preserves internal U+FEFF and byte offsets through SQLite storage and paged reads', () async {
+      final size = AgentActionCapturedOutputConstants.chunkPayloadUtf8Bytes;
+      final text = '${'x' * size}\uFEFF😀\u0000ç';
+      final execution = AgentActionExecution(
+        id: 'exec-boundary',
+        actionId: 'action-1',
+        actionType: AgentActionType.commandLine,
+        status: AgentActionExecutionStatus.succeeded,
+        requestedAt: DateTime.utc(2026),
+        source: AgentActionRequestSource.localUi,
+        finishedAt: DateTime.utc(2026, 1, 2),
+        stdoutText: text,
+      );
+      (await repository.saveExecution(execution)).getOrThrow();
+      final loaded = (await repository.getExecution(execution.id)).getOrThrow();
+      expect(loaded.stdoutText!.substring(size), '\uFEFF😀\u0000ç');
+      Future<CapturedOutputUtf8Window> page(int offset, int limit) async => (await repository.sliceCapturedOutput(
+        executionId: execution.id,
+        stream: 'stdout',
+        offsetUtf8: offset,
+        maxBytes: limit,
+      )).getOrThrow();
+      final first = await page(size - 1, 7);
+      expect(first.text, 'x\uFEFF');
+      expect(first.nextOffset, size + 3);
+      expect(first.totalBytes, utf8.encode(text).length);
+      final second = await page(first.nextOffset, 7);
+      expect(second.text, '😀\u0000ç');
+      expect(second.nextOffset, first.totalBytes);
+      expect(second.responseTruncated, isFalse);
+      expect(await page(size + 5, 7), second);
     });
 
     test('should align slice offsets that land inside a UTF-8 character', () async {

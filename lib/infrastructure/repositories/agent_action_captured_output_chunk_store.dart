@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -82,16 +81,17 @@ final class AgentActionCapturedOutputChunkStore {
     required int maxBytes,
   }) async {
     final table = _database.agentActionCapturedOutputChunkTable;
-    final lastQuery = _database.select(table)
-      ..where((row) => row.executionId.equals(executionId) & row.stream.equals(stream))
-      ..orderBy([(row) => OrderingTerm.desc(row.chunkIndex)])
+    // SQLite TEXT decoding would strip U+FEFF at the start of each chunk.
+    final payloadBytes = table.payload.cast<Uint8List>();
+    final payloadLength = payloadBytes.length;
+    final lastQuery = _database.selectOnly(table)
+      ..addColumns([table.utf8Offset, payloadLength])
+      ..where(table.executionId.equals(executionId) & table.stream.equals(stream))
+      ..orderBy([OrderingTerm.desc(table.chunkIndex)])
       ..limit(1);
     final last = await lastQuery.getSingleOrNull();
-    if (last == null) {
-      return null;
-    }
-
-    final totalBytes = last.utf8Offset + utf8.encode(last.payload).length;
+    if (last == null) return null;
+    final totalBytes = last.read<int>(table.utf8Offset)! + last.read<int>(payloadLength)!;
     final safeOffset = offsetUtf8.clamp(0, totalBytes);
     if (safeOffset >= totalBytes) {
       return (
@@ -126,15 +126,15 @@ final class AgentActionCapturedOutputChunkStore {
     }
 
     final rows =
-        await (_database.select(table)
+        await (_database.selectOnly(table)
+              ..addColumns([table.utf8Offset, payloadBytes])
               ..where(
-                (row) =>
-                    row.executionId.equals(executionId) &
-                    row.stream.equals(stream) &
-                    row.chunkIndex.isBiggerOrEqualValue(startChunkIndex) &
-                    row.utf8Offset.isSmallerThanValue(targetEnd),
+                table.executionId.equals(executionId) &
+                    table.stream.equals(stream) &
+                    table.chunkIndex.isBiggerOrEqualValue(startChunkIndex) &
+                    table.utf8Offset.isSmallerThanValue(targetEnd),
               )
-              ..orderBy([(row) => OrderingTerm.asc(row.chunkIndex)]))
+              ..orderBy([OrderingTerm.asc(table.chunkIndex)]))
             .get();
     if (rows.isEmpty) {
       return (
@@ -148,20 +148,14 @@ final class AgentActionCapturedOutputChunkStore {
 
     final bytesBuilder = BytesBuilder(copy: false);
     for (final row in rows) {
-      bytesBuilder.add(utf8.encode(row.payload));
+      bytesBuilder.add(row.read(payloadBytes)!);
     }
-    final assembled = bytesBuilder.takeBytes();
-    final assembledStart = rows.first.utf8Offset;
-    final relativeStart = _alignUtf8StartOffset(assembled, safeOffset - assembledStart);
-    final window = _decodeUtf8Window(assembled, relativeStart, maxBytes);
-    final absoluteStart = assembledStart + relativeStart;
-    final absoluteEnd = assembledStart + window.end;
-    return (
-      text: window.text,
-      nextOffset: absoluteEnd,
+    return capturedOutputWindow(
+      bytesBuilder.takeBytes(),
+      baseOffset: rows.first.read(table.utf8Offset)!,
+      offsetUtf8: safeOffset,
+      maxBytes: maxBytes,
       totalBytes: totalBytes,
-      responseTruncated: absoluteEnd < totalBytes,
-      effectiveStart: absoluteStart,
     );
   }
 
@@ -169,21 +163,21 @@ final class AgentActionCapturedOutputChunkStore {
     required String executionId,
     required String stream,
   }) async {
+    final table = _database.agentActionCapturedOutputChunkTable;
+    final payloadBytes = table.payload.cast<Uint8List>();
     final rows =
-        await (_database.select(_database.agentActionCapturedOutputChunkTable)
-              ..where(
-                (table) => table.executionId.equals(executionId) & table.stream.equals(stream),
-              )
-              ..orderBy([
-                (table) => OrderingTerm.asc(table.chunkIndex),
-              ]))
+        await (_database.selectOnly(table)
+              ..addColumns([payloadBytes])
+              ..where(table.executionId.equals(executionId) & table.stream.equals(stream))
+              ..orderBy([OrderingTerm.asc(table.chunkIndex)]))
             .get();
     if (rows.isEmpty) {
       return null;
     }
     final buffer = StringBuffer();
     for (final row in rows) {
-      buffer.write(row.payload);
+      final bytes = row.read(payloadBytes)!;
+      buffer.write(decodeCapturedOutput(bytes, 0, bytes.length));
     }
     return buffer.toString();
   }
@@ -191,25 +185,4 @@ final class AgentActionCapturedOutputChunkStore {
   static String streamNameForStdout() => AgentActionCapturedOutputConstants.stdoutStream;
 
   static String streamNameForStderr() => AgentActionCapturedOutputConstants.stderrStream;
-}
-
-int _alignUtf8StartOffset(List<int> bytes, int offset) {
-  var aligned = offset.clamp(0, bytes.length);
-  while (aligned > 0 && aligned < bytes.length && (bytes[aligned] & 0xC0) == 0x80) {
-    aligned--;
-  }
-  return aligned;
-}
-
-({int end, String text}) _decodeUtf8Window(List<int> bytes, int start, int maxBytes) {
-  var end = math.min(start + maxBytes, bytes.length);
-  while (end > start) {
-    try {
-      final slice = bytes.sublist(start, end);
-      return (end: end, text: utf8.decode(slice, allowMalformed: false));
-    } on FormatException {
-      end--;
-    }
-  }
-  return (end: start, text: '');
 }

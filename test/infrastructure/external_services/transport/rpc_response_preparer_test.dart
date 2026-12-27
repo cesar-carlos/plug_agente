@@ -263,6 +263,57 @@ void main() {
       expect(result.getOrThrow(), wire);
     });
 
+    for (final batch in [false, true]) {
+      test('keeps SQL NULL cells in sql.executeBatch responses (JSON-RPC batch: $batch)', () {
+        final row = <String, dynamic>{
+          'id': 1,
+          'amount': null,
+          'tuple': [1, null, 3],
+        };
+        final response = RpcResponse.success(
+          id: 'r',
+          result: <String, dynamic>{
+            'execution_id': 'batch-1',
+            'started_at': '2026-01-01T00:00:00Z',
+            'finished_at': '2026-01-01T00:00:01Z',
+            'items': [
+              {
+                'index': 0,
+                'ok': true,
+                'rows': [row],
+                'row_count': 1,
+                'affected_rows': null,
+              },
+              {'index': 1, 'ok': false, 'error': 'unavailable'},
+            ],
+            'total_commands': 2,
+            'successful_commands': 1,
+            'failed_commands': 1,
+          },
+        );
+        final wire = preparer.prepareForSend(response);
+        final validated = preparer
+            .validateOutgoing(batch ? [wire] : wire, methodsById: {'r': 'sql.executeBatch'})
+            .getOrThrow();
+        final result = (batch ? (validated as List).single : validated) as Map;
+        expect(result, isNot(contains('error')));
+        final items = (result['result'] as Map)['items'] as List;
+        expect(items.first, {
+          'index': 0,
+          'ok': true,
+          'rows': [
+            {
+              'id': 1,
+              'amount': null,
+              'tuple': [1, null, 3],
+            },
+          ],
+          'row_count': 1,
+        });
+        expect(items.last, {'index': 1, 'ok': false, 'error': 'unavailable'});
+      });
+    }
+
     test('validateOutgoing sanitizes null optional fields before schema validation', () {
       final now = DateTime.utc(2026).toIso8601String();
       final response = RpcResponse.success(

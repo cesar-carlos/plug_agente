@@ -6,7 +6,9 @@ void main() {
   test('preserves the terminal catalog cursor and an unspecified stream description', () {
     final result = <String, dynamic>{
       'next_cursor': null,
-      'actions': [{'action_id': 'a', 'stdin_description': null}],
+      'actions': [
+        {'action_id': 'a', 'stdin_description': null},
+      ],
     };
     final response = RpcResponse.success(id: 'catalog', result: result);
     expect(RpcWireMap.sanitizeRpcResponse(response).result, result);
@@ -58,6 +60,40 @@ void main() {
     expect(RpcWireMap.sanitizeRpcResponse(RpcResponse.success(id: 'receipt', result: result)).result, result);
   });
   group('RpcWireMap', () {
+    test('preserves nullable batch rows without optional row counts when preparing cache entries', () {
+      final response = RpcResponse.success(
+        id: 'batch',
+        result: const <String, dynamic>{
+          'total_commands': 1,
+          'successful_commands': 1,
+          'failed_commands': 0,
+          'items': [
+            {
+              'index': 0,
+              'ok': true,
+              'rows': [
+                {'value': null},
+              ],
+              'column_metadata': [
+                {'name': 'value', 'type': null},
+              ],
+            },
+          ],
+        },
+      );
+      final result = RpcWireMap.sanitizeRpcResponse(response).result as Map;
+      expect((result['items'] as List).single, {
+        'index': 0,
+        'ok': true,
+        'rows': [
+          {'value': null},
+        ],
+        'column_metadata': [
+          {'name': 'value'},
+        ],
+      });
+    });
+
     test('native SQL envelopes preserve null cells in every result set', () {
       final rows = [
         <String, dynamic>{'id': 1, 'marker': null},

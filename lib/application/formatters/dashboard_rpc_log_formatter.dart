@@ -21,8 +21,7 @@ class DashboardRpcLogFormatter {
     }
     switch (event) {
       case 'rpc:chunk':
-        final rows = data['rows'];
-        final rowCount = rows is List ? rows.length : 0;
+        final rowCount = SqlRpcLogPayloadCompactor.chunkRowCount(data);
         return 'chunk_index=${data['chunk_index']} rows=$rowCount '
             '(row payload omitted from dashboard feed)';
       case 'rpc:complete':

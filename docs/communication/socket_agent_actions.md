@@ -314,6 +314,12 @@ houver falha registrada. O Hub deve paginar com `next_offset` ate
 execucao + requester), nao `execution_id`. Prefetch de autorizacao nao hidrata
 stdout/stderr. Janelas `stdout`/`stderr` sao alinhadas a code units UTF-8 e
 lidas so nos chunks Drift da faixa pedida.
+
+Page boundaries preserve complete UTF-8 characters, including U+FEFF inside the
+captured text. If the next character cannot fit in an exposed stream, the agent
+returns invalid params (`-32602`, `failure_code: OUTPUT_WINDOW_TOO_SMALL`).
+Keep both offsets and request at least four bytes per stream. Smaller windows
+remain valid when the next character fits. Never loop on an unchanged offset.
 - **Erros:** `execution_not_found` quando a execucao nao existir; erros de
 token e rate limit usam o catalogo RPC padrao. A resposta nunca retorna o
 comando bruto salvo na acao.

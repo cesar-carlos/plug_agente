@@ -283,9 +283,9 @@ class SqlRpcDbStreamingExecutor {
             columnMetadata = buildStreamingColumnMetadataFromWireColumnar(columnar);
           }
         }
-        final effectiveRowCount = (useWireOnly || (useColumnarWire && columnar != null))
-            ? (columnar?['row_count'] as int? ?? 0)
-            : chunk.length;
+        // SQL Server and SQL Anywhere can return row maps even when wire-only was requested.
+        final hasColumnarPayload = useColumnarWire && columnar != null;
+        final effectiveRowCount = hasColumnarPayload ? (columnar['row_count'] as int? ?? 0) : chunk.length;
         // Skip zero-row frames so empty queries never register a stream
         // emitter (avoids complete-before-response slot leaks on the hub).
         if (effectiveRowCount <= 0) {
@@ -293,13 +293,12 @@ class SqlRpcDbStreamingExecutor {
         }
         totalRows += effectiveRowCount;
         final currentChunkIndex = chunkIndex++;
-        final skipRowMaps = useWireOnly || (useColumnarWire && columnar != null);
         final accepted = await streamEmitter.emitChunk(
           RpcStreamChunk(
             streamId: streamId,
             requestId: request.id,
             chunkIndex: currentChunkIndex,
-            rows: skipRowMaps ? const <Map<String, dynamic>>[] : chunk,
+            rows: hasColumnarPayload ? const <Map<String, dynamic>>[] : chunk,
             columnMetadata: currentChunkIndex == 0 ? columnMetadata : null,
             columnar: columnar,
           ),

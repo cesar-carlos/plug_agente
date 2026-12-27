@@ -8,7 +8,21 @@ class SqlRpcLogPayloadCompactor {
   static const String socketRowsMarker = 'omitted_from_socket_log';
   static const String dashboardRowsMarker = 'omitted';
 
+  static int chunkRowCount(Map<dynamic, dynamic> data) {
+    final rows = data['rows'];
+    if (rows is List && rows.isNotEmpty) return rows.length;
+    final columnar = data['columnar'];
+    final count = columnar is Map
+        ? columnar['row_count']
+        : isOmittedRowsMarker(rows)
+        ? data['row_count']
+        : null;
+    return count is int && count >= 0 ? count : 0;
+  }
+
   static dynamic compactSocketLogPayload(String event, dynamic data) {
+    // Preserve correlation before the generic byte budget can replace the entire chunk.
+    if (event == 'rpc:chunk' && data is Map) return dashboardDataSnapshot(event, data);
     if (event != 'rpc:response' || data is! Map) {
       return data;
     }
@@ -29,12 +43,11 @@ class SqlRpcLogPayloadCompactor {
     }
     switch (event) {
       case 'rpc:chunk':
-        final rows = data['rows'];
         return <String, dynamic>{
           if (data['stream_id'] != null) 'stream_id': data['stream_id'],
           if (data['request_id'] != null) 'request_id': data['request_id'],
           'chunk_index': data['chunk_index'],
-          'row_count': rows is List ? rows.length : 0,
+          'row_count': chunkRowCount(data),
           'rows': dashboardRowsMarker,
         };
       case 'rpc:complete':

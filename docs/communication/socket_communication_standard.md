@@ -2208,6 +2208,11 @@ these extensions implicitly.
 
 ### Relay correlation and batch delivery
 
+The dashboard keeps the stream and request IDs, chunk index and row count
+before applying the log size limit. It omits cell data and reads
+`columnar.row_count` for columnar chunks with empty `rows`. This summary
+does not change the transmitted frame.
+
 The relay assigns a hub request ID for routing. It replaces any caller-supplied
 `meta.request_id` with that ID before dispatch. The negotiated extension
 `clientRequestIdEcho: "v1"` determines the JSON-RPC body ID sent to the agent.

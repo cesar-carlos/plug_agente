@@ -3,6 +3,16 @@ import 'package:test/test.dart';
 
 void main() {
   group('sliceUtf8TextWindow', () {
+    test('keeps a page-leading U+FEFF and stops before a partial character', () {
+      const text = 'a\uFEFF😀z';
+      final page = sliceUtf8TextWindow(text, 1, 6);
+      expect(page.text, '\uFEFF');
+      expect(page.nextOffset, 4);
+      expect(page.totalBytes, 9);
+      expect(page.responseTruncated, isTrue);
+      expect(sliceUtf8TextWindow(text, page.nextOffset, 5).text, '😀z');
+    });
+
     test('should slice ASCII by UTF-8 byte length', () {
       final window = sliceUtf8TextWindow('abcdefghij', 0, 4);
       expect(window.text, 'abcd');

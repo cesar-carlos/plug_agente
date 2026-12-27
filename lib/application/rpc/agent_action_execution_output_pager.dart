@@ -16,51 +16,13 @@ final class AgentActionExecutionOutputPaging {
   final int maxOutputBytesPerStream;
 }
 
-int _alignUtf8StartOffset(List<int> bytes, int offset) {
-  var o = offset.clamp(0, bytes.length);
-  while (o > 0 && o < bytes.length && (bytes[o] & 0xC0) == 0x80) {
-    o--;
-  }
-  return o;
-}
-
 CapturedOutputUtf8Window sliceUtf8TextWindow(
   String fullText,
   int offsetUtf8,
   int maxBytes,
 ) {
   final bytes = utf8.encode(fullText);
-  final total = bytes.length;
-  final start = _alignUtf8StartOffset(bytes, offsetUtf8);
-  if (start >= total) {
-    return (
-      text: '',
-      nextOffset: total,
-      totalBytes: total,
-      responseTruncated: false,
-      effectiveStart: start,
-    );
-  }
-  var end = (start + maxBytes).clamp(start, total);
-  while (end > start) {
-    try {
-      final slice = bytes.sublist(start, end);
-      utf8.decode(slice, allowMalformed: false);
-      break;
-    } on FormatException {
-      end--;
-    }
-  }
-  final slice = bytes.sublist(start, end);
-  final decoded = utf8.decode(slice);
-  final responseTruncated = end < total;
-  return (
-    text: decoded,
-    nextOffset: end,
-    totalBytes: total,
-    responseTruncated: responseTruncated,
-    effectiveStart: start,
-  );
+  return capturedOutputWindow(bytes, offsetUtf8: offsetUtf8, maxBytes: maxBytes, totalBytes: bytes.length);
 }
 
 Map<String, dynamic> buildCapturedOutputRpcMap({

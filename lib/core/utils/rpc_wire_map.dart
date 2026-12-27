@@ -27,46 +27,32 @@ abstract final class RpcWireMap {
 
   /// Removes entries whose value is `null` from [source] and nested maps/lists.
   static Map<String, dynamic> omitNullEntriesDeep(Map<String, dynamic> source) {
-    final sanitized = <String, dynamic>{};
-    for (final entry in source.entries) {
-      final value = entry.value;
-      if (value == null) {
-        continue;
-      }
-      if (value is Map<String, dynamic>) {
-        sanitized[entry.key] = omitNullEntriesDeep(value);
-      } else if (value is Map) {
-        sanitized[entry.key] = omitNullEntriesDeep(Map<String, dynamic>.from(value));
-      } else if (value is List<dynamic>) {
-        sanitized[entry.key] = _omitNullEntriesInList(value);
-      } else {
-        sanitized[entry.key] = value;
-      }
-    }
-    return sanitized;
+    return {
+      for (final entry in source.entries)
+        if (entry.value != null) entry.key: _sanitizeNested(entry.value),
+    };
   }
 
-  static List<dynamic> _omitNullEntriesInList(List<dynamic> source) {
-    final sanitized = <dynamic>[];
-    for (final dynamic item in source) {
-      if (item == null) {
-        continue;
-      }
-      if (item is Map<String, dynamic>) {
-        sanitized.add(omitNullEntriesDeep(item));
-      } else if (item is Map) {
-        sanitized.add(omitNullEntriesDeep(Map<String, dynamic>.from(item)));
-      } else if (item is List<dynamic>) {
-        sanitized.add(_omitNullEntriesInList(item));
-      } else {
-        sanitized.add(item);
-      }
+  static dynamic _sanitizeNested(dynamic value) {
+    if (value is Map<String, dynamic>) return omitNullEntriesDeep(value);
+    if (value is Map) return omitNullEntriesDeep(Map<String, dynamic>.from(value));
+    if (value is List) {
+      return <dynamic>[
+        for (final dynamic item in value)
+          if (item != null) _sanitizeNested(item),
+      ];
     }
-    return sanitized;
+    return value;
+  }
+
+  static List<dynamic> _sanitizeSqlItems(List<dynamic> items) {
+    return items
+        .map((dynamic item) => item is Map<String, dynamic> ? _sanitizeResult(item, sqlItem: true) : item)
+        .toList(growable: false);
   }
 
   /// Preserve required nullable journal fields; null means indeterminate, never zero.
-  static Map<String, dynamic> _sanitizeResult(Map<String, dynamic> result) {
+  static Map<String, dynamic> _sanitizeResult(Map<String, dynamic> result, {bool sqlItem = false}) {
     // Health diagnostics require nullable observations; null is not absence.
     if ((result['status'] == 'healthy' || result['status'] == 'degraded') &&
         result['timestamp'] is String &&
@@ -89,15 +75,27 @@ abstract final class RpcWireMap {
         result['metadataPage'] is Map) {
       return Map<String, dynamic>.from(result);
     }
+    final multi = result['multi_result'] == true;
+    final sqlBatch =
+        result['total_commands'] is int && result['successful_commands'] is int && result['failed_commands'] is int;
+    // Preserve SQL cells, including positional nulls, even without an optional batch row count.
+    final hasRows = sqlItem || result['row_count'] is int || result['columns'] is List;
+    final ioPage =
+        result['execution_id'] is String &&
+        result['next_sequence'] is int &&
+        result['terminal'] is bool &&
+        result['output_complete'] is bool;
+    // Skip the deep copy for data already in its final wire representation.
     return {
-      ...omitNullEntriesDeep(result),
-      // I/O event schemas carry explicit nullable exit/progress observations.
-      if (result['execution_id'] is String &&
-          result['next_sequence'] is int &&
-          result['terminal'] is bool &&
-          result['output_complete'] is bool &&
-          result['events'] is List)
-        'events': result['events'],
+      for (final entry in result.entries)
+        if (entry.value != null)
+          entry.key: switch (entry.key) {
+            'rows' when hasRows && entry.value is List => entry.value,
+            'events' when ioPage && entry.value is List => entry.value,
+            'result_sets' when multi && entry.value is List => _sanitizeSqlItems(entry.value as List<dynamic>),
+            'items' when (multi || sqlBatch) && entry.value is List => _sanitizeSqlItems(entry.value as List<dynamic>),
+            _ => _sanitizeNested(entry.value),
+          },
       // An unsuccessful I/O lookup requires an explicit null execution identity.
       if (result['found'] == false &&
           result['reason'] == 'not_found_in_retention_window' &&
@@ -111,14 +109,6 @@ abstract final class RpcWireMap {
           result.containsKey('confirmed_bytes') &&
           result['confirmed_bytes'] == null)
         'confirmed_bytes': null,
-      // SQL null is a cell value. Removing it loses a column or shifts array cells.
-      if (result['rows'] is List && (result['row_count'] is int || result['columns'] is List)) 'rows': result['rows'],
-      if (result['multi_result'] == true)
-        for (final key in ['result_sets', 'items'])
-          if (result[key] is List)
-            key: (result[key] as List<dynamic>)
-                .map((dynamic item) => item is Map<String, dynamic> ? _sanitizeResult(item) : item)
-                .toList(growable: false),
       if (result.containsKey('directlyAffectedRows') && result['directlyAffectedRows'] == null)
         'directlyAffectedRows': null,
     };

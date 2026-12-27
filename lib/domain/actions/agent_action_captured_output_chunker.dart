@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:plug_agente/core/constants/agent_action_captured_output_constants.dart';
+import 'package:plug_agente/domain/actions/captured_output_utf8_window.dart';
 
 /// One persisted UTF-8 chunk of captured stdout/stderr.
 final class AgentActionCapturedOutputChunkSlice {
@@ -18,7 +19,11 @@ final class AgentActionCapturedOutputChunkSlice {
 /// Splits redacted captured text into bounded Drift chunk rows.
 abstract final class AgentActionCapturedOutputChunker {
   static bool shouldSpillToChunks(String text) {
-    return utf8.encode(text).length > AgentActionCapturedOutputConstants.inlineMaxUtf8Bytes;
+    final limit = AgentActionCapturedOutputConstants.inlineMaxUtf8Bytes;
+    // A UTF-16 code unit needs between one and three UTF-8 bytes.
+    if (text.length > limit) return true;
+    if (text.length * 3 <= limit) return false;
+    return utf8.encode(text).length > limit;
   }
 
   static List<AgentActionCapturedOutputChunkSlice> split(String text) {
@@ -32,23 +37,12 @@ abstract final class AgentActionCapturedOutputChunker {
     var offset = 0;
     var index = 0;
     while (offset < bytes.length) {
-      var end = (offset + chunkSize).clamp(offset, bytes.length);
-      while (end > offset) {
-        try {
-          utf8.decode(bytes.sublist(offset, end), allowMalformed: false);
-          break;
-        } on FormatException {
-          end--;
-        }
-      }
-      if (end <= offset) {
-        end = (offset + 1).clamp(offset, bytes.length);
-      }
+      final end = capturedOutputBoundary(bytes, offset + chunkSize);
       slices.add(
         AgentActionCapturedOutputChunkSlice(
           chunkIndex: index,
           utf8Offset: offset,
-          payload: utf8.decode(bytes.sublist(offset, end)),
+          payload: decodeCapturedOutput(bytes, offset, end),
         ),
       );
       offset = end;

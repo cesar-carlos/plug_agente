@@ -453,7 +453,10 @@ once per saturation episode to avoid log spam.
 `streamQueryColumnarBatched`) and falls back to high-level
 `streamQuery` / `streamQueryMulti` where needed. SQL Server and SQL
 Anywhere prefer **row-major** streaming; PostgreSQL may use columnar
-batched decode.
+batched decode. The executor counts the representation delivered by the
+gateway. If the driver returns row maps despite a columnar-only preference,
+forward those rows and include them in the stream total. A genuinely empty
+result still returns without a stream ID.
 
 Shared policy:
 

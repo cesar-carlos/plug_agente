@@ -199,20 +199,18 @@ class WebSocketLogProvider extends ChangeNotifier {
       );
     }
 
-    for (final entry in batch) {
-      final preview = entry.formattedPreview;
-      final sanitizedData = preview == null ? LogSanitizer.sanitize(entry.data) : entry.data;
-      _messages.insert(
-        0,
+    // Entries are already redacted snapshots. Build in capture order for timestamps.
+    final recent = [
+      for (final entry in batch)
         WebSocketMessage(
           timestamp: DateTime.now(),
           direction: entry.direction,
           event: entry.event,
-          data: sanitizedData,
-          formattedPreview: preview,
+          data: entry.data,
+          formattedPreview: entry.formattedPreview,
         ),
-      );
-    }
+    ];
+    _messages.insertAll(0, recent.reversed);
 
     if (_messages.length > _maxMessages) {
       _messages.removeRange(_maxMessages, _messages.length);

@@ -1454,6 +1454,79 @@ void main() {
       check(stderr['text']).equals('stderr-visible');
     });
 
+    for (final chunked in [false, true]) {
+      test('rejects a non-advancing UTF-8 window without exposing text (chunked: $chunked)', () async {
+        final execution = AgentActionExecution(
+          id: 'exec-short',
+          actionId: 'action-1',
+          actionType: AgentActionType.commandLine,
+          status: AgentActionExecutionStatus.succeeded,
+          requestedAt: DateTime.utc(2026),
+          source: AgentActionRequestSource.remoteHub,
+          finishedAt: DateTime.utc(2026, 1, 2),
+          stdoutText: chunked ? null : '😀private',
+          stdoutStoredInChunks: chunked,
+          redactionApplied: true,
+        );
+        when(
+          () => mockGetExecution('exec-short', hydrateCapturedOutput: false),
+        ).thenAnswer((_) async => Success(execution));
+        if (chunked) {
+          when(
+            () => mockSliceCapturedOutput(executionId: 'exec-short', stream: 'stdout', offsetUtf8: 0, maxBytes: 1),
+          ).thenAnswer(
+            (_) async =>
+                const Success((text: '', effectiveStart: 0, nextOffset: 0, totalBytes: 11, responseTruncated: true)),
+          );
+        }
+        final response = await dispatcher.dispatch(
+          const RpcRequest(
+            jsonrpc: '2.0',
+            method: AgentActionRpcConstants.agentActionGetExecutionRpcMethodName,
+            id: 41,
+            params: {'execution_id': 'exec-short', 'max_output_bytes': 1},
+          ),
+          'agent-1',
+        );
+        expect(response.error?.code, RpcErrorCode.invalidParams);
+        final data = response.error!.data as Map;
+        expect(data['failure_code'], 'OUTPUT_WINDOW_TOO_SMALL');
+        expect(data['retryable'], isFalse);
+        expect(data['detail'], contains('max_output_bytes'));
+        expect(data.toString(), isNot(contains('private')));
+      });
+    }
+
+    test('accepts a one-byte output budget when the next character fits', () async {
+      final execution = AgentActionExecution(
+        id: 'exec-byte',
+        actionId: 'action-1',
+        actionType: AgentActionType.commandLine,
+        status: AgentActionExecutionStatus.succeeded,
+        requestedAt: DateTime.utc(2026),
+        source: AgentActionRequestSource.remoteHub,
+        finishedAt: DateTime.utc(2026, 1, 2),
+        stderrText: 'a😀',
+        redactionApplied: true,
+      );
+      when(
+        () => mockGetExecution('exec-byte', hydrateCapturedOutput: false),
+      ).thenAnswer((_) async => Success(execution));
+      final response = await dispatcher.dispatch(
+        const RpcRequest(
+          jsonrpc: '2.0',
+          method: AgentActionRpcConstants.agentActionGetExecutionRpcMethodName,
+          id: 42,
+          params: {'execution_id': 'exec-byte', 'max_output_bytes': 1},
+        ),
+        'agent-1',
+      );
+      expect(response.error, isNull);
+      final output = (response.result as Map)['output'] as Map;
+      expect(output['stderr'], containsPair('text', 'a'));
+      expect(output['stderr'], containsPair('next_offset', 1));
+    });
+
     test('should page redacted stdout in agent.action.getExecution result', () async {
       final stdout = 'a' * 200;
       final execution = AgentActionExecution(

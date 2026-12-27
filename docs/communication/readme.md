@@ -56,6 +56,10 @@ The [RPC samples](../../test/fixtures/rpc/) cover envelopes, parameters,
 results and errors. The columnar fixture also checks typed rows against the
 shared JSON representation.
 
+Preserve SQL null cells and array positions in `rows`, including nested
+`sql.executeBatch` items and multi-result responses. Check both outgoing
+validation and cached replies. Optional envelope fields can still be omitted.
+
 ```powershell
 flutter test --no-pub test/docs
 ```

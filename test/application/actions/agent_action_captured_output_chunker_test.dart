@@ -11,6 +11,26 @@ void main() {
       expect(AgentActionCapturedOutputChunker.shouldSpillToChunks(text), isFalse);
     });
 
+    test('uses the UTF-8 byte limit for ASCII, accents and surrogate pairs', () {
+      final limit = AgentActionCapturedOutputConstants.inlineMaxUtf8Bytes;
+      for (final value in ['x', 'ç', '€', '😀']) {
+        final width = utf8.encode(value).length;
+        final exact = value * (limit ~/ width) + 'a' * (limit % width);
+        expect(AgentActionCapturedOutputChunker.shouldSpillToChunks(exact), isFalse);
+        expect(AgentActionCapturedOutputChunker.shouldSpillToChunks('${exact}x'), isTrue);
+      }
+    });
+
+    test('keeps byte offsets and internal U+FEFF at a chunk boundary', () {
+      final size = AgentActionCapturedOutputConstants.chunkPayloadUtf8Bytes;
+      final text = '${'x' * size}\uFEFF${'y' * (size - 4)}😀z';
+      final slices = AgentActionCapturedOutputChunker.split(text);
+      expect(slices.map((s) => s.utf8Offset), [0, size, 2 * size - 1]);
+      expect(slices[1].payload.startsWith('\uFEFF'), isTrue);
+      expect(slices.last.payload, '😀z');
+      expect(slices.map((s) => s.payload).join(), text);
+    });
+
     test('should spill and round-trip utf8 text across chunk boundaries', () {
       final text = 'line\n' * 6000;
       expect(AgentActionCapturedOutputChunker.shouldSpillToChunks(text), isTrue);
