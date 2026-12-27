@@ -4,28 +4,8 @@ import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/errors/failures.dart';
 import 'package:plug_agente/domain/protocol/sql_query_guard.dart';
 
-/// Prepared result metadata supplied by a capable driver. SQL types here are
-/// signed ODBC codes, never the package's result-encoding discriminants.
-final class PreparedColumn {
-  const PreparedColumn({
-    required this.ordinal,
-    required this.name,
-    this.sqlType,
-    this.nativeType,
-    this.nullable,
-    this.size,
-    this.precision,
-    this.scale,
-  });
-  final int ordinal;
-  final String name;
-  final int? sqlType;
-  final String? nativeType;
-  final bool? nullable;
-  final int? size;
-  final int? precision;
-  final int? scale;
-
+// Prepared SQL types are signed ODBC codes, not result-encoding discriminants.
+extension on odbc.PreparedColumnMetadata {
   Map<String, dynamic> toWire() {
     final code = sqlType;
     if (code != null && (code < -32768 || code > 32767)) {
@@ -44,7 +24,8 @@ final class PreparedColumn {
   }
 }
 
-typedef DescribePrepared = Future<List<PreparedColumn>> Function(String connection, String sql);
+typedef DescribePrepared = Future<List<odbc.PreparedColumnMetadata>> Function(String connection, String sql);
+typedef PreparedDescription = ({Future<bool> Function(String connection) supports, DescribePrepared describe});
 
 /// Internal operations on the dedicated, already bound business session.
 final class OdbcGuardedQuery {
@@ -53,6 +34,7 @@ final class OdbcGuardedQuery {
   final String id;
   final Duration Function() remaining;
 
+  static const _sessionReadOnly = "SELECT pg_catalog.set_config('default_transaction_read_only', 'on', false) AS mode";
   static const readOnlyProbe = "SELECT pg_catalog.current_setting('transaction_read_only') AS mode";
   static const anywhereSql = '''
 SELECT q.column_number, q.name, q.domain_name_with_size, q.domain_name,
@@ -73,9 +55,9 @@ ORDER BY column_ordinal''';
       result.outputParamValues.isEmpty &&
       result.rows.length == result.rowCount;
 
-  Future<void> _verifyMode() async {
+  Future<void> _verifyMode([String sql = readOnlyProbe]) async {
     remaining();
-    final proof = (await service.executeQueryNamed(id, readOnlyProbe, const {})).getOrThrow();
+    final proof = (await service.executeQueryNamed(id, sql, const {})).getOrThrow();
     if (!_complete(proof) ||
         proof.rowCount != 1 ||
         proof.columns.length != 1 ||
@@ -87,6 +69,9 @@ ORDER BY column_ordinal''';
   }
 
   Future<QueryResponse> readOnly(Future<QueryResponse> Function() action, {Future<void> Function()? prove}) async {
+    // psqlODBC can wrap SET TRANSACTION in a savepoint. Set the default
+    // on this dedicated connection and still verify the actual transaction twice.
+    if (prove == null) await _verifyMode(_sessionReadOnly);
     final verify = prove ?? _verifyMode;
     remaining();
     final transaction = (await service.beginTransaction(

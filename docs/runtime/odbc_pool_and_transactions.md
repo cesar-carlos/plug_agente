@@ -2,7 +2,7 @@
 
 [ODBC connections](../database/readme.md) · [Troubleshooting](../architecture/QUICKSTART.md) · [Validation](../architecture/odbc_operational_validation_runbook.md)
 
-The agent pins `odbc_fast` **5.1.2** in [pubspec.yaml](../../pubspec.yaml).
+The agent pins `odbc_fast` **5.2.0** in [pubspec.yaml](../../pubspec.yaml).
 The [lockfile](../../pubspec.lock) records the resolved version and package
 hash. [Native setup](../testing/e2e_setup.md#executar) prepares the matching
 library. Earlier versions below identify specific changes or benchmark runs.
@@ -13,6 +13,10 @@ library. Earlier versions below identify specific changes or benchmark runs.
 - [Diagnostics](#diagnostics-snapshot), [counters](#counters-and-metric-keys) and [benchmarks](#benchmarks)
 
 ## Dependency history
+
+Version 5.2.0 exposes prepared query metadata for Unicode psqlODBC.
+The agent uses the published Dart package and the matching release
+library verified by `tool/odbc/prepare_package_native.py`.
 
 Version 5.1.2 fixes native cache lookup under `dart run` and includes the
 5.1.1 timestamp, string and BIT decoding changes. CI and packaging still
@@ -74,10 +78,14 @@ Guarded requests bypass the result cache, pooling, streaming and automatic
 retries. SQL Anywhere and SQL Server reads require the restricted login
 bound to that saved standard connection. Failure to resolve the login
 stops the operation without falling back to the primary account.
-PostgreSQL description stays disabled with the hosted odbc_fast 5.1.2
-dependency. The gateway has no prepared metadata provider in this build.
-Do not override the package path or replace the release DLL. The agent
-must reject unavailable metadata without executing the SELECT.
+For PostgreSQL description the gateway checks `supportsDescribeQuery`
+on the dedicated handle. For both protected PostgreSQL operations
+the agent sets `default_transaction_read_only` on that session only.
+It checks `transaction_read_only` in the actual transaction before and
+after the operation, even when the driver acknowledged the request.
+For description it sets a local statement timeout, calls `describeQuery`,
+checks the source and read-only mode again, then rolls back. Unsupported
+drivers and older DLLs must not trigger an execution fallback.
 
 The agent always boots the async backend.
 

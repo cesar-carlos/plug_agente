@@ -27,6 +27,38 @@ se existir.
 Pelo menos um DSN deve estar definido para rodar os testes ODBC. O teste usa
 o primeiro disponivel na ordem: SQL Anywhere -> SQL Server -> PostgreSQL.
 
+## Descrição no PostgreSQL
+
+O [teste do dispatcher](../../test/integration/odbc_postgresql_description_live_test.dart)
+usa autorização simulada, a DLL publicada e um PostgreSQL descartável.
+Use um banco vazio `e2e`, com psqlODBC Unicode, sem DSN de cliente.
+Crie `public.plug_describe_fixture(id integer primary key, amount numeric(10,2), label varchar(48))`
+com uma linha. Conceda ao usuário de teste apenas leitura da tabela e
+execução de `pg_catalog.pg_control_system()` para verificar a origem.
+
+Defina `RUN_POSTGRES_DESCRIPTION_FIXTURE=true` no processo de teste.
+Em `ODBC_TEST_DSN_POSTGRESQL`, use o prefixo
+`DSN=plugdesc_<12 dígitos hexadecimais minúsculos>;SERVER=127.0.0.1;PORT=<porta>;DATABASE=e2e;`
+seguido das credenciais temporárias e `UseServerSidePrepare=1;Parse=0;`.
+Aponte `ODBC_FAST_NATIVE_LIBRARY` para a DLL verificada pelo
+[preparo nativo](e2e_setup.md#executar).
+
+```powershell
+flutter test --no-pub --tags live test/integration/odbc_postgresql_description_live_test.dart
+```
+
+Para verificar a ausência de execução, ative `log_min_duration_statement=0`
+apenas nesse banco de teste. Filtre o log pelo SELECT de `id, amount, label`.
+Exija um único Parse, sem Bind, Execute ou consulta simples. Use o SELECT
+de `plug_probe` como controle positivo de execução. Os comandos de verificação
+de sessão são esperados. Descarte banco, DSN e credenciais ao terminar.
+
+Na validação local com PostgreSQL 17, psqlODBC Unicode 18.00.0010 x64 e
+`odbc_fast` 5.2.0, o log registrou um Parse para a descrição, sem execução,
+e uma execução para o controle. O teste verificou os metadados, a recusa
+de coluna inexistente sem repetição e o fechamento das três conexões.
+A negociação com um hub remoto fica fora deste teste.
+
 ## Runtime tuning (`odbc_fast`)
 
 Os harnesses E2E que inicializam `odbc.ServiceLocator` usam os mesmos

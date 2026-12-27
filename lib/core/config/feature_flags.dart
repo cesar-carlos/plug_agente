@@ -13,24 +13,24 @@ class FeatureFlags {
   static const _readOnly = 'feature_enable_sql_read_only';
   static const _describe = 'feature_enable_sql_describe_query';
   static String _guardKey(bool describe, DatabaseDriver driver) {
+    // Do not reactivate a preference saved with the experimental DLL.
+    if (describe && driver == DatabaseDriver.postgreSQL) return '${_describe}_postgresql_v1';
     final base = describe ? _describe : _readOnly;
     if (driver == (describe ? DatabaseDriver.sqlServer : DatabaseDriver.postgreSQL)) return base;
     return '${base}_${driver.name}';
   }
 
-  // Only capabilities available in the published dependency may be advertised.
-  static bool supportsGuard(DatabaseDriver driver, {required bool describe}) =>
-      driver != DatabaseDriver.unknown && !(describe && driver == DatabaseDriver.postgreSQL);
+  static bool supportsGuard(DatabaseDriver driver) => driver != DatabaseDriver.unknown;
 
   bool guardedFor(DatabaseDriver driver, {required bool describe}) =>
-      supportsGuard(driver, describe: describe) && (_prefs.getBool(_guardKey(describe, driver)) ?? false);
+      supportsGuard(driver) && (_prefs.getBool(_guardKey(describe, driver)) ?? false);
 
   bool get enableSqlReadOnly => DatabaseDriver.values.any((driver) => guardedFor(driver, describe: false));
   bool get enableSqlDescribeQuery => DatabaseDriver.values.any((driver) => guardedFor(driver, describe: true));
 
   Future<Result<Unit>> saveGuardedQuery({required bool describe, required bool enabled, DatabaseDriver? driver}) async {
     final target = driver ?? (describe ? DatabaseDriver.sqlServer : DatabaseDriver.postgreSQL);
-    if (enabled && !supportsGuard(target, describe: describe)) {
+    if (enabled && !supportsGuard(target)) {
       return Failure(
         failures.ConfigurationFailure.withContext(
           code: 'GUARD_DRIVER',

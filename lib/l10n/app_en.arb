@@ -1835,7 +1835,7 @@
   "dbGuardRemoved": "Account removed. A new account is required for protected reads.",
   "dbGuardReaderError": "Check the dedicated login and password. Do not use the main login, administrative accounts, semicolons or braces.",
   "dbGuardAnywhere": "SQL Anywhere requires DBA.se7e_source_identity. Description uses sa_describe_query. Reads require direct SELECT and quoted identifiers enabled.",
-  "dbGuardPg": "PostgreSQL query description is unavailable with odbc_fast 5.1.2. Protected reads remain available.",
+  "dbGuardPg": "Requires the Unicode psqlODBC driver. Enable the option and reconnect to the hub to test PostgreSQL query description.",
   "dbGuardRestrictedError": "Check the reader, direct SELECT, inherited roles and source identity. Use a local table without computed columns and an authorized token.",
   "dbGuardConditional": "Test required on {engine}",
   "@dbGuardConditional": {"placeholders": {"engine": {"type": "String"}}},

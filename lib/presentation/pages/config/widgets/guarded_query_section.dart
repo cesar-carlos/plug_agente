@@ -325,12 +325,10 @@ class _FeatureCard extends StatelessWidget {
                 Text(describe ? l10n.dbGuardDescription : l10n.dbGuardReadDescription),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  !supported && describe && driver == DatabaseDriver.postgreSQL
+                  describe && driver == DatabaseDriver.postgreSQL
                       ? l10n.dbGuardPg
                       : !supported
-                      ? l10n.dbGuardUnsupported(
-                          describe ? 'SQL Anywhere, SQL Server' : 'SQL Anywhere, SQL Server, PostgreSQL',
-                        )
+                      ? l10n.dbGuardUnsupported('SQL Anywhere, SQL Server, PostgreSQL')
                       : original
                       ? l10n.dbGuardSupported(engine)
                       : l10n.dbGuardConditional(engine),

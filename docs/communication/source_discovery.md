@@ -69,7 +69,8 @@ the reader's permissions, local table ID and database mode before and
 after the SELECT. A mismatch invalidates the result. Descriptions use
 the configured primary account and fail if source identity or metadata
 cannot be confirmed. PostgreSQL checks transaction read-only mode around
-the protected read. Description is disabled with the published 5.1.2 package.
+both protected operations. PostgreSQL description checks Unicode psqlODBC
+support on that same dedicated connection before preparing the query.
 
 O MCP v2 envia `expectedSource: {version: 1, dialect, identityHash}` obtido no
 cadastro. Exige `sourceIdentity: 1` na consulta de capacidades e o hub verifica

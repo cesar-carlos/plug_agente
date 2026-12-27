@@ -18,8 +18,8 @@ import 'package:result_dart/result_dart.dart';
 
 /// Read-only, bounded materialization. No pool, cached rows, DB stream or retry.
 class OdbcVerifiedQuery {
-  const OdbcVerifiedQuery(this.sessions, {this.describePrepared, this.requiredDialect, this.restrictedUser});
-  final DescribePrepared? describePrepared;
+  const OdbcVerifiedQuery(this.sessions, {this.preparedDescription, this.requiredDialect, this.restrictedUser});
+  final PreparedDescription? preparedDescription;
   final OdbcSourceDiscovery sessions;
   final String? requiredDialect;
   final String? restrictedUser;
@@ -44,10 +44,11 @@ class OdbcVerifiedQuery {
         final started = DateTime.now();
         final proof = await OdbcSourceDiscovery.inspectConnection(sessions.service, id, config, database);
         expected?.verify(proof);
+        final metadata = preparedDescription;
         if (requiredDialect != null && requiredDialect != proof.dialect ||
             describe &&
                 !const {'mssql', 'sybase'}.contains(proof.dialect) &&
-                (proof.dialect != 'postgres' || describePrepared == null)) {
+                (proof.dialect != 'postgres' || metadata == null || !await metadata.supports(id))) {
           throw ValidationFailure('Guard unavailable on this engine.');
         }
         RestrictedRead? plan;
@@ -85,7 +86,7 @@ class OdbcVerifiedQuery {
 
           if (describe) {
             final response = proof.dialect == 'postgres'
-                ? await guard.postgresColumns(request, describePrepared!)
+                ? await guard.postgresColumns(request, metadata!.describe)
                 : await guard.describe(request, proof.dialect);
             await confirmSource();
             return response;

@@ -845,7 +845,7 @@ test is specific to that connection, table and account.
 | --- | --- | --- |
 | SQL Anywhere 16/17 (test target) | Bind the text to [sa_describe_query](https://help.sap.com/docs/r/93079d4ba8e44920ae63ffb4def91f5b/17.0.01/en-US/8174bd7b6ce21014b1c9f89d8beb41cb.html) without key expansion. Requires EXECUTE on that procedure. | Dedicated reader, quoted identifiers on, direct SELECT, public catalog and expanded role checks. Both operations require the [provisioned source marker](source_discovery.md#sql-anywhere-uuid-provisionado-pelo-dba). |
 | SQL Server | Bind the statement in a fixed [metadata query](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-describe-first-result-set-transact-sql). Legacy seed `ENABLE_SQL_DESCRIBE_QUERY=true`. | Dedicated reader, matching login and database username, effective database and object permission checks, visible source metadata. |
-| PostgreSQL | Unavailable with published odbc_fast 5.1.2. The switch is disabled. A saved preference from a prototype cannot enable this operation or advertise it on its own. | Verify `transaction_read_only` before and after SELECT. Legacy seed `ENABLE_SQL_READ_ONLY=true`. |
+| PostgreSQL | Requires published odbc_fast 5.2.0, the matching native engine and Unicode psqlODBC on the verified connection. Enable explicitly, including after upgrading from a prototype. | Verify `transaction_read_only` before and after SELECT. Legacy seed `ENABLE_SQL_READ_ONLY=true`. |
 
 SQL Anywhere and SQL Server require a separate account for reads even on
 replicas. Use **Save account** after enabling the option. **Remove account**
@@ -872,14 +872,17 @@ Profile 2.11.2 is unchanged. The [description](schemas/rpc.params.sql-describe-q
 accepts no options or nonempty bindings. Never execute caller SQL to
 discover metadata. The [read](schemas/rpc.params.sql-execute.schema.json)
 rejects `multi_result: true` and `prefer_db_streaming: true`.
-The five available combinations still require acceptance on live test engines.
+Availability is conditional on the actual connection. Test the selected driver before rollout.
 The agent owns the wire limits of 1–1024 columns and 1–256 characters
 per name. Signed ODBC SQL types use `type_system: odbc`. Unknown types
 omit both fields. Never substitute internal result type codes.
-Integrate PostgreSQL description only after a package with prepared
-metadata and its matching native assets have been published and verified.
-Require a positive capability check on the same connection, a read-only
-transaction and driver tests showing no execution of the submitted SELECT.
+PostgreSQL description and protected read are independent. Reconnect
+after changing either flag. The description probe prepares the SELECT
+in a verified read-only transaction. It returns column metadata only.
+The [isolated PostgreSQL test](../../test/integration/odbc_postgresql_description_live_test.dart)
+exercises the dispatcher with synthetic authorization and a dedicated
+loopback DSN. Follow the [fixture setup and server log checks](../testing/e2e_odbc.md#descrição-no-postgresql).
+It does not connect to a remote hub or grant production acceptance.
 
 ```json
 {"jsonrpc":"2.0","id":"d1","method":"sql.describeQuery","params":{"contractVersion":1,"database":"fixture","client_token":"<token>","sql":"SELECT id FROM dbo.orders"}}

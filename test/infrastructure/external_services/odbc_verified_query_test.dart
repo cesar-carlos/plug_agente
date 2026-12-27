@@ -95,7 +95,19 @@ void main() {
       db,
       const Duration(seconds: 3),
     );
-    void postgres({String mode = 'on', bool rollbackFails = false}) {
+    const sessionReadOnly = "SELECT pg_catalog.set_config('default_transaction_read_only', 'on', false) AS mode";
+    void postgres({String mode = 'on', String sessionMode = 'on', bool rollbackFails = false}) {
+      when(() => native.executeQueryNamed(id, sessionReadOnly, const {})).thenAnswer(
+        (_) async => Success(
+          odbc.QueryResult(
+            columns: const ['mode'],
+            rowCount: 1,
+            rows: [
+              [sessionMode],
+            ],
+          ),
+        ),
+      );
       when(
         () => native.beginTransaction(id, accessMode: odbc.TransactionAccessMode.readOnly),
       ).thenAnswer((_) async => const Success(41));
@@ -292,6 +304,7 @@ void main() {
             verify(() => native.executeQueryNamed(id, compiled, any())).called(1);
           }
           verifyNever(() => native.executeQueryNamed(id, raw, any()));
+          verifyNever(() => native.executeQueryNamed(id, sessionReadOnly, any()));
           verify(() => native.rollbackTransaction(id, 41)).called(1);
         });
       }
@@ -303,6 +316,7 @@ void main() {
         {'id': 7},
       ]);
       verifyInOrder([
+        () => native.executeQueryNamed(id, sessionReadOnly, const {}),
         () => native.beginTransaction(id, accessMode: odbc.TransactionAccessMode.readOnly),
         () => native.executeQueryNamed(id, OdbcGuardedQuery.readOnlyProbe, const {}),
         () => native.executeQueryNamed(id, select, const {}),
@@ -310,6 +324,12 @@ void main() {
         () => native.rollbackTransaction(id, 41),
       ]);
       verifyNever(() => native.commitTransaction(any(), any()));
+    });
+    test('an unconfirmed PostgreSQL session default stops before starting a transaction', () async {
+      postgres(sessionMode: 'off');
+      expect((await run(QueryProtection.readOnly)).exceptionOrNull(), isA<domain.ValidationFailure>());
+      verifyNever(() => native.beginTransaction(id, accessMode: odbc.TransactionAccessMode.readOnly));
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
     });
     test('driver ignoring read-only mode is refused before business SQL', () async {
       postgres(mode: 'off');
@@ -333,6 +353,31 @@ void main() {
       verify(() => native.disconnect(id)).called(1);
     });
 
+    OdbcVerifiedQuery withPrepared(DescribePrepared describe, {bool supported = true}) => OdbcVerifiedQuery(
+      sessions,
+      preparedDescription: (
+        supports: (connection) async {
+          expect(connection, id);
+          return supported;
+        },
+        describe: describe,
+      ),
+    );
+
+    test('PostgreSQL refuses an unsupported driver before preparing, starting a transaction or executing', () async {
+      postgres();
+      var attempts = 0;
+      query = withPrepared((_, _) async {
+        attempts++;
+        return [];
+      }, supported: false);
+      expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
+      expect(attempts, 0);
+      verifyNever(() => native.beginTransaction(id, accessMode: odbc.TransactionAccessMode.readOnly));
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+      verifyNever(() => native.executeQueryNamed(id, OdbcGuardedQuery.postgresTimeout, any()));
+    });
+
     void allowTimeout() {
       postgres();
       when(() => native.executeQueryNamed(id, OdbcGuardedQuery.postgresTimeout, any())).thenAnswer((call) async {
@@ -350,12 +395,24 @@ void main() {
       });
     }
 
+    test('driver error during description rolls back without fallback or retry', () async {
+      allowTimeout();
+      var attempts = 0;
+      query = withPrepared((_, _) async {
+        attempts++;
+        throw const odbc.QueryError(message: 'unavailable', sqlState: '42703');
+      });
+      expect((await run(QueryProtection.describe)).isError(), isTrue);
+      expect(attempts, 1);
+      verify(() => native.rollbackTransaction(id, 41)).called(1);
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+    });
+
     test('prepared metadata keeps native SQL types and only known attributes', () async {
       allowTimeout();
-      query = OdbcVerifiedQuery(
-        sessions,
-        describePrepared: (_, _) async => const [
-          PreparedColumn(
+      query = withPrepared(
+        (_, _) async => const [
+          odbc.PreparedColumnMetadata(
             name: 'amount',
             ordinal: 1,
             sqlType: 3,
@@ -364,9 +421,9 @@ void main() {
             scale: 0,
             nullable: false,
           ),
-          PreparedColumn(name: 'label', ordinal: 2, sqlType: -9, size: 64),
-          PreparedColumn(name: 'opaque', ordinal: 3, sqlType: 0),
-          PreparedColumn(name: 'unknown', ordinal: 4),
+          odbc.PreparedColumnMetadata(name: 'label', ordinal: 2, sqlType: -9, size: 64),
+          odbc.PreparedColumnMetadata(name: 'opaque', ordinal: 3, sqlType: 0),
+          odbc.PreparedColumnMetadata(name: 'unknown', ordinal: 4),
         ],
       );
       expect((await run(QueryProtection.describe)).getOrThrow().columnMetadata, [
@@ -387,16 +444,16 @@ void main() {
       verifyNever(() => native.executeQueryNamed(id, select, any()));
     });
 
-    for (final entry in <String, List<PreparedColumn>>{
-      'order': const [PreparedColumn(name: 'a', ordinal: 2)],
-      'name': [PreparedColumn(name: 'a' * 257, ordinal: 1)],
-      'type': const [PreparedColumn(name: 'a', ordinal: 1, sqlType: 32768)],
-      'negative size': const [PreparedColumn(name: 'a', ordinal: 1, size: -1)],
-      'count': List.generate(1025, (i) => PreparedColumn(name: 'a', ordinal: i + 1)),
+    for (final entry in <String, List<odbc.PreparedColumnMetadata>>{
+      'order': const [odbc.PreparedColumnMetadata(name: 'a', ordinal: 2)],
+      'name': [odbc.PreparedColumnMetadata(name: 'a' * 257, ordinal: 1)],
+      'type': const [odbc.PreparedColumnMetadata(name: 'a', ordinal: 1, sqlType: 32768)],
+      'negative size': const [odbc.PreparedColumnMetadata(name: 'a', ordinal: 1, size: -1)],
+      'count': List.generate(1025, (i) => odbc.PreparedColumnMetadata(name: 'a', ordinal: i + 1)),
     }.entries) {
       test('rejects out-of-contract prepared column ${entry.key} and rolls back', () async {
         allowTimeout();
-        query = OdbcVerifiedQuery(sessions, describePrepared: (_, _) async => entry.value);
+        query = withPrepared((_, _) async => entry.value);
         expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
         verify(() => native.rollbackTransaction(id, 41)).called(1);
         verifyNever(() => native.executeQueryNamed(id, select, any()));
@@ -406,16 +463,15 @@ void main() {
     test('PostgreSQL prepares on the verified session and always rolls back', () async {
       allowTimeout();
       var calls = 0;
-      query = OdbcVerifiedQuery(
-        sessions,
-        describePrepared: (connection, sql) async {
+      query = withPrepared(
+        (connection, sql) async {
           expect(connection, id);
           expect(sql, select);
           calls++;
           return calls == 1
               ? const [
-                  PreparedColumn(name: 'id', ordinal: 1, sqlType: 4),
-                  PreparedColumn(name: 'text', ordinal: 2, sqlType: -9),
+                  odbc.PreparedColumnMetadata(name: 'id', ordinal: 1, sqlType: 4),
+                  odbc.PreparedColumnMetadata(name: 'text', ordinal: 2, sqlType: -9),
                 ]
               : [];
         },

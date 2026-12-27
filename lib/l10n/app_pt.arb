@@ -1835,7 +1835,7 @@
   "dbGuardRemoved": "Conta removida. A leitura protegida requer outra conta.",
   "dbGuardReaderError": "Confira a conta exclusiva e a senha. Não use a conta principal, contas administrativas, ponto e vírgula ou chaves.",
   "dbGuardAnywhere": "SQL Anywhere exige a identificação DBA.se7e_source_identity. A descrição usa sa_describe_query. A leitura exige SELECT direto e identificadores entre aspas habilitados.",
-  "dbGuardPg": "Descrição indisponível no PostgreSQL com o pacote odbc_fast 5.1.2. A leitura protegida continua disponível.",
+  "dbGuardPg": "Requer o driver psqlODBC Unicode. Ative a opção e reconecte ao hub para testar a descrição no PostgreSQL.",
   "dbGuardRestrictedError": "Confira a conta de leitura, o SELECT direto, os papéis herdados e a identificação do banco. Use uma tabela local sem colunas calculadas e um token autorizado.",
   "dbGuardConditional": "Disponibilidade sujeita ao teste em {engine}",
   "@dbGuardConditional": {"placeholders": {"engine": {"type": "String"}}},

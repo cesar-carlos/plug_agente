@@ -4383,7 +4383,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dbGuardPg =>
-      'PostgreSQL query description is unavailable with odbc_fast 5.1.2. Protected reads remain available.';
+      'Requires the Unicode psqlODBC driver. Enable the option and reconnect to the hub to test PostgreSQL query description.';
 
   @override
   String get dbGuardRestrictedError =>

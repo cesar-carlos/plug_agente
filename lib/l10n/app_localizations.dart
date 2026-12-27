@@ -8136,7 +8136,7 @@ abstract class AppLocalizations {
   /// No description provided for @dbGuardPg.
   ///
   /// In en, this message translates to:
-  /// **'PostgreSQL query description is unavailable with odbc_fast 5.1.2. Protected reads remain available.'**
+  /// **'Requires the Unicode psqlODBC driver. Enable the option and reconnect to the hub to test PostgreSQL query description.'**
   String get dbGuardPg;
 
   /// No description provided for @dbGuardRestrictedError.

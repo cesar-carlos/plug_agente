@@ -4395,7 +4395,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get dbGuardPg =>
-      'Descrição indisponível no PostgreSQL com o pacote odbc_fast 5.1.2. A leitura protegida continua disponível.';
+      'Requer o driver psqlODBC Unicode. Ative a opção e reconecte ao hub para testar a descrição no PostgreSQL.';
 
   @override
   String get dbGuardRestrictedError =>

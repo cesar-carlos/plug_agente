@@ -206,8 +206,8 @@ void main() {
     await tap(tester, find.text('SQL protegido'));
     expect(find.text('PostgreSQL · fixture'), findsOneWidget);
     expect(tester.widget<ToggleSwitch>(toggles.last).onChanged, isNotNull);
-    expect(tester.widget<ToggleSwitch>(toggles.first).onChanged, isNull);
-    expect(find.textContaining('odbc_fast 5.1.2'), findsOneWidget);
+    expect(tester.widget<ToggleSwitch>(toggles.first).onChanged, isNotNull);
+    expect(find.textContaining('psqlODBC Unicode'), findsOneWidget);
   });
 
   testWidgets('describes only the selected SQL Server table and forgets token', (tester) async {
@@ -320,7 +320,7 @@ void main() {
     });
   }
 
-  testWidgets('a stale PostgreSQL description preference cannot enable a missing driver feature', (tester) async {
+  testWidgets('PostgreSQL requires a fresh opt-in and describes using the authorized metadata probe', (tester) async {
     const key = 'feature_enable_sql_describe_query_postgreSQL';
     await store.setBool(key, true);
     source.config = pg;
@@ -329,27 +329,44 @@ void main() {
     expect(flags.enableSqlDescribeQuery, isFalse);
     expect(flags.guardedFor(DatabaseDriver.postgreSQL, describe: true), isFalse);
     expect(
-      (await flags.saveGuardedQuery(describe: true, enabled: true, driver: DatabaseDriver.postgreSQL)).isError(),
-      isTrue,
-    );
-    expect((await diagnostics.save(GuardedFeature.describe, pg, true)).isError(), isTrue);
-    expect(
       (await diagnostics.run(GuardedFeature.describe, pg, table: 'public.fixture', token: 'local')).isError(),
       isTrue,
     );
     expect(dispatcher.calls, isEmpty);
     expect(tester.widget<ToggleSwitch>(toggles.first).checked, isFalse);
     expect(find.text('Testar descrição'), findsNothing);
-    expect(store.getBool(key), isTrue);
-    await flags.saveGuardedQuery(describe: true, enabled: true, driver: DatabaseDriver.sqlAnywhere);
+    await tap(tester, toggles.first);
+    expect(FeatureFlags(store).guardedFor(DatabaseDriver.postgreSQL, describe: true), isTrue);
     expect(flags.enableSqlDescribeQuery, isTrue);
-    expect(flags.guardedFor(DatabaseDriver.postgreSQL, describe: true), isFalse);
+    expect(flags.guardedFor(DatabaseDriver.sqlServer, describe: true), isFalse);
+    expect(flags.enableSqlReadOnly, isFalse);
+    expect(flags.enableSqlOperations, isFalse);
+    dispatcher.result = const {
+      'contractVersion': 1,
+      'column_metadata': [
+        {'name': 'item', 'ordinal': 1, 'type_system': 'odbc', 'odbc_type': 4},
+      ],
+    };
+    await fill(tester, 'public.fixture');
+    await tap(tester, find.text('Testar descrição'));
+    expect(dispatcher.calls.single.method, 'sql.describeQuery');
+    expect(dispatcher.calls.single.params, {
+      'sql': 'SELECT * FROM public.fixture',
+      'database': 'fixture',
+      'client_token': 'temporary',
+      'contractVersion': 1,
+    });
+    expect(find.text('item · ODBC 4'), findsOneWidget);
+    expect(tester.widget<TextBox>(fields.last).controller!.text, isEmpty);
+    await tap(tester, toggles.first);
+    expect(flags.enableSqlDescribeQuery, isFalse);
+    expect(store.getBool(key), isTrue);
   });
 
   testWidgets('PostgreSQL uses bounded read without business rows', (tester) async {
     source.config = pg;
     await show(tester, pg);
-    expect(tester.widget<ToggleSwitch>(toggles.first).onChanged, isNull);
+    expect(tester.widget<ToggleSwitch>(toggles.first).onChanged, isNotNull);
     await tap(tester, toggles.last);
     await fill(tester, 'public.orders');
     dispatcher.result = read;

@@ -21,6 +21,7 @@ import 'package:plug_agente/domain/repositories/i_connection_pool.dart';
 import 'package:plug_agente/domain/repositories/i_database_gateway.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_database_gateway.dart';
 import 'package:plug_agente/infrastructure/metrics/metrics_collector.dart';
+import 'package:plug_agente/infrastructure/pool/direct_odbc_connection_limiter.dart';
 import 'package:plug_agente/infrastructure/pool/odbc_connection_pool_factory.dart';
 import 'package:plug_agente/infrastructure/repositories/agent_config_query_config_source.dart';
 import 'package:plug_agente/infrastructure/retry/retry_manager.dart';
@@ -86,6 +87,8 @@ class OdbcE2eRpcHarness {
     OdbcE2eSqlDialect dialect, {
     int? poolSize,
     bool useGatewayPoolPolicy = false,
+    FeatureFlags? guardedFlags,
+    DirectOdbcConnectionLimiter? directLimiter,
   }) async {
     final settings = MockOdbcConnectionSettings(
       poolSize: poolSize ?? E2EEnv.odbcPoolSize,
@@ -126,7 +129,8 @@ class OdbcE2eRpcHarness {
       retry,
       metrics,
       settings,
-      featureFlags: useGatewayPoolPolicy ? poolFlags : null,
+      directConnectionLimiter: directLimiter,
+      featureFlags: guardedFlags ?? (useGatewayPoolPolicy ? poolFlags : null),
     );
 
     final preflight = await gateway.testConnection(dsn.trim());
@@ -153,7 +157,21 @@ class OdbcE2eRpcHarness {
       ),
     ).thenAnswer((_) async => const Success(unit));
 
+    if (guardedFlags != null) {
+      when(
+        () => authorize.call(
+          token: 'fixture-description',
+          sql: any(named: 'sql'),
+          requestId: any(named: 'requestId'),
+          method: 'sql.execute.verified',
+          requestDatabase: cfg.databaseName,
+          expectedAgentId: cfg.agentId,
+        ),
+      ).thenAnswer((_) async => const Success(unit));
+    }
     final featureFlags = MockFeatureFlags();
+    when(() => featureFlags.enableSqlDescribeQuery).thenAnswer((_) => guardedFlags?.enableSqlDescribeQuery ?? false);
+    when(() => featureFlags.enableSqlReadOnly).thenAnswer((_) => guardedFlags?.enableSqlReadOnly ?? false);
     when(() => featureFlags.enableClientTokenAuthorization).thenReturn(false);
     when(() => featureFlags.enableClientTokenPolicyIntrospection).thenReturn(true);
     when(() => featureFlags.enableSocketIdempotency).thenReturn(false);

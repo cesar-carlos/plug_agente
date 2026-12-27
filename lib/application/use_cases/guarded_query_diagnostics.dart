@@ -20,8 +20,7 @@ enum GuardedFeature {
   final String extension;
 
   bool supports(Config? config) =>
-      config != null &&
-      FeatureFlags.supportsGuard(DatabaseDriver.fromString(config.driverName), describe: this == describe);
+      config != null && FeatureFlags.supportsGuard(DatabaseDriver.fromString(config.driverName));
 }
 
 typedef GuardedProbe = ({List<String> columns, int rows});

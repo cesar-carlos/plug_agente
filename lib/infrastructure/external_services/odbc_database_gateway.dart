@@ -421,6 +421,10 @@ class OdbcDatabaseGateway
               }
               return OdbcVerifiedQuery(
                 OdbcSourceDiscovery(_service, _connectionStringSource, _connectionManager.directConnectionLimiter),
+                preparedDescription: (
+                  supports: _service.supportsDescribeQuery,
+                  describe: (id, sql) async => (await _service.describeQuery(id, sql)).getOrThrow(),
+                ),
                 restrictedUser: restricted ? target.username : null,
                 requiredDialect: protected
                     ? switch (driver) {
