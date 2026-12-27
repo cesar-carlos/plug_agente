@@ -200,12 +200,14 @@ lib/core/services/tray_manager_service.dart	shell
 lib/core/services/window_manager_service.dart	shell
 lib/core/theme/app_colors.dart	ui
 lib/core/utils/external_url_launcher.dart	settings
+lib/core/utils/json_utf8_budget.dart	socket-log
 lib/core/utils/rpc_wire_map.dart	rpc
 lib/core/utils/sql_rpc_log_payload_compactor.dart	socket-log
 lib/domain/actions/action_execution.dart	definition
 lib/domain/actions/action_failure.dart	execution
 lib/domain/actions/agent_action_captured_output_chunker.dart	execution
 lib/domain/actions/captured_output_utf8_window.dart	execution
+lib/domain/entities/query_request.dart	execute
 lib/domain/protocol/protocol_capabilities.dart	negotiation
 lib/domain/protocol/sql_operation_capability.dart	protected
 lib/domain/repositories/i_auth_service.dart	login
@@ -223,6 +225,7 @@ lib/domain/services/i_update_maintenance_gate.dart	maintenance
 lib/domain/services/i_update_manifest_downloader.dart	manifest
 lib/domain/services/i_update_secrets_snapshot.dart	probation
 lib/domain/services/silent_update_installer.dart	download
+lib/domain/streaming/streaming_wire_chunk.dart	odbc-stream
 lib/domain/use_cases/use_cases.dart	di
 lib/infrastructure/actions/agent_action_path_validation_helpers.dart	action-local
 lib/infrastructure/actions/agent_action_prepare_execution_resolver.dart	action-local

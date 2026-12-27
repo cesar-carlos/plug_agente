@@ -102,6 +102,10 @@ class QueryNormalizerService {
       rewritten[key] = value;
       seen++;
     }
+    if (rewritten != null && rewritten.length < row.length) {
+      // A many-to-one alias rewrite would silently drop a SQL cell.
+      return {for (final original in row.entries) original.key: _normalizeValue(original.value)};
+    }
     return rewritten ?? row;
   }
 
@@ -174,7 +178,7 @@ class QueryNormalizerService {
   }
 
   QueryResponse materializeResponseCells(QueryResponse response) {
-    return _replaceRows(response, _materializeRows);
+    return _replaceRows(response, materializeRows);
   }
 
   bool _needsCellMaterialization(QueryResponse response) {
@@ -203,7 +207,7 @@ class QueryNormalizerService {
     return false;
   }
 
-  List<Map<String, dynamic>> _materializeRows(List<Map<String, dynamic>> rows) {
+  List<Map<String, dynamic>> materializeRows(List<Map<String, dynamic>> rows) {
     return _reuseUnchangedRows(rows, _materializeRow);
   }
 
@@ -231,7 +235,7 @@ class QueryNormalizerService {
     final resultSets = <QueryResultSet>[];
     var resultSetsChanged = false;
     for (final resultSet in response.resultSets) {
-      final rows = rewriteRows(resultSet.rows);
+      final rows = identical(response.data, resultSet.rows) ? data : rewriteRows(resultSet.rows);
       if (identical(rows, resultSet.rows)) {
         resultSets.add(resultSet);
         continue;

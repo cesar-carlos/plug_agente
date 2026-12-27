@@ -1,7 +1,41 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/infrastructure/external_services/transport/payload_log_summarizer.dart';
 
 void main() {
+  test('SQL byte budget is exact across escapes, nested shared lists and the cap', () {
+    final summary = PayloadLogSummarizer(thresholdBytes: 8192);
+    const budget = 2 * 1024 * 1024;
+    final rows = List.generate(64, (i) => <String, dynamic>{'id': i, 'é"\n': '🚀\u0000\n', 'd': -1e-300, 'x': null});
+    final msg = <String, dynamic>{
+      'result': {
+        'rows': rows,
+        'row_count': 64,
+        'sets': [rows, rows],
+      },
+      'pad': '',
+    };
+    expect(summary.exceedsByteBudget(msg, budget), false);
+    final length = utf8.encode(jsonEncode(msg)).length;
+    for (final offset in [-1, 0, 1]) {
+      msg['pad'] = 'x' * (budget - length + offset);
+      expect(summary.exceedsByteBudget(msg, budget), offset > 0);
+    }
+  });
+
+  test('unrecognized map type uses exact measurement for valid JSON', () {
+    final summary = PayloadLogSummarizer(thresholdBytes: 8192);
+    const budget = 2 * 1024 * 1024;
+    final cell = <Object?, Object?>{'name': 'v'};
+    final message = <String, dynamic>{
+      'result': {'rows': List.filled(32, cell)},
+    };
+    expect(summary.exceedsByteBudget(message, budget), false);
+    cell['name'] = 'ç' * (budget ~/ 32);
+    expect(summary.exceedsByteBudget(message, budget), true);
+  });
+
   group('PayloadLogSummarizer.summarize', () {
     test('returns small map untouched without encoding', () {
       final summarizer = PayloadLogSummarizer(thresholdBytes: 16);

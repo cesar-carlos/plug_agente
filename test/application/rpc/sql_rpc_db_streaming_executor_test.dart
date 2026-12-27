@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -46,6 +48,8 @@ class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
   String? lastConnectionString;
   StreamingWireChunk? wireChunk;
   bool? requestedWireOnly;
+  int cancels = 0;
+  List<StreamingWireChunk> batches = [];
 
   @override
   bool get hasActiveStream => false;
@@ -55,6 +59,7 @@ class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
     String? executionId,
     StreamingCancelReason reason = StreamingCancelReason.user,
   }) async {
+    cancels++;
     return const Success(unit);
   }
 
@@ -77,7 +82,11 @@ class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
     lastConnectionString = connectionString;
     requestedWireOnly = columnarWireOnly;
     if (wireChunk case final chunk?) {
-      await onWireChunk!(chunk);
+      if (onWireChunk == null) {
+        await onChunk(chunk.rows);
+      } else {
+        await onWireChunk(chunk);
+      }
       return const Success(unit);
     }
     await onChunk(const <Map<String, dynamic>>[
@@ -96,23 +105,31 @@ class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
     CancellationToken? cancellationToken,
     StreamingCancelReason? Function()? cancellationReasonProvider,
     void Function()? onSetupComplete,
-  }) {
-    throw UnimplementedError();
+  }) async {
+    lastConnectionString = connectionString;
+    for (final batch in batches) {
+      await onWireChunk(batch);
+    }
+    return const Success(unit);
   }
 }
 
 class _AcceptingStreamEmitter implements IRpcStreamEmitter {
   final chunks = <RpcStreamChunk>[];
   int? totalRows;
+  bool accept = true;
+  StreamTerminalStatus? status;
 
   @override
   Future<bool> emitChunk(RpcStreamChunk chunk) async {
+    if (!accept) return false;
     chunks.add(chunk);
     return true;
   }
 
   @override
   Future<void> emitComplete(RpcStreamComplete complete) async {
+    status = complete.terminalStatus;
     totalRows = complete.totalRows;
   }
 }
@@ -149,7 +166,8 @@ SqlRpcMethodHandlerSupport _support() {
           required deadline,
           preparedSql,
         }) async => const Success(unit),
-    effectiveStageTimeout: ({required deadline, required stageBudget}) => stageBudget,
+    effectiveStageTimeout: ({required deadline, required stageBudget}) =>
+        deadline != null && deadline.isBefore(DateTime.now()) ? Duration.zero : stageBudget,
   );
 }
 
@@ -203,6 +221,235 @@ void main() {
     );
   });
 
+  Future<RpcResponse> send(
+    _AcceptingStreamEmitter emitter, {
+    bool multi = false,
+    bool expired = false,
+    int maxRows = 5000,
+    int? maxBytes,
+  }) async {
+    const sql = 'SELECT id FROM users';
+    final attempt = await executor.tryStreamingFromDb(
+      const RpcRequest(jsonrpc: '2.0', method: 'sql.execute', id: 'r', params: {'sql': sql}),
+      QueryRequest(id: 'q', agentId: 'agent-1', query: sql, timestamp: now, expectMultipleResults: multi),
+      sql,
+      emitter,
+      limits: TransportLimits(streamingChunkSize: 2, maxDecodedPayloadBytes: maxBytes),
+      deadline: expired ? DateTime.utc(2000) : null,
+      timeoutMs: 0,
+      negotiatedExtensions: {'streamingResults': true},
+      preferDbStreaming: true,
+      effectiveMaxRows: maxRows,
+    );
+    return attempt.response!;
+  }
+
+  for (final multi in [false, true]) {
+    test('expired budget never enters ODBC (multi $multi)', () async {
+      final r = await send(_AcceptingStreamEmitter(), multi: multi, expired: true);
+      expect(gateway.lastConnectionString, isNull);
+      expect(r.error?.code, RpcErrorCode.queryTimeout);
+    });
+  }
+  test('rejected chunk aborts without counting undelivered rows', () async {
+    gateway.batches = [
+      const StreamingWireChunk(
+        rows: [
+          {'id': 1},
+        ],
+        resultSetIndex: 0,
+      ),
+    ];
+    final emitter = _AcceptingStreamEmitter()..accept = false;
+    final r = await send(emitter);
+    expect(r.error?.code, RpcErrorCode.resultTooLarge);
+    expect(gateway.cancels, 1);
+    expect(emitter.status, StreamTerminalStatus.aborted);
+    expect(emitter.totalRows, 0);
+  });
+
+  test('multi preserves typed cells, result boundaries, continuation and ordered counts', () async {
+    gateway.batches = [
+      StreamingWireChunk(
+        resultSetIndex: 0,
+        rows: [
+          {'v': DateTime.utc(2026)},
+          {
+            'v': Uint8List.fromList([0, 1, 255]),
+          },
+          {'v': null},
+        ],
+      ),
+      const StreamingWireChunk(
+        resultSetIndex: 0,
+        rows: [
+          {'v': 4},
+        ],
+      ),
+      const StreamingWireChunk(rows: [], rowCountOnly: 7),
+      const StreamingWireChunk(
+        resultSetIndex: 1,
+        rows: [
+          {'v': 5},
+        ],
+      ),
+    ];
+    final emitter = _AcceptingStreamEmitter();
+    final r = await send(emitter, multi: true, maxRows: 3);
+    final result = r.result as Map<String, dynamic>;
+    expect(emitter.chunks, isEmpty);
+    expect(emitter.totalRows, isNull);
+    expect(result.containsKey('stream_id'), isFalse);
+    expect(result['truncated'], true);
+    expect(result['rows'], [
+      {'v': '2026-01-01T00:00:00.000Z'},
+      {'v': 'AAH/'},
+      {'v': null},
+    ]);
+    expect(result['affected_rows'], 7);
+    expect(result['result_set_count'], 2);
+    expect(result['item_count'], 3);
+    final items = result['items'] as List<dynamic>;
+    expect(items[1], {'index': 1, 'type': 'row_count', 'affected_rows': 7});
+    expect((items[2] as Map)['rows'], [
+      {'v': 5},
+    ]);
+  });
+  test('oversized columnar batches respect negotiated size and keep null positions', () async {
+    dotenv.loadFromString(envString: 'ODBC_STREAM_COLUMNAR_WIRE=true');
+    addTearDown(dotenv.clean);
+    gateway.wireChunk = const StreamingWireChunk(
+      rows: [],
+      columnar: {
+        'row_count': 3,
+        'columns': [
+          {
+            'name': 'id',
+            'type': 'int32',
+            'values': [1, null, 3],
+          },
+        ],
+      },
+    );
+    final emitter = _AcceptingStreamEmitter();
+    await send(emitter);
+    expect(emitter.chunks.map((c) => c.columnar!['row_count']), [2, 1]);
+    expect(
+      emitter.chunks
+          .map((c) => (c.columnar!['columns'] as List<dynamic>).first as Map<String, dynamic>)
+          .map((c) => c['values']),
+      [
+        [1, null],
+        [3],
+      ],
+    );
+    expect(emitter.totalRows, 3);
+  });
+
+  test('splits oversized row batches without reordering or duplicating rows', () async {
+    final rows = List.generate(5, (i) => <String, dynamic>{'id': i});
+    gateway.wireChunk = StreamingWireChunk(rows: rows);
+    final emitter = _AcceptingStreamEmitter();
+    final response = await send(emitter);
+    expect(response.isSuccess, isTrue);
+    expect(emitter.chunks.map((chunk) => chunk.chunkIndex), [0, 1, 2]);
+    expect(emitter.chunks.map((chunk) => chunk.rows.length), [2, 2, 1]);
+    expect(emitter.chunks.expand((chunk) => chunk.rows), rows);
+    expect(emitter.totalRows, 5);
+  });
+
+  test('multi stops at 65 update counts even without result sets', () async {
+    gateway.batches = List.filled(65, const StreamingWireChunk(rows: [], rowCountOnly: 1));
+    final result = await send(_AcceptingStreamEmitter(), multi: true);
+    expect(result.error?.code, RpcErrorCode.resultTooLarge);
+    expect(gateway.cancels, 1);
+  });
+
+  test('multi rejects a skipped cursor index before delivering any rows', () async {
+    gateway.batches = [const StreamingWireChunk(resultSetIndex: 1, rows: [])];
+    final result = await send(_AcceptingStreamEmitter(), multi: true);
+    expect(result.error?.code, RpcErrorCode.resultTooLarge);
+    expect(gateway.cancels, 1);
+  });
+
+  test('aggregate row budget applies across separate cursors', () async {
+    dotenv.loadFromString(envString: 'SQL_EXECUTE_MATERIALIZED_MAX_ROWS=3');
+    addTearDown(dotenv.clean);
+    gateway.batches = [
+      for (var i = 0; i < 2; i++)
+        StreamingWireChunk(
+          resultSetIndex: i,
+          rows: const [
+            {'id': 1},
+            {'id': 2},
+          ],
+        ),
+    ];
+    final result = await send(_AcceptingStreamEmitter(), multi: true, maxRows: 2);
+    expect(result.error?.code, RpcErrorCode.resultTooLarge);
+    expect(gateway.cancels, 1);
+  });
+
+  test('multi cancels early on metadata overflow even with zero rows', () async {
+    gateway.batches = [
+      StreamingWireChunk(
+        resultSetIndex: 0,
+        rows: const [],
+        columnMetadata: [
+          {'name': 'ç' * 800},
+        ],
+      ),
+    ];
+    final emitter = _AcceptingStreamEmitter();
+    final result = await send(emitter, multi: true, maxBytes: 1024);
+    expect(result.error?.code, RpcErrorCode.resultTooLarge);
+    expect(gateway.cancels, 1);
+    expect(emitter.chunks, isEmpty);
+  });
+
+  test('multi counts repeated rows in the final JSON before returning success', () async {
+    gateway.batches = [
+      StreamingWireChunk(
+        resultSetIndex: 0,
+        rows: [
+          {'a': 'ç' * 210},
+        ],
+      ),
+    ];
+    final emitter = _AcceptingStreamEmitter();
+    final result = await send(emitter, multi: true, maxBytes: 1024);
+    expect(result.error?.code, RpcErrorCode.resultTooLarge);
+    expect(gateway.cancels, 0);
+    expect(emitter.chunks, isEmpty);
+  });
+
+  test('multi rejects a 33rd result set before returning partial results', () async {
+    gateway.batches = List.generate(33, (i) => StreamingWireChunk(resultSetIndex: i, rows: []));
+    final r = await send(_AcceptingStreamEmitter(), multi: true);
+    expect(r.error?.code, RpcErrorCode.resultTooLarge);
+    expect(gateway.cancels, 1);
+  });
+  test('empty multi returns no stream, preserving the empty set', () async {
+    gateway.batches = [const StreamingWireChunk(resultSetIndex: 0, rows: [])];
+    final r = await send(_AcceptingStreamEmitter(), multi: true);
+    expect(r.result, isNot(contains('stream_id')));
+    expect(r.result, containsPair('result_set_count', 1));
+  });
+  test('large multi does not lose the last block under queue pressure', () async {
+    gateway.batches = List.generate(
+      1013,
+      (i) => StreamingWireChunk(
+        resultSetIndex: 0,
+        rows: [
+          {'id': i},
+        ],
+      ),
+    );
+    final emitter = _AcceptingStreamEmitter()..accept = false;
+    final r = await send(emitter, multi: true);
+    expect(r.result, containsPair('row_count', 1013));
+    expect(emitter.chunks, isEmpty);
+  });
   group('SqlRpcDbStreamingExecutor config resolution', () {
     test('uses full config with secure password and hub database override', () async {
       const request = RpcRequest(

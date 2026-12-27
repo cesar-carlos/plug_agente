@@ -9,15 +9,19 @@ import 'package:plug_agente/application/rpc/sql_rpc_stream_terminal_emitter.dart
 import 'package:plug_agente/application/rpc/sql_streaming_connection_string_cache.dart';
 import 'package:plug_agente/application/rpc/sql_streaming_coordinator.dart';
 import 'package:plug_agente/application/services/active_config_resolver.dart';
+import 'package:plug_agente/application/services/query_normalizer_service.dart';
+import 'package:plug_agente/application/validation/query_normalizer.dart';
 import 'package:plug_agente/core/config/feature_flags.dart';
 import 'package:plug_agente/core/config/odbc_stream_columnar_wire_config.dart';
 import 'package:plug_agente/core/config/odbc_stream_wire_only_config.dart';
 import 'package:plug_agente/core/constants/connection_constants.dart';
 import 'package:plug_agente/core/constants/rpc_streaming_constants.dart';
 import 'package:plug_agente/core/utils/batch_odbc_timeout.dart';
+import 'package:plug_agente/core/utils/json_utf8_budget.dart';
 import 'package:plug_agente/core/utils/prepared_sql.dart';
 import 'package:plug_agente/domain/entities/config.dart';
 import 'package:plug_agente/domain/entities/query_request.dart';
+import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/domain/query/prepared_query_execution.dart';
@@ -269,6 +273,9 @@ class SqlRpcDbStreamingExecutor {
         ),
         timeoutMs: timeoutMs,
       );
+      if (queryTimeout != null && queryTimeout <= Duration.zero) {
+        return SqlDbStreamingTryResult(response: _expired(request));
+      }
       final useColumnarWire = isOdbcStreamColumnarWireEnabled();
       final useWireOnly = resolveOdbcStreamWireOnlyEnabled(
         negotiatedExtensions: negotiatedExtensions,
@@ -291,24 +298,36 @@ class SqlRpcDbStreamingExecutor {
         if (effectiveRowCount <= 0) {
           return;
         }
-        totalRows += effectiveRowCount;
-        final currentChunkIndex = chunkIndex++;
-        final accepted = await streamEmitter.emitChunk(
-          RpcStreamChunk(
-            streamId: streamId,
-            requestId: request.id,
-            chunkIndex: currentChunkIndex,
-            rows: hasColumnarPayload ? const <Map<String, dynamic>>[] : chunk,
-            columnMetadata: currentChunkIndex == 0 ? columnMetadata : null,
-            columnar: columnar,
-          ),
-        );
-        if (!accepted) {
-          overflowed = true;
-          await gateway.cancelActiveStream(
-            executionId: executionId,
-            reason: StreamingCancelReason.backpressureOverflow,
+        final size = limits.streamingChunkSize > 0
+            ? limits.streamingChunkSize
+            : TransportLimits.defaultStreamingChunkSize;
+        for (var start = 0; start < effectiveRowCount && !overflowed; start += size) {
+          final end = (start + size).clamp(0, effectiveRowCount);
+          final split = effectiveRowCount > size;
+          final accepted = await streamEmitter.emitChunk(
+            RpcStreamChunk(
+              streamId: streamId,
+              requestId: request.id,
+              chunkIndex: chunkIndex,
+              rows: hasColumnarPayload
+                  ? const []
+                  : split
+                  ? chunk.sublist(start, end)
+                  : chunk,
+              columnMetadata: chunkIndex == 0 ? columnMetadata : null,
+              columnar: hasColumnarPayload && split ? _sliceColumnar(columnar, start, end) : columnar,
+            ),
           );
+          if (accepted) {
+            totalRows += end - start;
+            chunkIndex++;
+          } else {
+            overflowed = true;
+            await gateway.cancelActiveStream(
+              executionId: executionId,
+              reason: StreamingCancelReason.backpressureOverflow,
+            );
+          }
         }
       }
 
@@ -514,8 +533,9 @@ class SqlRpcDbStreamingExecutor {
 
     final streamId = 'stream-${queryRequest.id}';
     final executionId = _uuid.v4();
-    var totalRows = 0;
-    var chunkIndex = 0;
+    // A flat rpc:chunk has no ordered result-set or update-count boundary.
+    // Fetch incrementally but return the existing bounded multi-result envelope.
+    final buffer = _MultiResultBuffer(effectiveMaxRows, limits.maxDecodedPayloadBytes);
     final activeStreamExecution = _sqlStreamingCoordinator.markStarted(
       streamId: streamId,
       requestId: request.id?.toString(),
@@ -531,27 +551,19 @@ class SqlRpcDbStreamingExecutor {
         ),
         timeoutMs: timeoutMs,
       );
+      if (queryTimeout != null && queryTimeout <= Duration.zero) return _expired(request);
       final streamResult = await gateway.executeMultiResultQueryStream(
         sql.trim(),
         connectionString,
-        (wireChunk) async {
-          if (wireChunk.rowCountOnly != null) {
-            return;
+        (chunk) async {
+          if (buffer.overflowed) return;
+          buffer.add(chunk);
+          if (buffer.overflowed) {
+            await gateway.cancelActiveStream(
+              executionId: executionId,
+              reason: StreamingCancelReason.backpressureOverflow,
+            );
           }
-          totalRows += wireChunk.rows.length;
-          await streamEmitter.emitChunk(
-            RpcStreamChunk(
-              streamId: streamId,
-              requestId: request.id,
-              chunkIndex: chunkIndex++,
-              rows: wireChunk.rows,
-              columnMetadata: wireChunk.resultSetIndex == 0 && wireChunk.rows.isNotEmpty
-                  ? wireChunk.rows.first.keys
-                        .map((name) => <String, dynamic>{'name': name, 'result_set_index': wireChunk.resultSetIndex})
-                        .toList()
-                  : null,
-            ),
-          );
         },
         executionId: executionId,
         queryTimeout: queryTimeout,
@@ -559,15 +571,9 @@ class SqlRpcDbStreamingExecutor {
         cancellationReasonProvider: () => activeStreamExecution.cancelReason,
       );
 
+      if (buffer.overflowed) return _multiTooLarge(request);
       if (streamResult.isError()) {
         final failure = streamResult.exceptionOrNull()! as domain.Failure;
-        await _terminalEmitter.emitTerminalComplete(
-          streamEmitter: streamEmitter,
-          streamId: streamId,
-          requestId: request.id,
-          totalRows: totalRows,
-          status: StreamTerminalStatus.error,
-        );
         final rpcError = FailureToRpcErrorMapper.map(
           failure,
           instance: request.id?.toString(),
@@ -582,40 +588,61 @@ class SqlRpcDbStreamingExecutor {
         return RpcResponse.error(id: request.id, error: rpcError);
       }
 
-      final startedAtIso = SqlExecuteResultMapper.executionTimestampUtcIso(queryRequest.timestamp.toUtc());
-      final finishedAtIso = SqlExecuteResultMapper.executionTimestampUtcIso(DateTime.now().toUtc());
-      await streamEmitter.emitComplete(
-        RpcStreamComplete(
-          streamId: streamId,
-          requestId: request.id,
-          totalRows: totalRows,
-          affectedRows: totalRows,
-          executionId: executionId,
-          startedAt: startedAtIso,
-          finishedAt: finishedAtIso,
-        ),
+      final response = buffer.build(queryRequest, executionId);
+      final payload = const SqlExecuteResultMapper().buildExecuteResultData(
+        response,
+        startedAt: queryRequest.timestamp,
+        finishedAt: response.timestamp,
+        limitedRows: response.data,
+        wasTruncated: response.wasTruncated,
+        sqlHandlingMode: queryRequest.sqlHandlingMode,
+        effectiveMaxRows: effectiveMaxRows,
+        forceMultiResultEnvelope: true,
       );
+      final reply = RpcResponse.success(id: request.id, result: payload);
+      if (jsonUtf8BytesWithinBudget(reply.toJson(), limits.maxDecodedPayloadBytes) == null) {
+        return _multiTooLarge(request);
+      }
       _dispatchMetrics?.recordSqlExecuteStreamingFromDbResponse();
-      return RpcResponse.success(
-        id: request.id,
-        result: {
-          'stream_id': streamId,
-          'execution_id': executionId,
-          'started_at': startedAtIso,
-          'finished_at': finishedAtIso,
-          'sql_handling_mode': queryRequest.sqlHandlingMode.name,
-          'max_rows_handling': 'response_truncation',
-          'effective_max_rows': effectiveMaxRows,
-          'rows': <Map<String, dynamic>>[],
-          'row_count': 0,
-          'affected_rows': totalRows,
-          'multi_result': true,
-        },
-      );
+      return reply;
     } finally {
       _sqlStreamingCoordinator.markFinished(activeStreamExecution);
     }
   }
+
+  static Map<String, dynamic> _sliceColumnar(Map<String, dynamic> batch, int start, int end) => {
+    ...batch,
+    'row_count': end - start,
+    'columns': [
+      for (final column in (batch['columns'] as List<dynamic>).cast<Map<String, dynamic>>())
+        {...column, 'values': (column['values'] as List<dynamic>).sublist(start, end)},
+    ],
+  };
+
+  RpcResponse _multiTooLarge(RpcRequest request) => RpcResponse.error(
+    id: request.id,
+    error: RpcError(
+      code: RpcErrorCode.resultTooLarge,
+      message: RpcErrorCode.getMessage(RpcErrorCode.resultTooLarge),
+      data: RpcErrorCode.buildErrorData(
+        code: RpcErrorCode.resultTooLarge,
+        technicalMessage: 'Multi-result response exceeds delivery limits. Execution may have occurred. Do not replay.',
+        correlationId: request.id?.toString(),
+      ),
+    ),
+  );
+
+  RpcResponse _expired(RpcRequest request) => RpcResponse.error(
+    id: request.id,
+    error: FailureToRpcErrorMapper.map(
+      domain.QueryExecutionFailure.withContext(
+        message: 'Streaming SQL budget expired before dispatch',
+        context: const {'timeout': true, 'timeout_stage': 'sql', 'stage': 'query'},
+      ),
+      instance: request.id?.toString(),
+      useTimeoutByStage: _featureFlags.enableSocketTimeoutByStage,
+    ),
+  );
 
   Future<Config?> _resolveStreamingConfig({
     required ActiveConfigResolver? configResolver,
@@ -642,5 +669,100 @@ class SqlRpcDbStreamingExecutor {
       return (await legacyRepository.getCurrentConfig()).getOrNull();
     }
     return null;
+  }
+}
+
+/// Retains at most the requested rows per cursor and applies aggregate bounds
+/// before publishing anything. Repeated native batches share one cursor.
+final class _MultiResultBuffer {
+  _MultiResultBuffer(this.maxRows, int maxBytes)
+    : _remaining = maxBytes.clamp(0, ConnectionConstants.sqlExecuteMaterializedMaxEstimatedBytes);
+  final int maxRows;
+  int _remaining;
+  final _sets = <List<Map<String, dynamic>>>[];
+  final _metadata = <List<Map<String, dynamic>>?>[];
+  final _order = <({int? set, int? count})>[];
+  final _normalizer = QueryNormalizerService(QueryNormalizer());
+  bool overflowed = false;
+  bool _truncated = false;
+  int _retained = 0;
+  int? _affected;
+
+  bool _reserve(Object value) {
+    final bytes = jsonUtf8BytesWithinBudget(value, _remaining);
+    if (bytes == null) {
+      overflowed = true;
+      return false;
+    }
+    _remaining -= bytes;
+    return true;
+  }
+
+  void add(StreamingWireChunk chunk) {
+    final count = chunk.rowCountOnly;
+    if (count != null) {
+      if (_order.length >= 64) {
+        overflowed = true;
+        return;
+      }
+      _order.add((set: null, count: count));
+      _affected = (_affected ?? 0) + count;
+      return;
+    }
+    final index = chunk.resultSetIndex ?? 0;
+    if (index == _sets.length) {
+      if (_sets.length >= 32 || _order.length >= 64) {
+        overflowed = true;
+        return;
+      }
+      final metadata = chunk.columnMetadata;
+      if (metadata != null && !_reserve(metadata)) return;
+      _sets.add([]);
+      _metadata.add(chunk.columnMetadata);
+      _order.add((set: index, count: null));
+    }
+    if (index != _sets.length - 1 || index < 0) {
+      overflowed = true;
+      return;
+    }
+    final target = _sets[index];
+    final available = maxRows - target.length;
+    if (chunk.rows.length > available) _truncated = true;
+    if (available <= 0) return;
+    final rows = chunk.rows.length <= available ? chunk.rows : chunk.rows.sublist(0, available);
+    _retained += rows.length;
+    if (_retained > ConnectionConstants.sqlExecuteMaterializedMaxRows) {
+      overflowed = true;
+      return;
+    }
+    // Preserve the original names and whitespace of the direct DB path.
+    final converted = _normalizer.materializeRows(rows);
+    if (_reserve(converted)) target.addAll(converted);
+  }
+
+  QueryResponse build(QueryRequest request, String executionId) {
+    final sets = [
+      for (final (i, rows) in _sets.indexed)
+        QueryResultSet(index: i, rows: rows, rowCount: rows.length, columnMetadata: _metadata[i]),
+    ];
+    final items = [
+      for (final (i, item) in _order.indexed)
+        if (item.set case final index?)
+          QueryResponseItem.resultSet(index: i, resultSet: sets[index])
+        else
+          QueryResponseItem.rowCount(index: i, rowCount: item.count),
+    ];
+    return QueryResponse(
+      id: executionId,
+      requestId: request.id,
+      agentId: request.agentId,
+      data: sets.firstOrNull?.rows ?? const [],
+      columnMetadata: sets.firstOrNull?.columnMetadata,
+      affectedRows: _affected,
+      wasTruncated: _truncated,
+      timestamp: DateTime.now(),
+      resultSets: sets,
+      items: items,
+    );
   }
 }

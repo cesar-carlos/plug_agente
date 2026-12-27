@@ -39,6 +39,34 @@ void main() {
       expect(response.columnMetadata?.map((c) => c['name']).toList(), ['id', 'name']);
     });
 
+    test('limits single-result conversion and preserves truncation and metadata', () {
+      for (final cap in [1, 2, 3]) {
+        final response = OdbcQueryResponseFactory.fromSingleResult(
+          QueryRequest(
+            id: 'q',
+            agentId: 'a',
+            query: 'SELECT id FROM t',
+            timestamp: DateTime.utc(2026),
+            materializedRowLimit: cap,
+          ),
+          const QueryResult(
+            columns: ['id'],
+            rows: [
+              [null],
+              [2],
+            ],
+            rowCount: 2,
+          ),
+        );
+        expect(response.data, [
+          {'id': null},
+          if (cap >= 2) {'id': 2},
+        ]);
+        expect(response.wasTruncated, cap < 2);
+        expect(response.columnMetadata?.single['name'], 'id');
+      }
+    });
+
     test('reports affectedRows from rowCount for DML', () {
       final response = OdbcQueryResponseFactory.fromSingleResult(
         _request('UPDATE users SET name = ?'),

@@ -62,6 +62,11 @@ Cross-references:
 
 The agent always boots the async backend.
 
+For an ordinary unpaginated single result, the RPC projection limit applies
+after ODBC returns and before row-map allocation. It preserves metadata,
+affected-row counts and the truncation flag. It never rewrites SQL or limits
+work on the server. Verified sources and pagination keep their own checks.
+
 ```dart
 odbcWorkerLocator.initialize(
   profile: odbcUsageProfile,
@@ -457,6 +462,12 @@ batched decode. The executor counts the representation delivered by the
 gateway. If the driver returns row maps despite a columnar-only preference,
 forward those rows and include them in the stream total. A genuinely empty
 result still returns without a stream ID.
+
+Reject expired budgets before dispatch, including time spent acquiring the
+connection. Count only admitted rows. Split oversized column vectors on
+the same boundaries, preserving null positions. For multiple cursors keep
+the first batch's metadata and read continuations into a bounded response
+as described in the [wire contract](../communication/socket_communication_standard.md#request-sqlexecute).
 
 Shared policy:
 

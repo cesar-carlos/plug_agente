@@ -120,6 +120,11 @@ class OdbcStreamingGateway
   final OdbcRuntimeLifecycle _runtimeLifecycle;
   final Map<String, OdbcStreamingActiveConnection> _activeStreams = <String, OdbcStreamingActiveConnection>{};
   final ConnectionCircuitBreakerCache _circuitBreakers;
+  domain.QueryExecutionFailure _expiredBudget() => domain.QueryExecutionFailure.withContext(
+    message: 'Streaming SQL budget expired before dispatch',
+    context: const {'timeout': true, 'timeout_stage': 'sql', 'stage': 'query'},
+  );
+
   static const Duration _defaultCancelDisconnectTimeout = Duration(seconds: 8);
   final OdbcAdaptiveBufferCache _adaptiveBufferCache = OdbcAdaptiveBufferCache();
 
@@ -181,6 +186,8 @@ class OdbcStreamingGateway
   }) async {
     final emitColumnarWire = onWireChunk != null && isOdbcStreamColumnarWireEnabled();
     final skipRowMaterialization = emitColumnarWire && columnarWireOnly;
+    if (queryTimeout != null && queryTimeout <= Duration.zero) return Failure(_expiredBudget());
+    final setupClock = Stopwatch()..start();
     final initResult = await _ensureInitialized();
     if (initResult.isError()) {
       final initFailure = initResult.exceptionOrNull();
@@ -293,6 +300,14 @@ class OdbcStreamingGateway
       );
     }
 
+    if (queryTimeout != null && setupClock.elapsed >= queryTimeout) {
+      try {
+        await _cancelCoordinator.safeDisconnect(connection.id);
+      } finally {
+        directLease.release();
+      }
+      return Failure(_expiredBudget());
+    }
     final streamExecutionId = executionId ?? connection.id;
     if (cancellationToken?.isCancelled ?? false) {
       await _cancelCoordinator.safeDisconnect(connection.id);
@@ -471,6 +486,8 @@ class OdbcStreamingGateway
     StreamingCancelReason? Function()? cancellationReasonProvider,
     void Function()? onSetupComplete,
   }) async {
+    if (queryTimeout != null && queryTimeout <= Duration.zero) return Failure(_expiredBudget());
+    final setupClock = Stopwatch()..start();
     final initResult = await _ensureInitialized();
     if (initResult.isError()) {
       final initFailure = initResult.exceptionOrNull();
@@ -575,6 +592,14 @@ class OdbcStreamingGateway
         ),
       );
     }
+    if (queryTimeout != null && setupClock.elapsed >= queryTimeout) {
+      try {
+        await _cancelCoordinator.safeDisconnect(connection.id);
+      } finally {
+        directLease.release();
+      }
+      return Failure(_expiredBudget());
+    }
     final streamExecutionId = executionId ?? connection.id;
     final activeStream = OdbcStreamingActiveConnection(
       executionId: streamExecutionId,
@@ -620,6 +645,9 @@ class OdbcStreamingGateway
               await onWireChunk(
                 StreamingWireChunk(
                   rows: rows,
+                  columnMetadata: item.isContinuationBatch
+                      ? null
+                      : OdbcGatewayQueryResultMapper.buildColumnMetadata(item.resultSet!),
                   resultSetIndex: resultSetIndex,
                   multiResultItemIndex: currentItemIndex,
                 ),

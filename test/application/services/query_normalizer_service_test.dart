@@ -9,6 +9,40 @@ import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 
 void main() {
+  test('managed names that collide keep all original keys and normalized cells', () {
+    final service = QueryNormalizerService(QueryNormalizer());
+    for (final row in [
+      {'Produto A': ' alpha ', 'produto_a': 'beta'},
+      {'produto_a': 'beta', 'Produto A': ' alpha '},
+    ]) {
+      expect(service.normalizeRows([row]).single, {'Produto A': 'alpha', 'produto_a': 'beta'});
+    }
+  });
+
+  test('normalizes a shared primary list once and keeps item references aligned', () async {
+    final service = QueryNormalizerService(QueryNormalizer());
+    const set = QueryResultSet(
+      index: 0,
+      rowCount: 1,
+      rows: [
+        {'Id ': 1},
+      ],
+    );
+    final q = QueryResponse(
+      id: 'r',
+      requestId: 'q',
+      agentId: 'a',
+      data: set.rows,
+      timestamp: DateTime.utc(2026),
+      resultSets: [set],
+      items: const [QueryResponseItem.resultSet(index: 0, resultSet: set)],
+    );
+    final normalized = await service.normalizeAsync(q);
+    expect(normalized.data.single, {'id': 1});
+    expect(normalized.resultSets.single.rows, same(normalized.data));
+    expect(normalized.items.single.resultSet, same(normalized.resultSets.single));
+  });
+
   group('QueryNormalizerService.normalizeAsync', () {
     test('should normalize small result sets on the calling isolate', () async {
       final service = QueryNormalizerService(QueryNormalizer());

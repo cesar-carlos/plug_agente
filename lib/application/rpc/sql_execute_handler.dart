@@ -252,6 +252,7 @@ class SqlExecuteHandler {
       timestamp: DateTime.now(),
       pagination: pagination,
       expectMultipleResults: multiResultRequested,
+      materializedRowLimit: pagination == null && !multiResultRequested && expectedSource == null ? maxRows : null,
       sqlHandlingMode: sqlHandlingMode,
       sourceRpcRequestId: request.id?.toString(),
       expectedSource: expectedSource,
@@ -396,29 +397,29 @@ class SqlExecuteHandler {
               effectiveMaxRows: maxRows,
               limits: limits,
             );
-            final promotedByPayloadVolume =
-                !multiResultRequested &&
-                pagination == null &&
-                SqlValidator.validateSelectQuery(prepared.stripped).isSuccess() &&
-                _materializedStreamingPromotionPolicy.shouldPromote(
-                  rows: limitedRows,
-                  limits: limits,
-                );
-            final useStreaming =
+            // Do not scan SQL and rows if volume cannot affect the decision.
+            final canStream =
                 _featureFlags.enableSocketStreamingChunks &&
                 streamEmitter != null &&
                 !request.isNotification &&
                 pagination == null &&
+                !multiResultRequested &&
                 !responseForWire.hasMultiResult &&
-                (limitedRows.length > limits.streamingRowThreshold || promotedByPayloadVolume) &&
                 !avoidMaterializedStreaming;
+            final byRowCount = limitedRows.length > limits.streamingRowThreshold;
+            final promotedByPayloadVolume =
+                canStream &&
+                !byRowCount &&
+                SqlValidator.validatePreparedSelectQuery(prepared).isSuccess() &&
+                _materializedStreamingPromotionPolicy.shouldPromote(rows: limitedRows, limits: limits);
+            final useStreaming = canStream && (byRowCount || promotedByPayloadVolume);
 
             if (!useStreaming && avoidMaterializedStreaming && limitedRows.length > limits.streamingRowThreshold) {
               _dispatchMetrics?.recordSqlExecuteDbStreamingSkipped('materialized_streaming_avoided');
             }
 
             if (useStreaming) {
-              if (promotedByPayloadVolume && limitedRows.length <= limits.streamingRowThreshold) {
+              if (promotedByPayloadVolume) {
                 _dispatchMetrics?.recordSqlExecuteMaterializedPromotionToStreaming();
               }
               final streamingFallbackGuard = _materializedResultPolicy.rejectIfMaterializedStreamingFallbackUnsafe(

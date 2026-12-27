@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:plug_agente/core/constants/connection_constants.dart';
+import 'package:plug_agente/core/utils/json_utf8_budget.dart';
+
 /// Truncates payloads above a UTF-8 byte budget when shipping them to the
 /// message tracer; below the budget the original object is returned untouched
 /// so logs preserve diagnostic detail.
@@ -27,12 +30,7 @@ class PayloadLogSummarizer {
       return data;
     }
     try {
-      final sink = _Utf8BudgetSink(thresholdBytes);
-      final jsonSink = JsonUtf8Encoder().startChunkedConversion(sink);
-      jsonSink.add(data);
-      jsonSink.close();
-      return data;
-    } on _PayloadUtf8BudgetExceeded {
+      if (jsonUtf8BytesWithinBudget(data, thresholdBytes) != null) return data;
       return <String, Object?>{
         '_log': 'payload_summary',
         'direction': direction,
@@ -54,14 +52,18 @@ class PayloadLogSummarizer {
     if (budgetBytes <= 0) {
       return false;
     }
+    // This shortcut only proves that a response fits. Never use a size
+    // estimate to skip validation or reject a payload.
+    if (budgetBytes == ConnectionConstants.socketOutgoingContractValidationMaxBytes &&
+        payload is Map<String, dynamic> &&
+        payload['result'] is Map<String, dynamic>) {
+      final rows = (payload['result'] as Map<String, dynamic>)['rows'];
+      if (rows is List && rows.length >= 32 && rows.length <= 2500 && _JsonBound(budgetBytes).fits(payload)) {
+        return false;
+      }
+    }
     try {
-      final sink = _Utf8BudgetSink(budgetBytes);
-      final jsonSink = JsonUtf8Encoder().startChunkedConversion(sink);
-      jsonSink.add(payload);
-      jsonSink.close();
-      return false;
-    } on _PayloadUtf8BudgetExceeded {
-      return true;
+      return jsonUtf8BytesWithinBudget(payload, budgetBytes) == null;
     } on Object {
       return false;
     }
@@ -96,24 +98,44 @@ class PayloadLogSummarizer {
   }
 }
 
-class _PayloadUtf8BudgetExceeded implements Exception {
-  const _PayloadUtf8BudgetExceeded();
-}
+/// Local to a single synchronous measurement. Charge the comma even after the
+/// last entry and allow a six-byte escape for each UTF-16 code unit.
+final class _JsonBound {
+  _JsonBound(this.budget);
+  final int budget;
+  final _keys = <String, int>{};
+  final _lists = Map<List<dynamic>, int>.identity();
 
-class _Utf8BudgetSink extends ByteConversionSinkBase {
-  _Utf8BudgetSink(this.budgetBytes);
+  bool fits(Object? value) => _bound(value, budget, 0) <= budget;
 
-  final int budgetBytes;
-  int _total = 0;
-
-  @override
-  void add(List<int> chunk) {
-    _total += chunk.length;
-    if (_total > budgetBytes) {
-      throw const _PayloadUtf8BudgetExceeded();
+  int _bound(Object? value, int remaining, int depth) {
+    if (depth > 32 || remaining < 0) return budget + 1;
+    if (value == null) return 4;
+    if (value is String) return 2 + 6 * value.length;
+    if (value is bool) return 5;
+    if (value is int) return 20;
+    if (value is double && value.isFinite) return 32;
+    var size = 2;
+    if (value is List<dynamic>) {
+      final cached = _lists[value];
+      if (cached != null) return cached;
+      for (final item in value) {
+        size += 1 + _bound(item, remaining - size, depth + 1);
+        if (size > remaining) return budget + 1;
+      }
+      if (value.length > 16) _lists[value] = size;
+      return size;
     }
+    if (value is Map<String, dynamic>) {
+      for (final entry in value.entries) {
+        final key = entry.key;
+        if (key.length > 1024 || _keys.length > 1024) return budget + 1;
+        final cost = _keys[key] ??= utf8.encode(jsonEncode(key)).length + 2;
+        size += cost + _bound(entry.value, remaining - size, depth + 1);
+        if (size > remaining) return budget + 1;
+      }
+      return size;
+    }
+    return budget + 1;
   }
-
-  @override
-  void close() {}
 }

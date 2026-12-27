@@ -21,6 +21,7 @@ class QueryRequest {
     this.clientToken,
     this.pagination,
     this.expectMultipleResults = false,
+    this.materializedRowLimit,
     this.sqlHandlingMode = SqlHandlingMode.managed,
     this.sourceRpcRequestId,
     this.expectedSource,
@@ -44,6 +45,9 @@ class QueryRequest {
   final String? clientToken;
   final QueryPaginationRequest? pagination;
   final bool expectMultipleResults;
+
+  /// Projection cap after ODBC returns, never an instruction to rewrite SQL.
+  final int? materializedRowLimit;
   final SqlHandlingMode sqlHandlingMode;
 
   bool get preserveSql => sqlHandlingMode == SqlHandlingMode.preserve;

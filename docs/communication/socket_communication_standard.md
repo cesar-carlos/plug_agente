@@ -516,10 +516,12 @@ Contratos: `RpcStreamChunk`, `RpcStreamComplete`, `RpcStreamPull` em
 `lib/domain/protocol/rpc_stream.dart`.
 
 Direct DB streaming supports eligible non-paginated SELECTs with named
-parameters through the streaming parameter preparer. Multi-result streaming
-is also implemented for requests without named parameters; pagination and
-multi-result named parameters remain excluded. An empty DB-streamed result
-returns a unary result with `rows: []`, without creating a stream.
+parameters through the streaming parameter preparer. For `multi_result` without
+named parameters or pagination the agent can fetch
+ODBC batches directly. Flat chunks cannot convey all cursor boundaries and
+ordered update counts. The agent returns one bounded response containing
+`result_sets` and `items`. Empty results create no stream. Never replay a
+statement after a delivery failure.
 
 When `ODBC_STREAM_COLUMNAR_WIRE` is enabled, a chunk can carry `rows: []` and
 `columnar: { row_count, columns: [{ name, type, values }] }`. Supported column
@@ -857,6 +859,13 @@ SQL Server). Integradores (ex.: plug_server) devem enviar apenas `sql` +
 gerenciada para paginacao. Nao pode ser combinado com `page`, `page_size`
 ou `cursor`.
 - `options.preserve_sql`: alias legado para `execution_mode: "preserve"`.
+Managed normalization preserves original column names in a row when two
+names would map to the same key. The direct multi-result path keeps original
+names and whitespace, converts dates to ISO 8601 and binary cells to Base64.
+It applies `max_rows` per cursor and marks truncation. Exceeding the aggregate
+materialization budget, the decoded size limit or the schema limits of 32
+sets and 64 items fails delivery. The statement may already have run.
+
 - `options.multi_result`: habilita retorno explicito de multiplos result sets
 e row counts em `result.result_sets` e `result.items`. Nao pode ser combinado
 com paginacao nem com `params` nomeados. Com autorizacao por token ativa, cada
@@ -2207,6 +2216,13 @@ require version 1 on both peers. Neither `api_version` nor `rpc.discover` enable
 these extensions implicitly.
 
 ### Relay correlation and batch delivery
+
+For SQL responses with 32 to 2500 primary rows, a conservative upper
+bound can prove the response fits the outgoing validation budget. Uncertain
+sizes still use the exact UTF-8 counter. The same counter bounds retained
+multi-result batches, including column metadata, and checks the full JSON
+envelope without storing an encoded copy. Only the exact counter can trigger
+the existing large-payload exception.
 
 The dashboard keeps the stream and request IDs, chunk index and row count
 before applying the log size limit. It omits cell data and reads

@@ -50,6 +50,51 @@ void main() {
       );
     });
 
+    test('expired streaming timeout never initializes the driver', () async {
+      for (final result in [
+        await gateway.executeQueryStream('SELECT 1', 'DSN=Test', (_) async {}, queryTimeout: Duration.zero),
+        await gateway.executeMultiResultQueryStream('SELECT 1', 'DSN=Test', (_) async {}, queryTimeout: Duration.zero),
+      ]) {
+        expect(result.exceptionOrNull(), isA<domain.QueryExecutionFailure>());
+        expect((result.exceptionOrNull()! as domain.Failure).context['timeout'], true);
+      }
+      verifyNever(() => mockService.initialize());
+    });
+
+    test('connection acquisition consumes the query budget and releases the lease before dispatch', () async {
+      when(() => mockService.initialize()).thenAnswer((_) async => const Success(unit));
+      when(() => mockService.connect(any(), options: any(named: 'options'))).thenAnswer((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return Success(Connection(id: 'late', connectionString: 'DSN=Test', createdAt: DateTime.now(), isActive: true));
+      });
+      when(() => mockService.disconnect('late')).thenAnswer((_) async => const Success(unit));
+      const timeout = Duration(milliseconds: 1);
+      for (final result in [
+        await gateway.executeQueryStream('SELECT 1', 'DSN=Test', (_) async {}, queryTimeout: timeout),
+        await gateway.executeMultiResultQueryStream('SELECT 1', 'DSN=Test', (_) async {}, queryTimeout: timeout),
+      ]) {
+        expect(result.exceptionOrNull(), isA<domain.QueryExecutionFailure>());
+        expect((result.exceptionOrNull()! as domain.Failure).context['timeout'], true);
+      }
+      verify(() => mockService.disconnect('late')).called(2);
+      verifyNever(
+        () => mockService.streamQuery(
+          'late',
+          any(),
+          fetchSize: any(named: 'fetchSize'),
+          chunkSize: any(named: 'chunkSize'),
+        ),
+      );
+      verifyNever(
+        () => mockService.streamQueryMultiBatches(
+          'late',
+          any(),
+          fetchSize: any(named: 'fetchSize'),
+          chunkSize: any(named: 'chunkSize'),
+        ),
+      );
+    });
+
     test('should split streamed rows by fetchSize', () async {
       final controller = StreamController<Result<QueryResult>>();
       final receivedChunks = <List<Map<String, dynamic>>>[];

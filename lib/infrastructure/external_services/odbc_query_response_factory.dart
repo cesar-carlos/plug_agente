@@ -29,9 +29,14 @@ final class OdbcQueryResponseFactory {
     QueryResult queryResult, {
     DateTime? startedAt,
   }) {
-    final rawData = OdbcGatewayQueryResultMapper.convertQueryResultToMaps(
-      queryResult,
-    );
+    // Cursor look-ahead and verified-source completeness use the original result.
+    final cap = request.pagination == null && request.expectedSource == null && !request.expectMultipleResults
+        ? request.materializedRowLimit
+        : null;
+    final truncate = cap != null && cap > 0 && queryResult.rows.length > cap;
+    final rawData = truncate
+        ? List<Map<String, dynamic>>.generate(cap, queryResult.rowAsMap, growable: false)
+        : OdbcGatewayQueryResultMapper.convertQueryResultToMaps(queryResult);
     final materialized = OdbcGatewayQueryResultMapper.materializePagination(
       request.pagination,
       rawData,
@@ -44,6 +49,7 @@ final class OdbcQueryResponseFactory {
       requestId: request.id,
       agentId: request.agentId,
       data: materialized.data,
+      wasTruncated: truncate,
       // rowCount carries SQLRowCount for DML (affected rows) and rows-fetched
       // for SELECT; data.length is always 0 for plain DML without OUTPUT/RETURNING.
       affectedRows: isDml ? queryResult.rowCount : null,
