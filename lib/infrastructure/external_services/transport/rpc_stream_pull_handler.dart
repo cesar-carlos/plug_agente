@@ -169,12 +169,14 @@ class _PassthroughRpcStreamEmitter implements IRpcStreamEmitter {
   }
 
   @override
-  Future<void> emitComplete(RpcStreamComplete complete) async {
+  Future<StreamCompletion> emitComplete(RpcStreamComplete complete) async {
     final emitted = await _emitAsync('rpc:complete', complete.toJson());
     if (!emitted) {
       AppLogger.warning(
         'rpc stream complete emit failed. stream_id=${complete.streamId}',
       );
+      return StreamCompletion.failed;
     }
+    return StreamCompletion.sent;
   }
 }

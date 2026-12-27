@@ -19,9 +19,13 @@ int resolveRequestedTimeoutMs(Map<String, dynamic> params) {
   return jsonPositiveInt(options?['timeout_ms']) ?? 0;
 }
 
-int resolveMaxRows(Map<String, dynamic> params, int negotiatedMaxRows) {
+int? requestedRowLimit(Map<String, dynamic> params) {
   final options = params['options'] as Map<String, dynamic>?;
-  final requestedMaxRows = jsonPositiveInt(options?['max_rows']);
+  return jsonPositiveInt(options?['max_rows']);
+}
+
+int resolveMaxRows(Map<String, dynamic> params, int negotiatedMaxRows) {
+  final requestedMaxRows = requestedRowLimit(params);
   if (requestedMaxRows == null) {
     return negotiatedMaxRows;
   }

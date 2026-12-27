@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:odbc_fast/odbc_fast.dart';
-import 'package:plug_agente/core/utils/odbc_wire_cell_normalizer.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_columnar_stream_chunk_mapper.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_streaming_chunk_mapper.dart';
 
@@ -30,6 +29,15 @@ void main() {
 
       expect(readTypedColumnarCell(column, 0), value);
     });
+  });
+
+  test('single row mapping resolves aliases without a batch name cache', () {
+    final columns = <TypedColumn>[
+      TypedColumnObject<String>(name: 'id', kind: TypedColumnKind.string, values: ['one']),
+      TypedColumnObject<DateTime>(name: 'id', kind: TypedColumnKind.dateTime, values: [DateTime.utc(2026)]),
+    ];
+    expect(mapTypedColumnarRow(columns, 0), {'id': 'one', 'id_2': '2026-01-01T00:00:00.000Z'});
+    expect(columns.last.name, 'id');
   });
 
   group('mapTypedColumnarToRowMaps', () {
@@ -75,12 +83,10 @@ void main() {
 
       final materialized = fromTypedColumnar(result);
       final expected = mapQueryResultRows(materialized.columns, materialized.rows);
-      final actual = mapTypedColumnarToRowMaps(
-        result,
-      ).map((row) => row.map((key, value) => MapEntry(key, normalizeOdbcWireCell(value)))).toList();
+      final actual = mapTypedColumnarToRowMaps(result);
 
       expect(actual, expected);
-      expect(actual[0]['large'], largeInteger);
+      expect(actual[0]['large'], largeInteger.toString());
       expect(actual[0]['text'], 'ação 😀');
       expect(actual[0]['binary'], 'AH//');
       expect(actual[7]['id'], isNull);

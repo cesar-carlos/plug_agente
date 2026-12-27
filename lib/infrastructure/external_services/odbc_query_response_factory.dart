@@ -34,9 +34,7 @@ final class OdbcQueryResponseFactory {
         ? request.materializedRowLimit
         : null;
     final truncate = cap != null && cap > 0 && queryResult.rows.length > cap;
-    final rawData = truncate
-        ? List<Map<String, dynamic>>.generate(cap, queryResult.rowAsMap, growable: false)
-        : OdbcGatewayQueryResultMapper.convertQueryResultToMaps(queryResult);
+    final rawData = OdbcGatewayQueryResultMapper.convertQueryResultToMaps(queryResult, limit: truncate ? cap : null);
     final materialized = OdbcGatewayQueryResultMapper.materializePagination(
       request.pagination,
       rawData,

@@ -11,6 +11,29 @@ class SqlRpcStreamTerminalEmitter {
 
   final IRpcDispatchMetricsCollector? _dispatchMetrics;
 
+  Future<RpcResponse?> finish(IRpcStreamEmitter emitter, RpcStreamComplete complete) async {
+    try {
+      if (await emitter.emitComplete(complete) != StreamCompletion.failed) return null;
+    } on Object catch (error, stackTrace) {
+      developer.log('Failed to complete SQL stream', name: 'rpc.dispatcher', error: error, stackTrace: stackTrace);
+    }
+    _dispatchMetrics?.recordStreamTerminalCompleteFailed();
+    return RpcResponse.error(
+      id: complete.requestId,
+      error: RpcError(
+        code: RpcErrorCode.internalError,
+        message: RpcErrorCode.getMessage(RpcErrorCode.internalError),
+        data: RpcErrorCode.buildErrorData(
+          code: RpcErrorCode.internalError,
+          technicalMessage: 'SQL stream delivery failed after execution. Do not replay.',
+          correlationId: complete.requestId.toString(),
+          subreason: 'QUERY_RESPONSE_UNAVAILABLE',
+          retryable: false,
+        ),
+      ),
+    );
+  }
+
   /// Emits `rpc:complete` with [status] so the hub can deterministically close
   /// a stream that ended without full success.
   ///
@@ -24,7 +47,7 @@ class SqlRpcStreamTerminalEmitter {
     required StreamTerminalStatus status,
   }) async {
     try {
-      await streamEmitter.emitComplete(
+      final outcome = await streamEmitter.emitComplete(
         RpcStreamComplete(
           streamId: streamId,
           requestId: requestId,
@@ -32,7 +55,11 @@ class SqlRpcStreamTerminalEmitter {
           terminalStatus: status,
         ),
       );
-      _dispatchMetrics?.recordStreamTerminalCompleteEmitted();
+      if (outcome == StreamCompletion.sent) {
+        _dispatchMetrics?.recordStreamTerminalCompleteEmitted();
+      } else {
+        _dispatchMetrics?.recordStreamTerminalCompleteFailed();
+      }
     } on Object catch (error, stackTrace) {
       _dispatchMetrics?.recordStreamTerminalCompleteFailed();
       developer.log(

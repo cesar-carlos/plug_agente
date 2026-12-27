@@ -69,7 +69,9 @@ Cross-references:
 The agent always boots the async backend.
 
 For an ordinary unpaginated single result, the RPC projection limit applies
-after ODBC returns and before row-map allocation. It preserves metadata,
+after ODBC returns and before row-map allocation. Resolve duplicate labels
+before mapping, using the same aliases for metadata and rows even when the
+projection is capped. Preserve missing cells as null. The limit preserves metadata,
 affected-row counts and the truncation flag. It never rewrites SQL or limits
 work on the server. Verified sources and pagination keep their own checks.
 
@@ -470,10 +472,18 @@ forward those rows and include them in the stream total. A genuinely empty
 result still returns without a stream ID.
 
 Reject expired budgets before dispatch, including time spent acquiring the
-connection. Count only admitted rows. Split oversized column vectors on
+connection. Successful completion waits for pull credits while rows are queued.
+On abort or driver error, discard unsent chunks and close immediately, counting
+only rows accepted by the transport. A failed terminal send releases the slot.
+An immediate failure returns an RPC error with no SQL replay. A later failure
+while draining a pending stream cannot retract its opening response.
+
+Split oversized column vectors on
 the same boundaries, preserving null positions. For multiple cursors keep
 the first batch's metadata and read continuations into a bounded response
 as described in the [wire contract](../communication/socket_communication_standard.md#request-sqlexecute).
+The byte limit includes every copy of the rows in the primary result,
+`result_sets` and `items`, including separators across batches.
 
 Shared policy:
 

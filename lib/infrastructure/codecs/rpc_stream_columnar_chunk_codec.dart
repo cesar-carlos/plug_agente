@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:odbc_fast/odbc_fast.dart';
+import 'package:plug_agente/core/utils/odbc_wire_cell_normalizer.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_columnar_stream_chunk_mapper.dart';
 
 /// Encodes a native columnar ODBC chunk for optional `rpc:chunk` wire payloads.
@@ -12,12 +13,13 @@ final class RpcStreamColumnarChunkCodec {
 
   static Map<String, dynamic> encodeTypedColumnarResult(TypedColumnarResult result) {
     final columns = result.columns;
+    final names = typedColumnNames(columns);
     final encodedColumns = List<Map<String, dynamic>>.filled(
       columns.length,
       const <String, dynamic>{},
     );
     for (var index = 0; index < columns.length; index++) {
-      encodedColumns[index] = _encodeColumn(columns[index]);
+      encodedColumns[index] = _encodeColumn(columns[index], names[index]);
     }
     return <String, dynamic>{
       'row_count': result.rowCount,
@@ -25,29 +27,40 @@ final class RpcStreamColumnarChunkCodec {
     };
   }
 
-  static Map<String, dynamic> _encodeColumn(TypedColumn column) {
+  static Map<String, dynamic> _encodeColumn(TypedColumn column, String name) {
     return switch (column) {
-      TypedColumnInt32(:final name, :final values, :final nullBitmap) => <String, dynamic>{
+      TypedColumnInt32(:final values, :final nullBitmap) => <String, dynamic>{
         'name': name,
         'type': 'int32',
         'values': _encodeNumericValues(values, nullBitmap),
       },
-      TypedColumnInt64(:final name, :final values, :final nullBitmap) => <String, dynamic>{
+      TypedColumnInt64(:final values, :final nullBitmap) => <String, dynamic>{
         'name': name,
         'type': 'int64',
-        'values': _encodeNumericValues(values, nullBitmap),
+        'values': _wireValues(_encodeNumericValues(values, nullBitmap)),
       },
-      TypedColumnFloat64(:final name, :final values, :final nullBitmap) => <String, dynamic>{
+      TypedColumnFloat64(:final values, :final nullBitmap) => <String, dynamic>{
         'name': name,
         'type': 'float64',
         'values': _encodeNumericValues(values, nullBitmap),
       },
-      TypedColumnObject(:final name, :final values) => <String, dynamic>{
+      TypedColumnObject(:final values) => <String, dynamic>{
         'name': name,
         'type': 'object',
-        'values': values,
+        'values': _wireValues(values),
       },
     };
+  }
+
+  static List<Object?> _wireValues(List<Object?> values) {
+    // Typed text vectors are already JSON-safe. They may also be lazy views.
+    if (values is List<String?>) return values;
+    for (var i = 0; i < values.length; i++) {
+      if (odbcWireCellNeedsMaterialization(values[i])) {
+        return List<Object?>.generate(values.length, (index) => normalizeOdbcWireCell(values[index]), growable: false);
+      }
+    }
+    return values;
   }
 
   static List<T?> _encodeNumericValues<T extends num>(List<T> values, Uint8List bitmap) {

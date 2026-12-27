@@ -32,9 +32,9 @@ class SqlRpcMaterializedStreamingExecutor {
     final streamId = 'stream-${queryRequest.id}';
     final rows = limitedRows;
     final totalChunks = (rows.length / limits.streamingChunkSize).ceil();
-    var overflowed = false;
+    var acceptedRows = 0;
 
-    for (var i = 0; i < rows.length && !overflowed; i += limits.streamingChunkSize) {
+    for (var i = 0; i < rows.length; i += limits.streamingChunkSize) {
       final chunkEnd = i + limits.streamingChunkSize > rows.length ? rows.length : i + limits.streamingChunkSize;
       final chunkRows = rows.sublist(i, chunkEnd);
       final chunkIndex = i ~/ limits.streamingChunkSize;
@@ -48,21 +48,17 @@ class SqlRpcMaterializedStreamingExecutor {
           columnMetadata: chunkIndex == 0 ? normalized.columnMetadata : null,
         ),
       )) {
-        overflowed = true;
         break;
       }
+      acceptedRows = chunkEnd;
     }
 
-    if (!overflowed) {
-      _dispatchMetrics?.recordSqlExecuteStreamingChunksResponse();
-    }
-
-    if (overflowed) {
+    if (acceptedRows < rows.length) {
       await _terminalEmitter.emitTerminalComplete(
         streamEmitter: streamEmitter,
         streamId: streamId,
         requestId: request.id,
-        totalRows: rows.length,
+        totalRows: acceptedRows,
         status: StreamTerminalStatus.aborted,
       );
       return RpcResponse.error(
@@ -82,7 +78,8 @@ class SqlRpcMaterializedStreamingExecutor {
       );
     }
 
-    await streamEmitter.emitComplete(
+    final deliveryError = await _terminalEmitter.finish(
+      streamEmitter,
       RpcStreamComplete(
         streamId: streamId,
         requestId: request.id,
@@ -93,6 +90,9 @@ class SqlRpcMaterializedStreamingExecutor {
         finishedAt: SqlExecuteResultMapper.executionTimestampUtcIso(normalized.timestamp),
       ),
     );
+
+    if (deliveryError != null) return deliveryError;
+    _dispatchMetrics?.recordSqlExecuteStreamingChunksResponse();
 
     final resultData = <String, dynamic>{
       'stream_id': streamId,

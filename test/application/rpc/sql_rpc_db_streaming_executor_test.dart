@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -20,6 +21,7 @@ import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/domain/query/prepared_query_execution.dart';
 import 'package:plug_agente/domain/repositories/i_agent_config_repository.dart';
+import 'package:plug_agente/domain/repositories/i_rpc_dispatch_metrics_collector.dart';
 import 'package:plug_agente/domain/repositories/i_rpc_stream_emitter.dart';
 import 'package:plug_agente/domain/repositories/i_streaming_database_gateway.dart';
 import 'package:plug_agente/domain/streaming/i_streaming_named_parameter_preparer.dart';
@@ -114,7 +116,11 @@ class _CapturingStreamingGateway implements IStreamingDatabaseGateway {
   }
 }
 
+class _StreamMetrics extends Mock implements IRpcDispatchMetricsCollector {}
+
 class _AcceptingStreamEmitter implements IRpcStreamEmitter {
+  StreamCompletion completion = StreamCompletion.sent;
+  bool throwOnComplete = false;
   final chunks = <RpcStreamChunk>[];
   int? totalRows;
   bool accept = true;
@@ -128,9 +134,11 @@ class _AcceptingStreamEmitter implements IRpcStreamEmitter {
   }
 
   @override
-  Future<void> emitComplete(RpcStreamComplete complete) async {
+  Future<StreamCompletion> emitComplete(RpcStreamComplete complete) async {
     status = complete.terminalStatus;
     totalRows = complete.totalRows;
+    if (throwOnComplete) throw StateError('synthetic delivery failure');
+    return completion;
   }
 }
 
@@ -225,12 +233,21 @@ void main() {
     _AcceptingStreamEmitter emitter, {
     bool multi = false,
     bool expired = false,
+    bool explicit = false,
     int maxRows = 5000,
     int? maxBytes,
   }) async {
     const sql = 'SELECT id FROM users';
     final attempt = await executor.tryStreamingFromDb(
-      const RpcRequest(jsonrpc: '2.0', method: 'sql.execute', id: 'r', params: {'sql': sql}),
+      RpcRequest(
+        jsonrpc: '2.0',
+        method: 'sql.execute',
+        id: 'r',
+        params: {
+          'sql': sql,
+          if (explicit) 'options': {'max_rows': maxRows},
+        },
+      ),
       QueryRequest(id: 'q', agentId: 'agent-1', query: sql, timestamp: now, expectMultipleResults: multi),
       sql,
       emitter,
@@ -251,6 +268,36 @@ void main() {
       expect(r.error?.code, RpcErrorCode.queryTimeout);
     });
   }
+  for (final throws in [false, true]) {
+    test('failed direct completion returns a non-retryable error (throws=$throws)', () async {
+      final emitter = _AcceptingStreamEmitter()
+        ..completion = StreamCompletion.failed
+        ..throwOnComplete = throws;
+      final response = await send(emitter);
+      expect(response.error?.code, RpcErrorCode.internalError);
+      final data = response.error!.data as Map<String, dynamic>;
+      expect(data['retryable'], isFalse);
+      expect(data['subreason'], 'QUERY_RESPONSE_UNAVAILABLE');
+      expect(emitter.chunks, hasLength(1));
+      expect(emitter.totalRows, 1);
+    });
+  }
+
+  test('failed abort records a terminal failure instead of a sent event', () async {
+    final metrics = _StreamMetrics();
+    final emitter = _AcceptingStreamEmitter()..completion = StreamCompletion.failed;
+    await SqlRpcStreamTerminalEmitter(dispatchMetrics: metrics).emitTerminalComplete(
+      streamEmitter: emitter,
+      streamId: 's',
+      requestId: 'r',
+      totalRows: 2,
+      status: StreamTerminalStatus.aborted,
+    );
+    verify(metrics.recordStreamTerminalCompleteFailed).called(1);
+    verifyNever(metrics.recordStreamTerminalCompleteEmitted);
+    expect(emitter.status, StreamTerminalStatus.aborted);
+  });
+
   test('rejected chunk aborts without counting undelivered rows', () async {
     gateway.batches = [
       const StreamingWireChunk(
@@ -266,6 +313,57 @@ void main() {
     expect(gateway.cancels, 1);
     expect(emitter.status, StreamTerminalStatus.aborted);
     expect(emitter.totalRows, 0);
+  });
+
+  test('multi byte budget matches the entire UTF-8 envelope at the exact boundary', () {
+    final budget = SqlMultiResultBudget(100000);
+    final rows = <Map<String, dynamic>>[];
+    final sets = <Map<String, dynamic>>[
+      {'rows': rows, 'index': 0},
+      {'rows': const <Map<String, dynamic>>[], 'index': 1},
+    ];
+    final reply = <String, dynamic>{
+      'id': 'r',
+      'jsonrpc': '2.0',
+      'result': {
+        'rows': rows,
+        'column_metadata': [
+          {'name': 'ação'},
+        ],
+        'result_sets': sets,
+        'items': [
+          sets.first,
+          {'type': 'row_count', 'affected_rows': 7},
+          sets.last,
+        ],
+      },
+    };
+    for (final batch in <List<Map<String, dynamic>>>[
+      [],
+      [
+        {'id': 1, 'text': 'ç💡漢字' * 300},
+      ],
+      [],
+      [
+        {'v': 'AAH/', 'd': DateTime.utc(2026).toIso8601String()},
+        {'id': null},
+      ],
+    ]) {
+      expect(budget.append(rows, batch), isTrue);
+      final bytes = utf8.encode(jsonEncode(reply)).length;
+      expect(budget.fits(reply, bytes - 1), isFalse);
+      expect(budget.fits(reply, bytes), isTrue);
+      expect(budget.fits(reply, bytes + 1), isTrue);
+      expect(identical(sets.first['rows'], rows), isTrue);
+    }
+    expect(rows, hasLength(3));
+    expect(
+      SqlMultiResultBudget(2).append(rows, [
+        {'id': 2},
+      ]),
+      isFalse,
+    );
+    expect(rows, hasLength(3));
   });
 
   test('multi preserves typed cells, result boundaries, continuation and ordered counts', () async {
@@ -315,6 +413,50 @@ void main() {
       {'v': 5},
     ]);
   });
+  for (final columnar in [false, true]) {
+    for (final limit in [1, 2, 3]) {
+      test('explicit max_rows $limit limits a three-row stream (columnar $columnar)', () async {
+        dotenv.loadFromString(envString: 'ODBC_STREAM_COLUMNAR_WIRE=$columnar');
+        addTearDown(dotenv.clean);
+        gateway.wireChunk = StreamingWireChunk(
+          rows: columnar
+              ? const []
+              : const [
+                  {'id': 1},
+                  {'id': null},
+                  {'id': 3},
+                ],
+          columnar: columnar
+              ? const {
+                  'row_count': 3,
+                  'columns': [
+                    {
+                      'name': 'id',
+                      'type': 'int32',
+                      'values': [1, null, 3],
+                    },
+                  ],
+                }
+              : null,
+        );
+        final emitter = _AcceptingStreamEmitter();
+        final response = await send(emitter, explicit: true, maxRows: limit);
+        expect(emitter.totalRows, limit);
+        final result = response.result as Map<String, dynamic>;
+        expect(result['truncated'], limit < 3 ? true : null);
+        expect(
+          emitter.chunks.expand(
+            (chunk) => columnar
+                ? ((chunk.columnar!['columns'] as List<Map<String, dynamic>>).first['values'] as List<dynamic>)
+                : chunk.rows.map((row) => row['id']),
+          ),
+          [1, null, 3].take(limit),
+        );
+        expect(gateway.cancels, 0);
+      });
+    }
+  }
+
   test('oversized columnar batches respect negotiated size and keep null positions', () async {
     dotenv.loadFromString(envString: 'ODBC_STREAM_COLUMNAR_WIRE=true');
     addTearDown(dotenv.clean);

@@ -1,4 +1,4 @@
-﻿import 'package:checks/checks.dart';
+import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/infrastructure/streaming/backpressure_stream_emitter.dart';
@@ -20,6 +20,39 @@ void main() {
         onRegister: onRegister ?? (_, _) => true,
         onUnregister: onUnregister ?? (_) {},
       );
+    }
+
+    for (final status in StreamTerminalStatus.values) {
+      test('should release queued chunks on ${status.name} without another pull', () async {
+        final released = <String>[];
+        final emitter = createEmitter(onUnregister: released.add);
+        for (var index = 0; index < 3; index++) {
+          await emitter.emitChunk(
+            RpcStreamChunk(
+              streamId: 's',
+              requestId: 'r',
+              chunkIndex: index,
+              rows: const [],
+              columnar: const {'row_count': 2},
+            ),
+          );
+        }
+        await emitter.emitComplete(
+          RpcStreamComplete(
+            streamId: 's',
+            requestId: 'r',
+            totalRows: 6,
+            terminalStatus: status,
+          ),
+        );
+        expect(released, ['s']);
+        emitter.releaseChunks(10);
+        await Future<void>.delayed(Duration.zero);
+        expect(emitted.map((e) => e.event), ['rpc:chunk', 'rpc:complete']);
+        expect(emitted.last.payload['total_rows'], 2);
+        expect(emitted.last.payload['terminal_status'], status.name);
+        expect(emitter.queuedChunks, 0);
+      });
     }
 
     test('should emit first chunk immediately with initial credit 1', () async {

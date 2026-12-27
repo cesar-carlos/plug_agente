@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:plug_agente/core/config/feature_flags.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
+import 'package:plug_agente/domain/repositories/i_rpc_stream_emitter.dart';
 import 'package:plug_agente/infrastructure/external_services/transport/payload_frame_codec.dart';
 import 'package:plug_agente/infrastructure/external_services/transport/rpc_stream_pull_handler.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_contract_validator.dart';
@@ -22,7 +23,7 @@ void main() {
       when(() => featureFlags.enableSocketSchemaValidation).thenReturn(true);
     });
 
-    RpcStreamPullHandler createHandler() {
+    RpcStreamPullHandler createHandler({bool accept = true}) {
       return RpcStreamPullHandler(
         featureFlags: featureFlags,
         frameCodec: _MockPayloadFrameCodec(),
@@ -34,10 +35,23 @@ void main() {
         ),
         emitEventAsync: (event, payload) async {
           emitted.add((event: event, payload: payload as Map<String, dynamic>));
-          return true;
+          return accept;
         },
         logMessage: (_, _, _) {},
       );
+    }
+
+    for (final pressure in [false, true]) {
+      test('reports immediate terminal failure under backpressure=$pressure', () async {
+        when(() => featureFlags.enableSocketBackpressure).thenReturn(pressure);
+        final handler = createHandler(accept: false);
+        addTearDown(handler.dispose);
+        final result = await handler.createStreamEmitter().emitComplete(
+          RpcStreamComplete(streamId: 's', requestId: 'r', totalRows: 0),
+        );
+        expect(result, StreamCompletion.failed);
+        expect(emitted.single.event, 'rpc:complete');
+      });
     }
 
     test('should validate rpc:chunk schema for every chunk index', () async {

@@ -1,5 +1,9 @@
 import 'package:plug_agente/domain/protocol/rpc_stream.dart';
 
+/// Pending means that successful completion still needs pull credits.
+/// Sent confirms local transport acceptance, not remote acknowledgement.
+enum StreamCompletion { sent, pending, failed }
+
 /// Emitter for RPC streaming events (rpc:chunk, rpc:complete).
 ///
 /// Used when `enableSocketStreamingChunks` is active. The dispatcher calls
@@ -14,5 +18,5 @@ import 'package:plug_agente/domain/protocol/rpc_stream.dart';
 abstract class IRpcStreamEmitter {
   /// Returns `true` if accepted, `false` on buffer overflow.
   Future<bool> emitChunk(RpcStreamChunk chunk);
-  Future<void> emitComplete(RpcStreamComplete complete);
+  Future<StreamCompletion> emitComplete(RpcStreamComplete complete);
 }

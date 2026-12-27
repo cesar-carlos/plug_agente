@@ -1,4 +1,5 @@
 import 'package:odbc_fast/odbc_fast.dart';
+import 'package:plug_agente/core/utils/odbc_wire_cell_normalizer.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_streaming_chunk_mapper.dart';
 
 export 'package:plug_agente/domain/streaming/streaming_column_metadata.dart';
@@ -45,13 +46,18 @@ Object? readTypedColumnarCell(TypedColumn column, int row) {
   };
 }
 
+List<String> typedColumnNames(List<TypedColumn> columns) =>
+    uniqueSqlColumnNames(columns.map((c) => c.name).toList(growable: false));
+
 Map<String, dynamic> mapTypedColumnarRow(
   List<TypedColumn> columns,
-  int row,
-) {
+  int row, {
+  List<String>? names,
+}) {
+  final labels = names ?? typedColumnNames(columns);
   final mappedRow = <String, dynamic>{};
-  for (final column in columns) {
-    mappedRow[column.name] = readTypedColumnarCell(column, row);
+  for (var index = 0; index < columns.length; index++) {
+    mappedRow[labels[index]] = normalizeOdbcWireCell(readTypedColumnarCell(columns[index], row));
   }
   return mappedRow;
 }
@@ -73,11 +79,12 @@ List<List<Map<String, dynamic>>> mapTypedColumnarToChunks(
     ];
   }
 
+  final names = typedColumnNames(columns);
   final chunks = <List<Map<String, dynamic>>>[];
   var chunk = <Map<String, dynamic>>[];
 
   for (var row = 0; row < rowCount; row++) {
-    chunk.add(mapTypedColumnarRow(columns, row));
+    chunk.add(mapTypedColumnarRow(columns, row, names: names));
     if (chunk.length >= safeFetchSize) {
       chunks.add(chunk);
       chunk = <Map<String, dynamic>>[];
@@ -99,14 +106,15 @@ List<Map<String, dynamic>> mapTypedColumnarToRowMaps(TypedColumnarResult result)
   }
 
   final columns = result.columns;
+  final names = typedColumnNames(columns);
   return List<Map<String, dynamic>>.generate(
     rowCount,
-    (row) => mapTypedColumnarRow(columns, row),
+    (row) => mapTypedColumnarRow(columns, row, names: names),
     growable: false,
   );
 }
 
-/// Column metadata for the first streaming chunk when native metadata is present.
+/// Native labels before projecting the wire aliases.
 List<Map<String, dynamic>>? buildStreamingColumnMetadata(TypedColumnarResult result) {
   final columns = result.columns;
   if (columns.isEmpty) {

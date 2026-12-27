@@ -61,11 +61,12 @@ mixin TransportPipelineSend {
         metricEventName: metricEventName,
         payload: data,
       );
+      final cacheEvent = RpcChunkTransportPolicy.compressionCacheEvent(metricEventName, data);
       final shouldCompress =
           requestedCompression &&
           (compression != 'auto' ||
               !(adaptiveCompressionCache?.shouldSkip(
-                    eventName: metricEventName,
+                    eventName: cacheEvent,
                     originalSize: originalSize,
                   ) ??
                   false));
@@ -94,7 +95,7 @@ mixin TransportPipelineSend {
         );
         if (compression == 'auto') {
           adaptiveCompressionCache?.recordAttempt(
-            eventName: metricEventName,
+            eventName: cacheEvent,
             originalSize: originalSize,
             reduced: compressedBytes.length < originalSize && !inflationExceeded,
           );
@@ -209,11 +210,12 @@ mixin TransportPipelineSend {
         metricEventName: metricEventName,
         payload: data,
       );
+      final cacheEvent = RpcChunkTransportPolicy.compressionCacheEvent(metricEventName, data);
       final shouldCompress =
           requestedCompression &&
           (compression != 'auto' ||
               !(adaptiveCompressionCache?.shouldSkip(
-                    eventName: metricEventName,
+                    eventName: cacheEvent,
                     originalSize: originalSize,
                   ) ??
                   false));
@@ -253,7 +255,7 @@ mixin TransportPipelineSend {
         );
         if (compression == 'auto') {
           adaptiveCompressionCache?.recordAttempt(
-            eventName: metricEventName,
+            eventName: cacheEvent,
             originalSize: originalSize,
             reduced: compressedBytes.length < originalSize && !inflationExceeded,
           );

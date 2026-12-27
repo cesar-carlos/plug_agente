@@ -2,6 +2,7 @@ import 'package:plug_agente/application/mappers/failure_to_rpc_error_mapper.dart
 import 'package:plug_agente/application/rpc/sql_db_streaming_auto_policy.dart';
 import 'package:plug_agente/application/rpc/sql_db_streaming_try_result.dart';
 import 'package:plug_agente/application/rpc/sql_execute_result_mapper.dart';
+import 'package:plug_agente/application/rpc/sql_options_resolver.dart';
 import 'package:plug_agente/application/rpc/sql_rpc_failure_reporter.dart';
 import 'package:plug_agente/application/rpc/sql_rpc_handler_support.dart';
 import 'package:plug_agente/application/rpc/sql_rpc_negotiated_capabilities.dart';
@@ -255,6 +256,10 @@ class SqlRpcDbStreamingExecutor {
     final streamId = 'stream-${queryRequest.id}';
     final executionId = _uuid.v4();
     var totalRows = 0;
+    // Uncapped legacy streams are independent of the unary response limit.
+    final params = request.params;
+    final hasExplicitLimit = params is Map<String, dynamic> && requestedRowLimit(params) != null;
+    var truncated = false;
     var chunkIndex = 0;
     var overflowed = false;
     List<Map<String, dynamic>>? columnMetadata;
@@ -283,6 +288,7 @@ class SqlRpcDbStreamingExecutor {
       final streamingParameters = preparedExecution.parameters;
       final streamingSql = preparedExecution.sql;
       Future<void> emitRows(List<Map<String, dynamic>> chunk, {Map<String, dynamic>? columnar}) async {
+        if (truncated || overflowed) return;
         if (columnMetadata == null) {
           if (chunk.isNotEmpty) {
             columnMetadata = chunk.first.keys.map((k) => <String, dynamic>{'name': k, 'type': 'string'}).toList();
@@ -292,7 +298,10 @@ class SqlRpcDbStreamingExecutor {
         }
         // SQL Server and SQL Anywhere can return row maps even when wire-only was requested.
         final hasColumnarPayload = useColumnarWire && columnar != null;
-        final effectiveRowCount = hasColumnarPayload ? (columnar['row_count'] as int? ?? 0) : chunk.length;
+        final available = hasColumnarPayload ? (columnar['row_count'] as int? ?? 0) : chunk.length;
+        final remaining = effectiveMaxRows - totalRows;
+        truncated = hasExplicitLimit && available > remaining;
+        final effectiveRowCount = truncated ? remaining : available;
         // Skip zero-row frames so empty queries never register a stream
         // emitter (avoids complete-before-response slot leaks on the hub).
         if (effectiveRowCount <= 0) {
@@ -303,7 +312,7 @@ class SqlRpcDbStreamingExecutor {
             : TransportLimits.defaultStreamingChunkSize;
         for (var start = 0; start < effectiveRowCount && !overflowed; start += size) {
           final end = (start + size).clamp(0, effectiveRowCount);
-          final split = effectiveRowCount > size;
+          final split = truncated || effectiveRowCount > size;
           final accepted = await streamEmitter.emitChunk(
             RpcStreamChunk(
               streamId: streamId,
@@ -456,7 +465,8 @@ class SqlRpcDbStreamingExecutor {
           ),
         );
       }
-      await streamEmitter.emitComplete(
+      final deliveryError = await _terminalEmitter.finish(
+        streamEmitter,
         RpcStreamComplete(
           streamId: streamId,
           requestId: request.id,
@@ -467,6 +477,7 @@ class SqlRpcDbStreamingExecutor {
           finishedAt: finishedAtIso,
         ),
       );
+      if (deliveryError != null) return SqlDbStreamingTryResult(response: deliveryError);
       final dbStreamResponse = RpcResponse.success(
         id: request.id,
         result: {
@@ -480,6 +491,7 @@ class SqlRpcDbStreamingExecutor {
           'rows': <Map<String, dynamic>>[],
           'row_count': 0,
           'affected_rows': totalRows,
+          if (truncated) 'truncated': true,
           ...?(columnMetadata != null ? {'column_metadata': columnMetadata} : null),
         },
       );
@@ -600,7 +612,7 @@ class SqlRpcDbStreamingExecutor {
         forceMultiResultEnvelope: true,
       );
       final reply = RpcResponse.success(id: request.id, result: payload);
-      if (jsonUtf8BytesWithinBudget(reply.toJson(), limits.maxDecodedPayloadBytes) == null) {
+      if (!buffer.budget.fits(reply.toJson(), limits.maxDecodedPayloadBytes)) {
         return _multiTooLarge(request);
       }
       _dispatchMetrics?.recordSqlExecuteStreamingFromDbResponse();
@@ -675,10 +687,9 @@ class SqlRpcDbStreamingExecutor {
 /// Retains at most the requested rows per cursor and applies aggregate bounds
 /// before publishing anything. Repeated native batches share one cursor.
 final class _MultiResultBuffer {
-  _MultiResultBuffer(this.maxRows, int maxBytes)
-    : _remaining = maxBytes.clamp(0, ConnectionConstants.sqlExecuteMaterializedMaxEstimatedBytes);
+  _MultiResultBuffer(this.maxRows, int maxBytes) : budget = SqlMultiResultBudget(maxBytes);
   final int maxRows;
-  int _remaining;
+  final SqlMultiResultBudget budget;
   final _sets = <List<Map<String, dynamic>>>[];
   final _metadata = <List<Map<String, dynamic>>?>[];
   final _order = <({int? set, int? count})>[];
@@ -687,16 +698,6 @@ final class _MultiResultBuffer {
   bool _truncated = false;
   int _retained = 0;
   int? _affected;
-
-  bool _reserve(Object value) {
-    final bytes = jsonUtf8BytesWithinBudget(value, _remaining);
-    if (bytes == null) {
-      overflowed = true;
-      return false;
-    }
-    _remaining -= bytes;
-    return true;
-  }
 
   void add(StreamingWireChunk chunk) {
     final count = chunk.rowCountOnly;
@@ -716,7 +717,10 @@ final class _MultiResultBuffer {
         return;
       }
       final metadata = chunk.columnMetadata;
-      if (metadata != null && !_reserve(metadata)) return;
+      if (metadata != null && !budget._reserve(metadata)) {
+        overflowed = true;
+        return;
+      }
       _sets.add([]);
       _metadata.add(chunk.columnMetadata);
       _order.add((set: index, count: null));
@@ -737,7 +741,7 @@ final class _MultiResultBuffer {
     }
     // Preserve the original names and whitespace of the direct DB path.
     final converted = _normalizer.materializeRows(rows);
-    if (_reserve(converted)) target.addAll(converted);
+    if (!budget.append(target, converted)) overflowed = true;
   }
 
   QueryResponse build(QueryRequest request, String executionId) {
@@ -764,5 +768,55 @@ final class _MultiResultBuffer {
       resultSets: sets,
       items: items,
     );
+  }
+}
+
+/// Accounts for retained batches once. Only the buffer owns the target lists
+/// until the response is built, so their JSON sizes stay valid across cursors.
+final class SqlMultiResultBudget {
+  SqlMultiResultBudget(int maxBytes)
+    : _remaining = maxBytes.clamp(0, ConnectionConstants.sqlExecuteMaterializedMaxEstimatedBytes);
+
+  int _remaining;
+  static const _minCachedBytes = 1024;
+  int _rowBytes = 0;
+  final _contents = Map<Object, int>.identity();
+
+  bool _reserve(Object value) {
+    final bytes = jsonUtf8BytesWithinBudget(value, _remaining);
+    if (bytes == null) return false;
+    _remaining -= bytes;
+    return true;
+  }
+
+  bool append(List<Map<String, dynamic>> target, List<Map<String, dynamic>> batch) {
+    final before = _remaining;
+    if (!_reserve(batch)) return false;
+    if (batch.isEmpty) return true;
+    // The final envelope already includes []. Add a comma between nonempty batches.
+    final innerBytes = before - _remaining - 2;
+    _rowBytes += innerBytes;
+    _contents[target] = (_contents[target] ?? 0) + innerBytes + (target.isEmpty ? 0 : 1);
+    target.addAll(batch);
+    return true;
+  }
+
+  bool fits(Map<String, dynamic> reply, int limit) {
+    if (_rowBytes < _minCachedBytes) return jsonUtf8BytesWithinBudget(reply, limit) != null;
+    final result = reply['result'] as Map<String, dynamic>;
+    var remaining = limit;
+    Map<String, dynamic> omitMeasuredRows(Map<String, dynamic> item) {
+      final bytes = _contents[item['rows']];
+      if (bytes == null) return item;
+      remaining -= bytes;
+      return {...item, 'rows': const <Map<String, dynamic>>[]};
+    }
+
+    final reduced = {
+      ...omitMeasuredRows(result),
+      for (final key in ['result_sets', 'items'])
+        key: [for (final item in result[key] as List<dynamic>) omitMeasuredRows(item as Map<String, dynamic>)],
+    };
+    return remaining > 0 && jsonUtf8BytesWithinBudget({...reply, 'result': reduced}, remaining) != null;
   }
 }

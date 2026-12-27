@@ -5,6 +5,19 @@ import 'package:plug_agente/infrastructure/external_services/odbc_gateway_query_
 
 void main() {
   group('OdbcGatewayQueryResultMapper', () {
+    test('duplicate labels do not overwrite values or reserve an existing suffix', () {
+      const result = QueryResult(
+        columns: ['id', 'id', 'id_2', 'id'],
+        rows: [
+          [11, 22, 33, 44],
+        ],
+        rowCount: 1,
+      );
+      final row = OdbcGatewayQueryResultMapper.convertQueryResultToMaps(result).single;
+      expect(row, {'id': 11, 'id_3': 22, 'id_2': 33, 'id_4': 44});
+      expect(OdbcGatewayQueryResultMapper.buildColumnMetadata(result).map((m) => m['name']), row.keys);
+    });
+
     test('should return null pagination when request has no pagination', () {
       final info = OdbcGatewayQueryResultMapper.buildPaginationResponse(
         null,

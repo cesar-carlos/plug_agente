@@ -3,10 +3,46 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:odbc_fast/odbc_fast.dart';
+import 'package:plug_agente/domain/streaming/streaming_column_metadata.dart';
 import 'package:plug_agente/infrastructure/codecs/rpc_stream_columnar_chunk_codec.dart';
 
 void main() {
   group('RpcStreamColumnarChunkCodec', () {
+    test('preserves unsafe integers, duplicate labels, dates and binary in both wire shapes', () {
+      final result = TypedColumnarResult(
+        rowCount: 3,
+        columns: [
+          TypedColumnInt64(
+            name: 'id',
+            values: Int64List.fromList([9007199254740991, int.parse('-9007199254740993'), 4]),
+            nullBitmap: Uint8List.fromList([4]),
+          ),
+          TypedColumnObject<Object>(
+            name: 'id',
+            kind: TypedColumnKind.dateTime,
+            values: [
+              DateTime.utc(2026),
+              Uint8List.fromList([0, 1, 255]),
+              null,
+            ],
+          ),
+        ],
+      );
+      final encoded = RpcStreamColumnarChunkCodec.encodeTypedColumnarResult(result);
+      final columns = encoded['columns'] as List<Map<String, dynamic>>;
+      expect(columns.first['values'], [9007199254740991, '-9007199254740993', null]);
+      expect(columns.last['name'], 'id_2');
+      expect(buildStreamingColumnMetadataFromWireColumnar(encoded)?.map((column) => column['name']), ['id', 'id_2']);
+      expect(result.columns.last.name, 'id');
+      expect(columns.last['values'], ['2026-01-01T00:00:00.000Z', 'AAH/', null]);
+      expect(RpcStreamColumnarChunkCodec.encodeRowMapsFromColumnar(result), [
+        {'id': 9007199254740991, 'id_2': '2026-01-01T00:00:00.000Z'},
+        {'id': '-9007199254740993', 'id_2': 'AAH/'},
+        {'id': null, 'id_2': null},
+      ]);
+      expect(jsonEncode(encoded), contains('"-9007199254740993"'));
+    });
+
     test('preserves numeric SQL nulls and real zeroes in JSON', () {
       final result = TypedColumnarResult(
         rowCount: 3,

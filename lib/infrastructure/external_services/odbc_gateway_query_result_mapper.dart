@@ -1,4 +1,5 @@
 import 'package:odbc_fast/odbc_fast.dart';
+import 'package:plug_agente/core/utils/odbc_wire_cell_normalizer.dart';
 import 'package:plug_agente/domain/entities/query_pagination.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_paginated_sql_builder.dart';
 
@@ -49,16 +50,23 @@ class OdbcGatewayQueryResultMapper {
   }
 
   static List<Map<String, dynamic>> convertQueryResultToMaps(
-    QueryResult result,
-  ) {
+    QueryResult result, {
+    int? limit,
+  }) {
     if (result.isEmpty) {
       return const <Map<String, dynamic>>[];
     }
+    final names = uniqueSqlColumnNames(result.columns);
     return List<Map<String, dynamic>>.generate(
-      result.rows.length,
-      (rowIndex) {
-        return result.rowAsMap(rowIndex);
-      },
+      limit != null && limit < result.rows.length ? limit : result.rows.length,
+      identical(names, result.columns)
+          ? result.rowAsMap
+          : (index) {
+              final values = result.rows[index];
+              return {
+                for (var i = 0; i < names.length; i++) names[i]: i < values.length ? values[i] : null,
+              };
+            },
       growable: false,
     );
   }
@@ -66,7 +74,7 @@ class OdbcGatewayQueryResultMapper {
   static List<Map<String, dynamic>> buildColumnMetadataFromNames(
     List<String> columns,
   ) {
-    return columns.map((column) => <String, dynamic>{'name': column}).toList(growable: false);
+    return uniqueSqlColumnNames(columns).map((column) => <String, dynamic>{'name': column}).toList(growable: false);
   }
 
   static List<Map<String, dynamic>> buildColumnMetadata(
@@ -74,11 +82,12 @@ class OdbcGatewayQueryResultMapper {
   ) {
     final richMetadata = result.columnsMetadata;
     if (richMetadata != null && richMetadata.isNotEmpty) {
-      return richMetadata
+      final labels = uniqueSqlColumnNames(richMetadata.map((m) => m.name).toList(growable: false));
+      return richMetadata.indexed
           .map(
-            (metadata) => <String, dynamic>{
-              'name': metadata.name,
-              'odbc_type': metadata.odbcType,
+            (pair) => <String, dynamic>{
+              'name': labels[pair.$1],
+              'odbc_type': pair.$2.odbcType,
               'type_system': 'odbc_fast',
             },
           )

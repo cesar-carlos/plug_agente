@@ -91,7 +91,8 @@ class QueryNormalizerService {
     for (final entry in row.entries) {
       final key = keyCache.putIfAbsent(entry.key, () {
         final sanitizedKey = _normalizer.sanitizeQuery(entry.key);
-        return _normalizeColumnName(sanitizedKey);
+        final normalized = _normalizeColumnName(sanitizedKey);
+        return normalized.isEmpty ? entry.key : normalized;
       });
       final value = _normalizeValue(entry.value);
       if (rewritten == null && key == entry.key && identical(value, entry.value)) {
@@ -136,16 +137,23 @@ class QueryNormalizerService {
     if (rows.isEmpty) {
       return false;
     }
-    final safeKeys = <String>{};
+    final keys = rows.first.keys.toList(growable: false);
+    for (final key in keys) {
+      if (!_wireSafeColumnKey.hasMatch(key)) return false;
+    }
+    // Avoid a MapEntry and a hash lookup per cell. Any shape change takes
+    // the normal rewrite path, including a late change in column order.
+    var safe = true;
+    var index = 0;
+    void checkCell(String key, dynamic value) {
+      if (safe && (key != keys[index++] || !_valueLooksWireSafe(value))) safe = false;
+    }
+
     for (final row in rows) {
-      for (final entry in row.entries) {
-        if (safeKeys.add(entry.key) && !_wireSafeColumnKey.hasMatch(entry.key)) {
-          return false;
-        }
-        if (!_valueLooksWireSafe(entry.value)) {
-          return false;
-        }
-      }
+      if (row.length != keys.length) return false;
+      index = 0;
+      row.forEach(checkCell);
+      if (!safe) return false;
     }
     return true;
   }
@@ -158,7 +166,7 @@ class QueryNormalizerService {
       return value == value.trim();
     }
     if (value is num || value is bool) {
-      return true;
+      return !isUnsafeSqlInteger(value);
     }
     return false;
   }
@@ -227,6 +235,25 @@ class QueryNormalizerService {
     return rewritten ?? row;
   }
 
+  List<Map<String, dynamic>>? _alignedMetadata(
+    List<Map<String, dynamic>>? metadata,
+    List<Map<String, dynamic>> before,
+    List<Map<String, dynamic>> after,
+  ) {
+    if (metadata == null || before.isEmpty || identical(before, after)) return metadata;
+    final keys = after.first.keys.iterator;
+    final names = <String, String>{};
+    for (final original in before.first.keys) {
+      if (!keys.moveNext()) return metadata;
+      if (original != keys.current) names[original] = keys.current;
+    }
+    if (names.isEmpty) return metadata;
+    return [
+      for (final entry in metadata)
+        if (names[entry['name']] case final name?) {...entry, 'name': name} else entry,
+    ];
+  }
+
   QueryResponse _replaceRows(
     QueryResponse response,
     List<Map<String, dynamic>> Function(List<Map<String, dynamic>> rows) rewriteRows,
@@ -241,7 +268,12 @@ class QueryNormalizerService {
         continue;
       }
       resultSetsChanged = true;
-      resultSets.add(resultSet.copyWith(rows: rows));
+      resultSets.add(
+        resultSet.copyWith(
+          rows: rows,
+          columnMetadata: _alignedMetadata(resultSet.columnMetadata, resultSet.rows, rows),
+        ),
+      );
     }
     if (identical(data, response.data) && !resultSetsChanged) {
       return response;
@@ -275,7 +307,7 @@ class QueryNormalizerService {
       wasTruncated: response.wasTruncated,
       timestamp: response.timestamp,
       error: response.error,
-      columnMetadata: response.columnMetadata,
+      columnMetadata: _alignedMetadata(response.columnMetadata, response.data, data),
       pagination: response.pagination,
       resultSets: resultSetsChanged ? resultSets : response.resultSets,
       items: items,

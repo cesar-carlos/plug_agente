@@ -201,6 +201,7 @@ lib/core/services/window_manager_service.dart	shell
 lib/core/theme/app_colors.dart	ui
 lib/core/utils/external_url_launcher.dart	settings
 lib/core/utils/json_utf8_budget.dart	socket-log
+lib/core/utils/odbc_wire_cell_normalizer.dart	execute
 lib/core/utils/rpc_wire_map.dart	rpc
 lib/core/utils/sql_rpc_log_payload_compactor.dart	socket-log
 lib/domain/actions/action_execution.dart	definition
@@ -213,6 +214,7 @@ lib/domain/protocol/sql_operation_capability.dart	protected
 lib/domain/repositories/i_auth_service.dart	login
 lib/domain/repositories/i_local_app_data_backup_service.dart	backup
 lib/domain/repositories/i_notification_service.dart	notifications
+lib/domain/repositories/i_rpc_stream_emitter.dart	stream
 lib/domain/services/agent_profile_lookup_error_messages.dart	lookup
 lib/domain/services/agent_profile_lookup_gateways.dart	lookup
 lib/domain/services/appcast_release_selector.dart	feed
@@ -230,6 +232,9 @@ lib/domain/use_cases/use_cases.dart	di
 lib/infrastructure/actions/agent_action_path_validation_helpers.dart	action-local
 lib/infrastructure/actions/agent_action_prepare_execution_resolver.dart	action-local
 lib/infrastructure/cache/client_token_policy_memory_cache.dart	trust
+lib/infrastructure/codecs/rpc_chunk_transport_policy.dart	frame
+lib/infrastructure/codecs/rpc_stream_columnar_chunk_codec.dart	binary
+lib/infrastructure/codecs/transport_pipeline_send.dart	frame
 lib/infrastructure/external_services/agent_hub_profile_http_support.dart	profile
 lib/infrastructure/external_services/batch_transaction.dart	transaction
 lib/infrastructure/external_services/bulk_insert_parallel_policy.dart	bulk

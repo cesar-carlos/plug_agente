@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plug_agente/core/utils/json_payload_size_heuristic.dart';
 import 'package:plug_agente/domain/errors/failures.dart';
+import 'package:plug_agente/infrastructure/codecs/adaptive_compression_cache.dart';
 import 'package:plug_agente/infrastructure/codecs/payload_codec.dart';
 import 'package:plug_agente/infrastructure/codecs/payload_frame.dart';
 import 'package:plug_agente/infrastructure/codecs/transport_pipeline.dart';
@@ -13,6 +15,46 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('TransportPipeline', () {
+    for (final asynchronous in [false, true]) {
+      test('columnar gzip ignores negative row cache, respects negotiation (async=$asynchronous)', () async {
+        dotenv.loadFromString(envString: 'ODBC_STREAM_COLUMNAR_WIRE=true\nRPC_CHUNK_COLUMNAR_GZIP_ENABLED=true');
+        addTearDown(dotenv.clean);
+        final cache = AdaptiveCompressionCache();
+        final payload = <String, dynamic>{
+          'rows': const <dynamic>[],
+          'columnar': {
+            'row_count': 500,
+            'columns': [
+              {
+                'name': 'name',
+                'type': 'object',
+                'values': List.generate(500, (i) => 'product-$i'),
+              },
+            ],
+          },
+        };
+        final size = utf8.encode(jsonEncode(payload)).length;
+        cache.recordAttempt(eventName: 'rpc:chunk', originalSize: size, reduced: false);
+        Future<PayloadFrame> encode(TransportPipeline pipeline) async {
+          const event = 'rpc:chunk';
+          return (asynchronous
+                  ? await pipeline.prepareSendAsync(payload, metricEventName: event)
+                  : pipeline.prepareSend(payload, metricEventName: event))
+              .getOrThrow();
+        }
+
+        final pipeline = TransportPipeline(encoding: 'json', compression: 'auto', adaptiveCompressionCache: cache);
+        final frame = await encode(pipeline);
+        expect(frame.cmp, 'gzip');
+        expect(frame.compressedSize, lessThan(size));
+        expect(pipeline.receiveProcess(frame).getOrThrow(), payload);
+        expect(cache.shouldSkip(eventName: 'rpc:chunk', originalSize: size), isTrue);
+        expect((await encode(TransportPipeline(encoding: 'json', compression: 'none'))).cmp, 'none');
+        dotenv.loadFromString(envString: 'RPC_CHUNK_COLUMNAR_GZIP_ENABLED=false');
+        expect((await encode(pipeline)).cmp, 'none');
+      });
+    }
+
     test('should prepare payload without compression when below threshold', () {
       final pipeline = TransportPipeline(
         encoding: 'json',

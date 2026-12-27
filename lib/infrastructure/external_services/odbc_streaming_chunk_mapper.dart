@@ -31,6 +31,10 @@ Map<String, dynamic> mapOdbcRowToStreamingMap(
   List<String> columns,
   List<dynamic> row,
 ) {
+  return _mapRow(uniqueSqlColumnNames(columns), row);
+}
+
+Map<String, dynamic> _mapRow(List<String> columns, List<dynamic> row) {
   final mappedRow = <String, dynamic>{};
   for (var i = 0; i < columns.length; i++) {
     mappedRow[columns[i]] = normalizeOdbcStreamingCell(row[i]);
@@ -46,6 +50,7 @@ Future<void> emitMappedRowMajorChunks({
   required Future<void> Function(List<Map<String, dynamic>> chunk) onChunk,
   bool Function()? isCancelRequested,
 }) async {
+  final names = uniqueSqlColumnNames(columns);
   final safeFetchSize = effectiveStreamingFetchSize(fetchSize);
   for (var start = 0; start < rows.length; start += safeFetchSize) {
     if (isCancelRequested?.call() ?? false) return;
@@ -53,7 +58,7 @@ Future<void> emitMappedRowMajorChunks({
     final length = remaining < safeFetchSize ? remaining : safeFetchSize;
     final chunk = List<Map<String, dynamic>>.generate(
       length,
-      (index) => mapOdbcRowToStreamingMap(columns, rows[start + index]),
+      (index) => _mapRow(names, rows[start + index]),
       growable: false,
     );
     await onChunk(chunk);
@@ -77,11 +82,12 @@ List<List<Map<String, dynamic>>> mapQueryRowsToChunks(
     ];
   }
 
+  final names = uniqueSqlColumnNames(input.columns);
   final chunks = <List<Map<String, dynamic>>>[];
   var chunk = <Map<String, dynamic>>[];
 
   for (final row in input.rows) {
-    chunk.add(mapOdbcRowToStreamingMap(input.columns, row));
+    chunk.add(_mapRow(names, row));
     if (chunk.length >= safeFetchSize) {
       chunks.add(chunk);
       chunk = <Map<String, dynamic>>[];
@@ -100,9 +106,10 @@ List<Map<String, dynamic>> mapQueryResultRows(
   List<String> columns,
   List<List<dynamic>> rows,
 ) {
+  final names = uniqueSqlColumnNames(columns);
   return List<Map<String, dynamic>>.generate(
     rows.length,
-    (index) => mapOdbcRowToStreamingMap(columns, rows[index]),
+    (index) => _mapRow(names, rows[index]),
     growable: false,
   );
 }

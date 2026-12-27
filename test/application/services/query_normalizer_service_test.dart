@@ -9,6 +9,55 @@ import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 
 void main() {
+  test('late reordered, wider and narrower rows fall back without losing cells', () {
+    final service = QueryNormalizerService(QueryNormalizer());
+    for (final last in [
+      {'b': 2, 'a': ' a '},
+      {'a': 1, 'b': 2, 'Extra key': ' abc '},
+      {'a': ' a '},
+    ]) {
+      final rows = List.generate(100, (i) => i == 99 ? last : <String, dynamic>{'a': 1, 'b': 2});
+      final response = QueryResponse(id: 'r', requestId: 'q', agentId: 'a', data: rows, timestamp: DateTime.utc(2026));
+      expect(service.normalize(response).data.last, service.normalizeRows([last]).single);
+    }
+  });
+
+  test('unsafe SQL integers remain exact on managed and preserve paths even in the last row', () async {
+    final service = QueryNormalizerService(QueryNormalizer());
+    final unsafe = int.parse('9007199254740993');
+    final rows = List.generate(100, (i) => <String, dynamic>{'id': i == 99 ? unsafe : i});
+    final response = QueryResponse(id: 'r', requestId: 'q', agentId: 'a', data: rows, timestamp: DateTime.utc(2026));
+    for (final mode in SqlHandlingMode.values) {
+      final result = await service.normalizeAsync(response, sqlHandlingMode: mode);
+      expect(result.data.last['id'], '9007199254740993');
+      expect(result.data.first['id'], 0);
+    }
+    expect(rows.last['id'], unsafe);
+  });
+
+  test('managed metadata follows mapped names and keeps non-Latin aliases', () {
+    final service = QueryNormalizerService(QueryNormalizer());
+    final response = QueryResponse(
+      id: 'r',
+      requestId: 'q',
+      agentId: 'a',
+      timestamp: DateTime.utc(2026),
+      data: const [
+        {'Produto A': 1, '合計': 2},
+      ],
+      columnMetadata: const [
+        {'name': 'Produto A', 'type': 'int'},
+        {'name': '合計'},
+      ],
+    );
+    final normalized = service.normalize(response);
+    expect(normalized.data.single, {'produto_a': 1, '合計': 2});
+    expect(normalized.columnMetadata, [
+      {'name': 'produto_a', 'type': 'int'},
+      {'name': '合計'},
+    ]);
+  });
+
   test('managed names that collide keep all original keys and normalized cells', () {
     final service = QueryNormalizerService(QueryNormalizer());
     for (final row in [

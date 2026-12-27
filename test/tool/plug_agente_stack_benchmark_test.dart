@@ -163,7 +163,7 @@ class _AcceptingStreamEmitter implements IRpcStreamEmitter {
   Future<bool> emitChunk(RpcStreamChunk chunk) async => true;
 
   @override
-  Future<void> emitComplete(RpcStreamComplete complete) async {}
+  Future<StreamCompletion> emitComplete(RpcStreamComplete complete) async => StreamCompletion.sent;
 }
 
 SqlRpcMethodHandlerSupport _benchmarkSupport() {

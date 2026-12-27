@@ -104,7 +104,7 @@ HealthService _testHealthService(IDatabaseGateway gateway) => HealthService(
 MockRpcStreamEmitter _stubRpcStreamEmitter() {
   final emitter = MockRpcStreamEmitter();
   when(() => emitter.emitChunk(any())).thenAnswer((_) async => true);
-  when(() => emitter.emitComplete(any())).thenAnswer((_) async {});
+  when(() => emitter.emitComplete(any())).thenAnswer((_) async => StreamCompletion.sent);
   return emitter;
 }
 
@@ -2006,7 +2006,7 @@ void main() {
 
         final mockEmitter = MockRpcStreamEmitter();
         when(() => mockEmitter.emitChunk(any())).thenAnswer((_) async => true);
-        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async {});
+        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async => StreamCompletion.sent);
         final response = await dispatcher.dispatch(
           request,
           'agent-1',
@@ -2208,7 +2208,7 @@ void main() {
 
         final mockEmitter = MockRpcStreamEmitter();
         when(() => mockEmitter.emitChunk(any())).thenAnswer((_) async => true);
-        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async {});
+        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async => StreamCompletion.sent);
 
         final response = await dispatcher.dispatch(
           request,
@@ -2823,7 +2823,7 @@ void main() {
 
         final mockEmitter = MockRpcStreamEmitter();
         when(() => mockEmitter.emitChunk(any())).thenAnswer((_) async => false);
-        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async {});
+        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async => StreamCompletion.sent);
 
         final response = await dispatcher.dispatch(
           request,
@@ -2984,7 +2984,7 @@ void main() {
 
         final mockEmitter = MockRpcStreamEmitter();
         when(() => mockEmitter.emitChunk(any())).thenAnswer((_) async => true);
-        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async {});
+        when(() => mockEmitter.emitComplete(any())).thenAnswer((_) async => StreamCompletion.sent);
         final response = await dispatcher.dispatch(
           request,
           'agent-1',

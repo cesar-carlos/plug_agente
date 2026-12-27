@@ -21,6 +21,11 @@ final class RpcChunkTransportPolicy {
     return columnar is Map && columnar.isNotEmpty;
   }
 
+  // A poor compression ratio for rows must not suppress columnar gzip (or vice versa).
+  // Only the local cache uses this discriminator. Metrics and wire events stay unchanged.
+  static String? compressionCacheEvent(String? event, dynamic payload) =>
+      event == 'rpc:chunk' && outboundRpcChunkHasColumnar(payload) ? 'rpc:chunk:columnar' : event;
+
   static int jsonEncodeIsolateThresholdBytes(String? metricEventName) {
     if (!isRpcChunkEvent(metricEventName)) {
       return jsonPayloadIsolateEncodeThresholdBytes;

@@ -633,8 +633,9 @@ MCP runner checks separately. This adds no public RPC capability or production D
 Rich column metadata preserves the odbc_fast protocol discriminant in odbc_type
 with type_system=odbc_fast. Discriminant 7 means raw binary in that namespace;
 it is not native ODBC SQL_REAL (7). Do not infer binary from untagged positive
-codes or base64-looking strings. Existing names/codes remain unchanged and
-metadata schemas remain additive. Verified expectedSource responses explicitly
+codes or base64-looking strings. Row and columnar wire cells encode binary
+as Base64 and native timestamps as ISO 8601. Repeated labels receive unique
+suffixes in both data and metadata. Type codes keep their original meaning. Verified expectedSource responses explicitly
 report truncated=false only when no cut occurred. A single binary projection
 can order by its physical key without managed pagination; an explicit response
 limit and completeness flag must prove the one-record result. The private chain

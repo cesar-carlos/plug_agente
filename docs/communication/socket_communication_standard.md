@@ -843,6 +843,15 @@ esta ativo. Token opaco (hex) criado no agente ou JWT para fallback externo.
 `enableSocketTimeoutByStage` is **off**: `sql.execute` establishes a 65 s total
 budget and applies the remaining time and query-stage cap. The flag controls
 stage-specific error mapping; it does not make an unbounded request safe.
+- Single-result DB streaming honors an explicit `options.max_rows` without
+  changing SQL. The first excess row sets `truncated: true` on the opening
+  result. Without an explicit limit the legacy stream remains uncapped by
+  the unary default. `rpc:complete` counts the transmitted rows.
+- SQL integers outside ±9007199254740991 use decimal strings in both wire
+  shapes to preserve precision. Parameters and request IDs are unchanged.
+  Repeated labels use the first free suffix starting at `_2`, reserving
+  original names. Managed metadata follows the returned keys. If filtering
+  would erase a nonempty name, its original label survives.
 - `options.page` e `options.page_size`: habilitam paginacao server-side para
 `SELECT`/`WITH`. Ambos devem ser enviados juntos, `page_size` deve respeitar
 o limite negociado de `max_rows` e a query precisa declarar `ORDER BY`
@@ -2411,7 +2420,7 @@ emit version-specific WARN logs. The 90-day rule above is release policy.
 | `max_payload_bytes` | 10 MiB | Legacy alias for `max_compressed_payload_bytes`; read as a fallback when explicit byte limits are absent. |
 | `max_compressed_payload_bytes` | 10 MiB | Maximum transmitted payload bytes before decompression. |
 | `max_decoded_payload_bytes` | 10 MiB | Maximum decoded JSON UTF-8 bytes. |
-| `max_rows`                | 50.000       | Maximo de linhas retornadas por `sql.execute` (sem streaming)             |
+| `max_rows`                | 50.000       | Unary row limit and ceiling for explicit streaming limits             |
 | `max_batch_size`          | 32           | Maximo de comandos em `sql.executeBatch`                                  |
 | `max_concurrent_streams` | 16 | Advertised default; effective emitter cap is the minimum negotiated with the hub and the transport hard ceiling (640). |
 | `streaming_chunk_size`    | 500          | Linhas por chunk em streaming                                             |

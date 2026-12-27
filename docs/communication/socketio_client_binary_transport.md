@@ -120,6 +120,9 @@ synchronizes profiles through REST.
 
 ## Envelope de transporte
 
+Columnar SQL chunks still carry `rows: []` and the usual `cmp` field. Read
+the compression mode from each frame. See [compression thresholds and opt-in](#implementacao-de-referencia-plug-agente-dart).
+
 Formato esperado:
 
 ```json
@@ -238,7 +241,11 @@ at 16 KiB, JSON row-count offload at 32 rows, and compression from 2048 bytes.
 Overrides are `RPC_CHUNK_JSON_ISOLATE_THRESHOLD_BYTES`,
 `RPC_CHUNK_GZIP_ISOLATE_THRESHOLD_BYTES`, `RPC_CHUNK_ROW_ISOLATE_THRESHOLD`,
 and `RPC_CHUNK_COMPRESSION_THRESHOLD_BYTES`. Columnar chunks skip GZIP by
-default; opt in with `RPC_CHUNK_COLUMNAR_GZIP_ENABLED` when appropriate.
+default. For a compatible hub and driver, enable `ODBC_STREAM_COLUMNAR_WIRE=true`
+and `RPC_CHUNK_COLUMNAR_GZIP_ENABLED=true` together. Compression still requires
+negotiated support and respects the inflation limit. In automatic mode, row and
+columnar chunks have separate compression histories. Measure both CPU and bytes
+before rollout, especially with small batches.
 
 ## Handshake e capabilities
 

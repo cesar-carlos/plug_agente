@@ -37,6 +37,7 @@ class BackpressureStreamEmitter implements IRpcStreamEmitter {
   bool _isFaulted = false;
   bool _completed = false;
   bool _completionRequested = false;
+  int _sentRows = 0;
   int _sendCredit;
 
   // One drain observes arrivals and new credit across its awaits. Callers do
@@ -119,6 +120,7 @@ class BackpressureStreamEmitter implements IRpcStreamEmitter {
         throw StateError('rpc stream chunk emit returned false');
       }
       if (_isFaulted) return;
+      _sentRows += chunk.columnar?['row_count'] as int? ?? chunk.rows.length;
     }
     await _maybeEmitComplete();
   }
@@ -130,8 +132,9 @@ class BackpressureStreamEmitter implements IRpcStreamEmitter {
     final complete = _pendingComplete!;
     _pendingComplete = null;
     _completed = true;
-    final payload = complete.toJson();
     try {
+      final payload = complete.toJson();
+      if (complete.terminalStatus != null) payload['total_rows'] = _sentRows;
       final emitted = await _emit('rpc:complete', payload);
       if (!emitted) {
         throw StateError('rpc stream complete emit returned false');
@@ -169,12 +172,16 @@ class BackpressureStreamEmitter implements IRpcStreamEmitter {
   }
 
   @override
-  Future<void> emitComplete(RpcStreamComplete complete) async {
-    if (_isFaulted || _completionRequested || _completed) {
-      return;
+  Future<StreamCompletion> emitComplete(RpcStreamComplete complete) async {
+    if (_isFaulted) return StreamCompletion.failed;
+    if (!_completionRequested) {
+      _completionRequested = true;
+      // An error closes the stream even if the peer never grants more credit.
+      if (complete.terminalStatus != null) _chunkQueue.clear();
+      _pendingComplete = complete;
     }
-    _completionRequested = true;
-    _pendingComplete = complete;
     await _scheduleFlush();
+    if (_isFaulted) return StreamCompletion.failed;
+    return _completed ? StreamCompletion.sent : StreamCompletion.pending;
   }
 }

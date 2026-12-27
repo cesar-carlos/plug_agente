@@ -39,6 +39,33 @@ void main() {
       expect(response.columnMetadata?.map((c) => c['name']).toList(), ['id', 'name']);
     });
 
+    test('keeps duplicate columns and missing values aligned under an early cap', () {
+      final response = OdbcQueryResponseFactory.fromSingleResult(
+        QueryRequest(
+          id: 'q',
+          agentId: 'a',
+          query: 'SELECT a.id,b.id FROM fixture',
+          timestamp: DateTime.utc(2026),
+          materializedRowLimit: 1,
+        ),
+        const QueryResult(
+          columns: ['id', 'id'],
+          rows: [
+            [1],
+            [2, 3],
+          ],
+          rowCount: 2,
+          columnsMetadata: [
+            ColumnMetadata(name: 'id', odbcType: 1),
+            ColumnMetadata(name: 'id', odbcType: 7),
+          ],
+        ),
+      );
+      expect(response.data.single, {'id': 1, 'id_2': null});
+      expect(response.columnMetadata?.last, {'name': 'id_2', 'odbc_type': 7, 'type_system': 'odbc_fast'});
+      expect(response.wasTruncated, isTrue);
+    });
+
     test('limits single-result conversion and preserves truncation and metadata', () {
       for (final cap in [1, 2, 3]) {
         final response = OdbcQueryResponseFactory.fromSingleResult(

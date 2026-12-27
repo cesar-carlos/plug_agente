@@ -30,13 +30,14 @@ final class OdbcColumnarStreamChunkEmitter {
       return;
     }
 
+    final names = typedColumnNames(result.columns);
     final batchSize = effectiveStreamingFetchSize(fetchSize);
     for (var start = 0; start < result.rowCount; start += batchSize) {
       final remaining = result.rowCount - start;
       final length = remaining < batchSize ? remaining : batchSize;
       final chunk = List<Map<String, dynamic>>.generate(
         length,
-        (index) => mapTypedColumnarRow(result.columns, start + index),
+        (index) => mapTypedColumnarRow(result.columns, start + index, names: names),
         growable: result.rowCount > batchSize,
       );
       await onChunk(chunk);
