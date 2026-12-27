@@ -10,7 +10,7 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## Unreleased
 
-- Update odbc_fast and its Windows x64 engine to 5.1.0 while preserving
+- Update odbc_fast and its Windows x64 engine to 5.1.2 while preserving
   existing numeric and BIT result types.
 
 - Bind remote actions to the approved definition, require individual requests

@@ -2,7 +2,7 @@
 
 [ODBC connections](../database/readme.md) · [Troubleshooting](../architecture/QUICKSTART.md) · [Validation](../architecture/odbc_operational_validation_runbook.md)
 
-The agent pins `odbc_fast` **5.1.0** in [pubspec.yaml](../../pubspec.yaml).
+The agent pins `odbc_fast` **5.1.2** in [pubspec.yaml](../../pubspec.yaml).
 The [lockfile](../../pubspec.lock) records the resolved version and package
 hash. [Native setup](../testing/e2e_setup.md#executar) prepares the matching
 library. Earlier versions below identify specific changes or benchmark runs.
@@ -13,6 +13,10 @@ library. Earlier versions below identify specific changes or benchmark runs.
 - [Diagnostics](#diagnostics-snapshot), [counters](#counters-and-metric-keys) and [benchmarks](#benchmarks)
 
 ## Dependency history
+
+Version 5.1.2 fixes native cache lookup under `dart run` and includes the
+5.1.1 timestamp, string and BIT decoding changes. CI and packaging still
+set `ODBC_FAST_NATIVE_LIBRARY` to the verified engine for the locked version.
 
 Version 5.1.0 adds optional native numeric and BIT decoding. The agent keeps
 `nativeTypes` disabled for regular and streaming connections, including
