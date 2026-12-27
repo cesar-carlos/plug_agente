@@ -114,8 +114,16 @@ $env:ODBC_FAST_NATIVE_LIBRARY = (Resolve-Path -LiteralPath $Matches[1] -ErrorAct
 
 ### Linux
 
-Install `unixodbc-dev` first. In Bash, use the absolute path printed by the
-same script.
+On Ubuntu install the ODBC headers and the native build dependencies of
+`cnativeapi` before running Flutter tests, even for headless suites.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y unixodbc-dev pkg-config libgtk-3-dev libx11-dev libxi-dev
+pkg-config --exists gtk+-3.0 x11 xi
+```
+
+In Bash, use the absolute path printed by the preparation script.
 
 ```bash
 flutter pub get &&

@@ -76,6 +76,24 @@ class WorkflowRegressionTests(unittest.TestCase):
         self.assertFalse(review.get("continue-on-error"))
         self.assertEqual(steps[0]["with"]["fetch-depth"], 0)
 
+    def test_linux_flutter_jobs_prepare_native_window_and_odbc_dependencies(self):
+        required = {"pkg-config", "libgtk-3-dev", "libx11-dev", "libxi-dev", "unixodbc-dev"}
+        for filename in ("flutter_ci.yml", "transport-benchmark.yml"):
+            for name, job in workflow(filename)["jobs"].items():
+                if not job["runs-on"].startswith("ubuntu-"):
+                    continue
+                steps = job["steps"]
+                get = next((i for i, step in enumerate(steps) if "flutter pub get" in step.get("run", "")), None)
+                if get is None:
+                    continue
+                with self.subTest(workflow=filename, job=name):
+                    packages = set()
+                    for step in steps[:get]:
+                        command = step.get("run", "")
+                        if "apt-get install" in command:
+                            packages.update(command.split("apt-get install", 1)[1].split())
+                    self.assertFalse(required - packages, f"Missing native dependencies: {sorted(required - packages)}")
+
     def test_flutter_shards_cover_the_suite_and_keep_the_required_check(self):
         jobs = workflow("flutter_ci.yml")["jobs"]
         shards = jobs["test-shard"]
