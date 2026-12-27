@@ -21,7 +21,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       final err = result.exceptionOrNull()! as domain.ValidationFailure;
       check(err.message).contains('unsupported');
       check(err.context['rpc_error_code']).equals(RpcErrorCode.invalidRequest);
@@ -39,12 +39,12 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
     });
 
     test('validateBatch should reject empty list', () {
       final result = validator.validateBatch(<dynamic>[]);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       final err = result.exceptionOrNull()! as domain.ValidationFailure;
       check(err.context['rpc_error_code']).equals(RpcErrorCode.invalidRequest);
     });
@@ -61,7 +61,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       final err = result.exceptionOrNull()! as domain.ValidationFailure;
       check(err.context['rpc_error_code']).equals(RpcErrorCode.invalidParams);
     });
@@ -78,7 +78,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
     });
 
     test('should reject whitespace-only idempotency_key', () {
@@ -93,7 +93,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
     });
 
     test('should accept sql.cancel with only execution_id', () {
@@ -107,7 +107,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
     });
 
     test('should accept sql.executeBatch with transaction option', () {
@@ -124,7 +124,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
     });
 
     test('should accept sql.executeBatch with read-only parallelism option', () {
@@ -142,7 +142,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
     });
 
     test('should reject invalid sql.executeBatch read-only parallelism option', () {
@@ -159,7 +159,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       final err = result.exceptionOrNull()! as domain.ValidationFailure;
       check(err.message).contains('max_parallel_read_only_batch_items');
     });
@@ -181,7 +181,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       final err = result.exceptionOrNull()! as domain.ValidationFailure;
       check(err.context['rpc_error_code']).equals(RpcErrorCode.invalidParams);
       check(err.message).contains('unsupported properties');
@@ -206,7 +206,7 @@ void main() {
         data,
         limits: const TransportLimits(maxRows: 100),
       );
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
     });
 
     test('should succeed for unknown method without params validation', () {
@@ -217,7 +217,7 @@ void main() {
       };
 
       final result = validator.validateSingle(data);
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
     });
   });
 }

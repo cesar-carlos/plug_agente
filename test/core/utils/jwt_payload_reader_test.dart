@@ -18,8 +18,8 @@ void main() {
     });
 
     test('should return null for invalid token', () {
-      check(JwtPayloadReader.expiryEpochSeconds('not-a-jwt')).isNull();
-      check(JwtPayloadReader.expiryEpochSeconds(null)).isNull();
+      check(JwtPayloadReader.expiryEpochSeconds('not-a-jwt')).isNull;
+      check(JwtPayloadReader.expiryEpochSeconds(null)).isNull;
     });
   });
 

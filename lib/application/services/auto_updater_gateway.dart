@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:auto_updater/auto_updater.dart';
 import 'package:plug_agente/application/services/updater_event.dart';
+import 'package:winsparkle/winsparkle.dart';
 
 /// Boundary the application layer uses to talk to WinSparkle. Avoids
 /// the orchestrator importing the platform-channel plugin types
@@ -33,7 +35,9 @@ abstract interface class IAutoUpdaterGateway {
 /// orchestrator (e.g. degraded runtime checks) free from platform
 /// channel errors.
 class AutoUpdaterGateway implements IAutoUpdaterGateway {
-  AutoUpdaterGateway();
+  AutoUpdaterGateway({WinSparkle? windows}) : _windows = windows;
+
+  WinSparkle? _windows;
 
   _UpdaterEventTranslator? _translator;
 
@@ -63,8 +67,28 @@ class AutoUpdaterGateway implements IAutoUpdaterGateway {
   }
 
   @override
-  Future<void> setScheduledCheckInterval(int interval) {
-    return autoUpdater.setScheduledCheckInterval(interval);
+  Future<void> setScheduledCheckInterval(int interval) async {
+    if (!Platform.isWindows && _windows == null) {
+      await autoUpdater.setScheduledCheckInterval(interval);
+      return;
+    }
+
+    // The Windows plugin forwards interval directly to a setter with a
+    // one-hour minimum. Zero must go through the separate enable switch.
+    try {
+      final native = _windows ??= loadWinSparkle();
+      if (interval <= 0) {
+        native.win_sparkle_set_automatic_check_for_updates(0);
+        return;
+      }
+      native
+        ..win_sparkle_set_update_check_interval(interval)
+        ..win_sparkle_set_automatic_check_for_updates(1);
+    } on Object catch (error, stackTrace) {
+      // FFI lookup failures (missing DLL or symbol) can also be Errors.
+      // Propagate through the orchestrator's configuration failure path.
+      Error.throwWithStackTrace(Exception('WinSparkle scheduling API unavailable: $error'), stackTrace);
+    }
   }
 }
 

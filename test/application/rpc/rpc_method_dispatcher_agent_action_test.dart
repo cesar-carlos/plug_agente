@@ -522,7 +522,7 @@ void main() {
           'agent-1',
         );
 
-        check(response.id).isNull();
+        check(response.id).isNull;
         check(response.error).isNotNull();
         check(response.error!.code).equals(RpcErrorCode.invalidParams);
         final data = response.error!.data as Map<String, dynamic>;
@@ -702,7 +702,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.id).isNull();
+      check(response.id).isNull;
       check(response.error).isNotNull();
       final captured = verify(() => mockAudit.append(captureAny()));
       captured.called(2);
@@ -838,7 +838,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       check(response.result).isNotNull();
       final result = response.result! as Map<String, dynamic>;
       check(result['execution_id']).equals('exec-1');
@@ -1194,8 +1194,8 @@ void main() {
       expect(run.error, isNull);
       expect(run.result, isA<Map<String, dynamic>>());
       check((run.result! as Map<String, dynamic>)['execution_id']).equals('e1');
-      check(run.result.toString().contains('private output')).isFalse();
-      check(run.result.toString().contains('private error')).isFalse();
+      check(run.result.toString().contains('private output')).isFalse;
+      check(run.result.toString().contains('private error')).isFalse;
     });
 
     test('should route agent.action.validateRun to validateRemoteRun', () async {
@@ -1219,7 +1219,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       final result = response.result! as Map<String, dynamic>;
       check(result['valid']).equals(true);
       check(result['action_id']).equals('action-1');
@@ -1245,7 +1245,7 @@ void main() {
         ),
         'agent-1',
       );
-      check(response.error).isNull();
+      check(response.error).isNull;
       verify(
         () => mockRemoteRun.resolveEnabledRemoteTriggerId(
           actionId: 'action-1',
@@ -1286,7 +1286,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.isSuccess).isFalse();
+      check(response.isSuccess).isFalse;
       final data = response.error!.data as Map<String, dynamic>;
       check(data['reason']).equals(AgentActionTriggerConstants.remoteTriggerRequiredReason);
       verifyNever(() => mockRun.validateRemoteRun(any()));
@@ -1318,7 +1318,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       final result = response.result! as Map<String, dynamic>;
       check(result['cancelled']).equals(true);
       check(result['execution_id']).equals('exec-1');
@@ -1356,7 +1356,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       final result = response.result! as Map<String, dynamic>;
       check(result['execution_id']).equals('exec-1');
       check(result['status']).equals('succeeded');
@@ -1397,7 +1397,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       final stdout =
           ((response.result! as Map<String, dynamic>)['output'] as Map<String, dynamic>)['stdout']
               as Map<String, dynamic>;
@@ -1445,7 +1445,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       final output = (response.result! as Map<String, dynamic>)['output'] as Map<String, dynamic>;
       final stdout = output['stdout'] as Map<String, dynamic>;
       final stderr = output['stderr'] as Map<String, dynamic>;
@@ -1488,7 +1488,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       final output = (response.result! as Map<String, dynamic>)['output'] as Map<String, dynamic>;
       final stdoutMap = output['stdout'] as Map<String, dynamic>;
       check(stdoutMap['captured']).equals(true);
@@ -1550,7 +1550,7 @@ void main() {
         'agent-1',
       );
 
-      check(response.error).isNull();
+      check(response.error).isNull;
       final output = (response.result! as Map<String, dynamic>)['output'] as Map<String, dynamic>;
       final stdoutMap = output['stdout'] as Map<String, dynamic>;
       check(stdoutMap['captured']).equals(true);
@@ -2097,8 +2097,8 @@ void main() {
         'agent-1',
       );
 
-      check(first.isSuccess).isTrue();
-      check(second.isSuccess).isTrue();
+      check(first.isSuccess).isTrue;
+      check(second.isSuccess).isTrue;
       check(second.id).equals(602);
       check(second.result).equals(first.result);
       verify(
@@ -2295,7 +2295,7 @@ void main() {
         final data = response.error!.data as Map<String, dynamic>;
         check(data['reason']).equals(AgentActionGateConstants.secretUnavailableReason);
         check(data['category']).equals(RpcErrorCode.categoryAction);
-        check(data.containsKey('missing_secrets')).isFalse();
+        check(data.containsKey('missing_secrets')).isFalse;
       });
     });
 
@@ -2399,7 +2399,7 @@ void main() {
         'agent-1',
       );
 
-      check(second.isSuccess).isTrue();
+      check(second.isSuccess).isTrue;
       verify(
         () => mockRemoteRun(
           actionId: any(named: 'actionId'),
@@ -2561,12 +2561,12 @@ void main() {
         final records = verify(() => mockAudit.append(captureAny())).captured.cast<AgentActionRemoteAuditRecord>();
         check(records.length).equals(2);
         check(records.first.outcome).equals(AgentActionRemoteAuditConstants.outcomeReceived);
-        check(records.first.credentialPresent).isFalse();
+        check(records.first.credentialPresent).isFalse;
         check(records.first.traceId).equals('trace-missing-token');
         check(records.last.outcome).equals(AgentActionRemoteAuditConstants.outcomeAuthorizationDenied);
         check(records.last.reasonCode).equals(RpcClientTokenConstants.missingClientTokenReason);
-        check(records.last.credentialPresent).isFalse();
-        check(records.last.clientId).isNull();
+        check(records.last.credentialPresent).isFalse;
+        check(records.last.clientId).isNull;
         verifyNever(() => mockGetPolicy(any()));
       });
 
@@ -2998,7 +2998,7 @@ void main() {
           clientToken: 'tok',
         );
 
-        check(response.error).isNull();
+        check(response.error).isNull;
         verify(
           () => mockRemoteRun(
             actionId: any(named: 'actionId'),
@@ -3042,7 +3042,7 @@ void main() {
           clientToken: 'tok',
         );
 
-        check(response.error).isNull();
+        check(response.error).isNull;
         verify(
           () => mockGetExecution('exec-1', hydrateCapturedOutput: false),
         ).called(1);
@@ -3137,7 +3137,7 @@ void main() {
           clientToken: 'tok-audit',
         );
 
-        check(response.error).isNull();
+        check(response.error).isNull;
         final captured = verify(() => mockAudit.append(captureAny()));
         captured.called(2);
         final records = captured.captured.cast<AgentActionRemoteAuditRecord>().toList();
@@ -3147,7 +3147,7 @@ void main() {
         check(record.outcome).equals(AgentActionRemoteAuditConstants.outcomeSuccess);
         check(record.clientId).equals('audit-client-9');
         check(record.tokenJti).equals('audit-jti-7');
-        check(record.credentialPresent).isTrue();
+        check(record.credentialPresent).isTrue;
         check(record.runtimeInstanceId).equals('inst-audit-test');
         check(record.runtimeSessionId).equals('sess-audit-test');
         check(auditCorrelatedCount).equals(1);
@@ -3234,7 +3234,7 @@ void main() {
             clientToken: 'tok-audit-auth-off',
           );
 
-          check(response.error).isNull();
+          check(response.error).isNull;
           verify(() => mockGetPolicy('tok-audit-auth-off')).called(1);
           final captured = verify(() => mockAudit.append(captureAny()));
           captured.called(2);

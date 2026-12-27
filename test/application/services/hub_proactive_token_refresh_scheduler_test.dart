@@ -32,10 +32,10 @@ void main() {
     await started.future;
     scheduler.pauseForMaintenance();
     scheduler.reschedule();
-    check(scheduler.isIdle).isFalse();
+    check(scheduler.isIdle).isFalse;
     finish.complete();
     await Future<void>.delayed(Duration.zero);
-    check(scheduler.isIdle).isTrue();
+    check(scheduler.isIdle).isTrue;
     check(calls).equals(1);
     scheduler.resumeAfterMaintenance();
     await Future<void>.delayed(const Duration(milliseconds: 20));

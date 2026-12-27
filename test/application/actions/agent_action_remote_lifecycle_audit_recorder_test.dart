@@ -89,7 +89,7 @@ void main() {
 
     await recorder.recordEnqueued(_remoteExecution());
 
-    check(store.rows).isEmpty();
+    check(store.rows).isEmpty;
   });
 
   test('should not append for non-remote execution source', () async {
@@ -106,7 +106,7 @@ void main() {
       ),
     );
 
-    check(store.rows).isEmpty();
+    check(store.rows).isEmpty;
   });
 
   test('should append lifecycle_finished with execution status as reasonCode', () async {

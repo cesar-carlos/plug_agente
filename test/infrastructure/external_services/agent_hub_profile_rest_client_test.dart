@@ -82,7 +82,7 @@ void main() {
       body: <String, dynamic>{'name': 'A'},
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     final value = result.getOrNull();
     check(value).isNotNull();
     check(value!.profileVersion).equals(4);
@@ -115,7 +115,7 @@ void main() {
       body: <String, dynamic>{'name': 'A'},
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     expect(
       result.exceptionOrNull().toString(),
       contains('Unauthorized'),
@@ -177,7 +177,7 @@ void main() {
       body: <String, dynamic>{'name': 'A'},
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrNull()?.profileVersion).equals(2);
     check(patchCalls).equals(2);
     verify(
@@ -235,7 +235,7 @@ void main() {
       configId: 'cfg-profile',
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     verify(
       () => renewer.renew(
         serverUrl: 'https://hub.example',
@@ -300,7 +300,7 @@ void main() {
       body: <String, dynamic>{'name': 'A'},
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     expect(result.exceptionOrNull().toString(), contains('Forbidden agent'));
   });
 
@@ -354,7 +354,7 @@ void main() {
       body: <String, dynamic>{'name': 'A'},
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     expect(result.exceptionOrNull(), isA<domain.ProfileVersionConflictFailure>());
     expect(result.exceptionOrNull().toString(), contains('Version conflict'));
   });
@@ -386,7 +386,7 @@ void main() {
       body: <String, dynamic>{'name': 'A'},
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrNull()?.profileVersion).equals(12);
     check(result.getOrNull()?.profileUpdatedAt).equals('2026-05-29T20:14:50.000Z');
   });
@@ -508,7 +508,7 @@ void main() {
         body: <String, dynamic>{'name': 'A'},
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       expect(result.exceptionOrNull(), isA<domain.ValidationFailure>());
       verifyNever(
         () => dio.patch<dynamic>(
@@ -527,7 +527,7 @@ void main() {
         body: <String, dynamic>{'name': 'A'},
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       expect(result.exceptionOrNull(), isA<domain.ValidationFailure>());
     });
 
@@ -539,7 +539,7 @@ void main() {
         body: <String, dynamic>{'name': 'A'},
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       expect(result.exceptionOrNull(), isA<domain.ValidationFailure>());
     });
   });
@@ -566,7 +566,7 @@ void main() {
         body: <String, dynamic>{'name': 'A'},
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       expect(result.exceptionOrNull(), isA<domain.NetworkFailure>());
     });
 
@@ -596,7 +596,7 @@ void main() {
         body: <String, dynamic>{'name': 'A'},
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       expect(result.exceptionOrNull().toString(), contains('Rate limited'));
     });
 
@@ -625,7 +625,7 @@ void main() {
         body: <String, dynamic>{'name': 'A'},
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       expect(result.exceptionOrNull().toString(), contains('HTTP 500'));
     });
 
@@ -681,7 +681,7 @@ void main() {
         body: <String, dynamic>{'name': 'A'},
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       expect(result.exceptionOrNull(), isA<domain.ServerFailure>());
       expect(result.exceptionOrNull().toString(), contains('empty profile response'));
     });
@@ -872,7 +872,7 @@ void main() {
       accessToken: 'jwt',
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     verify(
       () => dio.get<dynamic>('https://hub.example/api/v1/agents/catalog/agent-1', options: any(named: 'options')),
     ).called(1);

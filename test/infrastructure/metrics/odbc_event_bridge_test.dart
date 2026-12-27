@@ -30,7 +30,7 @@ void main() {
     test('should subscribe to events on construction', () {
       OdbcEventBridge(adminService: adminService);
 
-      check(controller.hasListener).isTrue();
+      check(controller.hasListener).isTrue;
     });
 
     test('should handle every OdbcEvent variant without throwing', () async {
@@ -74,7 +74,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await bridge.dispose();
 
-      check(controller.hasListener).isFalse();
+      check(controller.hasListener).isFalse;
     });
 
     test('should truncate very long SQL previews', () async {
@@ -97,11 +97,11 @@ void main() {
 
     test('should release subscription on dispose', () async {
       final bridge = OdbcEventBridge(adminService: adminService);
-      check(controller.hasListener).isTrue();
+      check(controller.hasListener).isTrue;
 
       await bridge.dispose();
 
-      check(controller.hasListener).isFalse();
+      check(controller.hasListener).isFalse;
     });
 
     test('should record event counters on the MetricsCollector', () async {

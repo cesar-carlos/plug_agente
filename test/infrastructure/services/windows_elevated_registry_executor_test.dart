@@ -54,18 +54,18 @@ void main() {
         valueName: 'Plug Agente',
       );
 
-      check(WindowsElevatedRegistryExecutor.isUacCancelled(result)).isTrue();
+      check(WindowsElevatedRegistryExecutor.isUacCancelled(result)).isTrue;
       check('${result.stderr}').contains('not answered');
     });
 
     test('isUacCancelled should prefer exit code over localized text', () {
       final cancelled = ProcessResult(0, WindowsElevatedRegistryExecutor.uacCancelledExitCode, '', '');
-      check(WindowsElevatedRegistryExecutor.isUacCancelled(cancelled)).isTrue();
+      check(WindowsElevatedRegistryExecutor.isUacCancelled(cancelled)).isTrue;
       check(
         WindowsElevatedRegistryExecutor.isAccessDenied(
           ProcessResult(0, WindowsElevatedRegistryExecutor.accessDeniedExitCode, '', ''),
         ),
-      ).isTrue();
+      ).isTrue;
     });
   });
 }

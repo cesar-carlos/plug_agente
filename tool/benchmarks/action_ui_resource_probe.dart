@@ -18,6 +18,7 @@ import 'package:plug_agente/core/routes/app_routes.dart';
 import 'package:plug_agente/core/runtime/runtime_capabilities.dart';
 import 'package:plug_agente/core/services/i_tray_service.dart';
 import 'package:plug_agente/core/services/i_window_manager_service.dart';
+import 'package:plug_agente/core/services/window_manager_service.dart';
 import 'package:plug_agente/core/storage/global_storage_path_resolver.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/repositories/i_agent_action_repository.dart';
@@ -28,7 +29,6 @@ import 'package:plug_agente/presentation/pages/agent_actions/agent_actions_page.
 import 'package:plug_agente/presentation/providers/agent_actions_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:win32/win32.dart';
-import 'package:window_manager/window_manager.dart';
 
 // Explicit diagnostic entrypoint: real bootstrap, providers, window, tray and
 // executor; fresh private storage, no Hub, credentials or business actions.
@@ -193,9 +193,11 @@ Future<void> main() async {
         sample();
         await Future<void>.delayed(Duration(seconds: seconds));
         (await getIt<IDesktopWindowService>().setCloseToTray(value: true)).getOrThrow();
-        await windowManager.close();
+        getIt<WindowManagerService>().requestWindowClose();
         await Future<void>.delayed(const Duration(seconds: 2));
-        if (await windowManager.isVisible()) throw StateError('Close-to-tray did not hide the native window.');
+        if (await getIt<IDesktopWindowService>().isVisible()) {
+          throw StateError('Close-to-tray did not hide the native window.');
+        }
         phase = 'running-tray';
         sample();
         await Future<void>.delayed(Duration(seconds: seconds));

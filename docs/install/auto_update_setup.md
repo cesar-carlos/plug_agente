@@ -392,6 +392,13 @@ oferece retry.
 
 ### Windows service records
 
+The desktop uses `auto_updater` 2 with the explicit Windows implementation
+`auto_updater_winsparkle`. The gateway sets scheduling before the feed URL
+initializes WinSparkle. Silent mode or disabled notifications switch native
+polling off. Otherwise the agent sets the interval (at least one hour) before
+enabling checks. The Windows callbacks may omit the appcast and version.
+The native service's separate automatic installation gate stays closed.
+
 The [pending coordinator](../../lib/application/services/service_update_pending_coordinator.dart)
 queries the service and matches caller ownership, operation ID and version.
 A mismatch needs attention. Active operations and pending finalization keep

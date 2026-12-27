@@ -79,8 +79,8 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
 
-    check(queue.validateRemoteAdmission(actionId: 'a', policies: rejectPolicies).isError()).isTrue();
-    check(queue.validateRemoteAdmission(actionId: 'a', policies: ignorePolicies).isError()).isTrue();
+    check(queue.validateRemoteAdmission(actionId: 'a', policies: rejectPolicies).isError()).isTrue;
+    check(queue.validateRemoteAdmission(actionId: 'a', policies: ignorePolicies).isError()).isTrue;
     check(metrics.concurrencyReject).equals(1);
     check(metrics.concurrencyIgnore).equals(1);
 
@@ -121,7 +121,7 @@ void main() {
         task: () async => const Success('n'),
       ),
     );
-    check(rejectResult.isError()).isTrue();
+    check(rejectResult.isError()).isTrue;
     check(metrics.concurrencyReject).equals(1);
 
     unawaited(
@@ -149,7 +149,7 @@ void main() {
         task: () async => const Success('z'),
       ),
     );
-    check(fullResult.isError()).isTrue();
+    check(fullResult.isError()).isTrue;
     check(metrics.queueDepthFull).equals(1);
 
     blocker.complete(const Success('done'));
@@ -181,8 +181,8 @@ void main() {
     );
     final firstResult = await first;
     final secondResult = await second;
-    check(firstResult.isSuccess()).isTrue();
-    check(secondResult.isSuccess()).isTrue();
+    check(firstResult.isSuccess()).isTrue;
+    check(secondResult.isSuccess()).isTrue;
     check(firstResult.getOrThrow()).equals(secondResult.getOrThrow());
     check(metrics.idempotentReplay).equals(1);
     check(metrics.runStarted).equals(1);
@@ -258,7 +258,7 @@ void main() {
     );
     await Future<void>.delayed(const Duration(milliseconds: 80));
     final result = await waiter;
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     check(metrics.pendingWaitTimeout).equals(1);
 
     blocker.complete(const Success('first'));
@@ -298,7 +298,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     final cancel = queue.cancelQueued(executionId: 'c2');
-    check(cancel.isSuccess()).isTrue();
+    check(cancel.isSuccess()).isTrue;
     check(metrics.pendingCancelled).equals(1);
 
     blocker.complete(const Success('first'));

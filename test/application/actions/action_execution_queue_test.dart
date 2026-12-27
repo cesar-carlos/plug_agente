@@ -37,7 +37,7 @@ void main() {
         ),
       );
       await Future<void>.delayed(Duration.zero);
-      check(queue.isActionRunning('a')).isTrue();
+      check(queue.isActionRunning('a')).isTrue;
       check(queue.runningExecutionIdsFor('a')).contains('running');
 
       final pending = queue.enqueue(
@@ -52,7 +52,7 @@ void main() {
       queue.dispose();
 
       final pendingResult = await pending;
-      check(pendingResult.isError()).isTrue();
+      check(pendingResult.isError()).isTrue;
       final pendingFailure = pendingResult.exceptionOrNull()!;
       check(pendingFailure).isA<ActionQueueFailure>();
       check((pendingFailure as ActionQueueFailure).code).equals(AgentActionFailureCode.queueDisposed);
@@ -66,14 +66,14 @@ void main() {
           task: () async => const Success('nope'),
         ),
       );
-      check(rejected.isError()).isTrue();
+      check(rejected.isError()).isTrue;
       check((rejected.exceptionOrNull()! as ActionQueueFailure).code).equals(AgentActionFailureCode.queueDisposed);
-      check(queue.isDisposed).isTrue();
+      check(queue.isDisposed).isTrue;
 
       blocker.complete(const Success('done'));
       await Future<void>.delayed(Duration.zero);
-      check(queue.isActionRunning('a')).isFalse();
-      check(queue.runningExecutionIdsFor('a')).isEmpty();
+      check(queue.isActionRunning('a')).isFalse;
+      check(queue.runningExecutionIdsFor('a')).isEmpty;
     });
 
     test('disposeGracefully waits for in-flight then rejects new work', () async {
@@ -97,14 +97,14 @@ void main() {
       );
 
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      check(queue.isDisposed).isTrue();
+      check(queue.isDisposed).isTrue;
 
       blocker.complete(const Success('ok'));
       final runningResult = await running;
       final disposeResult = await disposeFuture;
 
-      check(runningResult.isSuccess()).isTrue();
-      check(disposeResult.isSuccess()).isTrue();
+      check(runningResult.isSuccess()).isTrue;
+      check(disposeResult.isSuccess()).isTrue;
       check(queue.runningCount).equals(0);
 
       final rejected = await queue.enqueue(
@@ -115,7 +115,7 @@ void main() {
           task: () async => const Success('nope'),
         ),
       );
-      check(rejected.isError()).isTrue();
+      check(rejected.isError()).isTrue;
     });
 
     test('disposeGracefully times out when in-flight never finishes', () async {
@@ -138,7 +138,7 @@ void main() {
         timeout: const Duration(milliseconds: 30),
       );
 
-      check(disposeResult.isError()).isTrue();
+      check(disposeResult.isError()).isTrue;
       final failure = disposeResult.exceptionOrNull()! as ActionQueueFailure;
       check(failure.code).equals(AgentActionFailureCode.queueDisposed);
       check(failure.context['timeout']).equals(true);
@@ -163,7 +163,7 @@ void main() {
       );
 
       final thrownResult = await thrown;
-      check(thrownResult.isError()).isTrue();
+      check(thrownResult.isError()).isTrue;
       final failure = thrownResult.exceptionOrNull()!;
       check(failure).isA<ActionRuntimeFailure>();
       check((failure as ActionRuntimeFailure).context['reason']).equals('unexpected_task_error');
@@ -182,7 +182,7 @@ void main() {
       );
       await pendingStarted.future.timeout(const Duration(seconds: 2));
       final recoveredResult = await recovered;
-      check(recoveredResult.isSuccess()).isTrue();
+      check(recoveredResult.isSuccess()).isTrue;
     });
 
     test('thrown pending task completes with Failure and releases the slot', () async {
@@ -215,8 +215,8 @@ void main() {
       blocker.complete(const Success('first'));
       final pendingResult = await pending;
       final idle = await queue.waitForActiveWorkers(timeout: const Duration(seconds: 2));
-      check(idle.isSuccess()).isTrue();
-      check(pendingResult.isError()).isTrue();
+      check(idle.isSuccess()).isTrue;
+      check(pendingResult.isError()).isTrue;
       check(pendingResult.exceptionOrNull()).isA<ActionRuntimeFailure>();
       check(queue.runningCount).equals(0);
     });
@@ -225,7 +225,7 @@ void main() {
       final queue = ActionExecutionQueue()..dispose();
 
       final result = queue.cancelQueued(executionId: 'missing');
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       check((result.exceptionOrNull()! as ActionQueueFailure).code).equals(AgentActionFailureCode.queueDisposed);
     });
 
@@ -259,7 +259,7 @@ void main() {
       queue.dispose();
 
       final pendingResult = await pending;
-      check(pendingResult.isError()).isTrue();
+      check(pendingResult.isError()).isTrue;
       check((pendingResult.exceptionOrNull()! as ActionQueueFailure).code).equals(AgentActionFailureCode.queueDisposed);
 
       blocker.complete(const Success('first'));
@@ -288,8 +288,8 @@ void main() {
       blocker.complete(const Success('done'));
 
       final results = await Future.wait([running, disposeFuture]);
-      check(results[0].isSuccess()).isTrue();
-      check(results[1].isSuccess()).isTrue();
+      check(results[0].isSuccess()).isTrue;
+      check(results[1].isSuccess()).isTrue;
       check(queue.runningCount).equals(0);
     });
 
@@ -299,7 +299,7 @@ void main() {
         actionId: 'a',
         policies: _enqueuePolicies(),
       );
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       check((result.exceptionOrNull()! as ActionQueueFailure).code).equals(AgentActionFailureCode.queueDisposed);
     });
   });
@@ -336,18 +336,18 @@ void main() {
       );
 
       final pendingResult = await pending;
-      check(pendingResult.isError()).isTrue();
+      check(pendingResult.isError()).isTrue;
       check((pendingResult.exceptionOrNull()! as ActionQueueFailure).code).equals(AgentActionFailureCode.queueTimeout);
       final failure = pendingResult.exceptionOrNull()! as ActionQueueFailure;
       expect(failure.context['phase'], 'queue');
       final blockers = failure.context['blocking_executions']! as List;
       expect((blockers.single as Map)['execution_id'], 'running');
       expect((blockers.single as Map)['elapsed_ms'], greaterThanOrEqualTo(0));
-      check(pendingTaskStarted).isFalse();
+      check(pendingTaskStarted).isFalse;
 
       blocker.complete(const Success('done'));
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      check(pendingTaskStarted).isFalse();
+      check(pendingTaskStarted).isFalse;
     });
   });
 
@@ -372,11 +372,11 @@ void main() {
       running.complete(Failure(ActionRuntimeFailure('native tree still running')));
       await first;
 
-      check(queue.isActionRunning('a')).isTrue();
+      check(queue.isActionRunning('a')).isTrue;
       queue.releaseConfirmedExecution('missing');
-      check(queue.isActionRunning('a')).isTrue();
+      check(queue.isActionRunning('a')).isTrue;
       queue.releaseConfirmedExecution('running');
-      check(queue.isActionRunning('a')).isFalse();
+      check(queue.isActionRunning('a')).isFalse;
       check(queue.runningCount).equals(0);
 
       final next = await queue.enqueue(

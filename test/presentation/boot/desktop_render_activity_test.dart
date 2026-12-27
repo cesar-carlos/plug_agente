@@ -3,30 +3,105 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:plug_agente/core/services/window_manager_service.dart';
 import 'package:plug_agente/presentation/boot/desktop_render_activity.dart';
+import 'package:window_manager/window_manager.dart';
+
+class _Window extends Mock implements Window {
+  late FutureOr<void> Function(WindowEvent) emit;
+
+  @override
+  ListenerId addListener(FutureOr<void> Function(WindowEvent) callback) {
+    emit = callback;
+    return 1;
+  }
+}
+
+class _Request extends Mock implements EventRequest {}
+
+class _Decision extends Mock implements EventDecision {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('window_manager');
   late WindowManagerService window;
-  var failHide = false;
-  var preventClose = true;
+  late _Window native;
+  late _Request request;
+  late _Decision decision;
+  late Completer<void> shutdown;
 
-  setUp(() {
-    window = WindowManagerService();
-    failHide = false;
-    preventClose = true;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'hide' && failHide) throw PlatformException(code: 'hide_failed');
-      if (call.method == 'isPreventClose') return preventClose;
-      if (call.method == 'isMinimized') return false;
-      return null;
-    });
+  setUp(() async {
+    native = _Window();
+    request = _Request();
+    decision = _Decision();
+    shutdown = Completer<void>();
+    when(() => native.isMinimized).thenReturn(false);
+    when(() => native.isVisible).thenReturn(false);
+    when(() => native.removeListener(1)).thenReturn(true);
+    when(() => native.close()).thenReturn(true);
+    when(() => request.isCancelled).thenReturn(false);
+    when(() => request.isCancelable).thenReturn(true);
+    when(() => request.cancel()).thenReturn(true);
+    when(() => request.defer()).thenReturn(decision);
+    when(() => decision.accept()).thenReturn(true);
+    when(() => decision.cancel()).thenReturn(true);
+    window = WindowManagerService(resolveWindow: () async => native, shutdown: () => shutdown.future);
+    await window.initialize();
+    clearInteractions(native);
   });
   tearDown(() {
     window.dispose();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    verify(() => native.removeListener(1)).called(1);
+  });
+
+  Future<void> closeRequest() async {
+    await native.emit(WindowCloseRequestedEvent(windowId: 1, request: request));
+  }
+
+  test('hidden auto-start stays off the taskbar until requested', () async {
+    final hidden = WindowManagerService(resolveWindow: () async => native);
+    await hidden.initialize(startMinimized: true);
+    verifyNever(() => native.show());
+    verify(() => native.isVisibleInTaskbar = false).called(greaterThanOrEqualTo(1));
+    expect(hidden.renderingEnabled.value, isFalse);
+    await hidden.show();
+    verify(() => native.isVisibleInTaskbar = true).called(1);
+    verify(() => native.focus()).called(1);
+    expect(hidden.renderingEnabled.value, isTrue);
+    hidden.dispose();
+    clearInteractions(native);
+  });
+
+  test('normal close waits for shutdown without a second request', () async {
+    final closing = closeRequest();
+    verify(() => request.defer()).called(1);
+    verifyNever(() => decision.accept());
+    shutdown.complete();
+    await closing;
+    verify(() => decision.accept()).called(1);
+    verifyNever(() => native.close());
+  });
+
+  test('failed shutdown vetoes the close and leaves the window responsive', () async {
+    final closing = closeRequest();
+    shutdown.completeError(Exception('busy'));
+    await closing;
+    verify(() => decision.cancel()).called(1);
+    verifyNever(() => decision.accept());
+    await window.setCloseToTray(value: true);
+    await closeRequest();
+    verify(() => request.cancel()).called(1);
+  });
+
+  test('cooperative update shutdown bypasses the tray and closes once', () async {
+    await window.setCloseToTray(value: true);
+    await window.allowQuitForUpdate();
+    shutdown.complete();
+    await window.close();
+    await closeRequest();
+    verify(() => native.close()).called(1);
+    verifyNever(() => request.cancel());
+    verifyNever(() => native.hide());
   });
 
   testWidgets('tray stops frame scheduling without stopping background work or losing widget state', (tester) async {
@@ -42,7 +117,9 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isTrue);
 
     (await window.setCloseToTray(value: true)).getOrThrow();
-    await window.onWindowClose();
+    await closeRequest();
+    verify(() => request.cancel()).called(1);
+    verify(() => native.hide()).called(1);
     await tester.pump();
     final ticks = state.animationTicks;
     final work = state.backgroundTicks;
@@ -60,23 +137,25 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  test('minimize suspends animations, blur does not, and restore resumes', () {
-    window.onWindowBlur();
+  test('minimize suspends animations, blur does not, and restore resumes', () async {
+    await native.emit(const WindowBlurredEvent(windowId: 1));
     expect(window.renderingEnabled.value, isTrue);
-    window.onWindowMinimize();
+    await native.emit(const WindowMinimizedEvent(windowId: 1));
     expect(window.renderingEnabled.value, isFalse);
-    window.onWindowRestore();
+    await native.emit(const WindowRestoredEvent(windowId: 1));
     expect(window.renderingEnabled.value, isTrue);
   });
 
   test('failed hide keeps visible UI animations enabled', () async {
-    failHide = true;
+    when(() => native.hide()).thenThrow(PlatformException(code: 'hide_failed'));
     await expectLater(window.hide(), throwsA(isA<PlatformException>()));
     expect(window.renderingEnabled.value, isTrue);
   });
 
   test('close prevented by another operation keeps animations enabled', () async {
-    await window.onWindowClose();
+    when(() => request.isCancelled).thenReturn(true);
+    await closeRequest();
+    verifyNever(() => request.defer());
     expect(window.renderingEnabled.value, isTrue);
   });
 }

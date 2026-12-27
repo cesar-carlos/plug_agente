@@ -143,7 +143,7 @@ void main() {
       final caps = ProtocolCapabilities.defaultCapabilities();
       final json = caps.toJson();
 
-      check(json.containsKey('limits')).isTrue();
+      check(json.containsKey('limits')).isTrue;
       check(
         (json['limits'] as Map<String, dynamic>)['max_batch_size'],
       ).equals(TransportLimits.defaultMaxBatchSize);
@@ -195,8 +195,8 @@ void main() {
         },
       );
 
-      check(withoutActions.extensions.containsKey('agentActions')).isFalse();
-      check(withoutActions.extensions.containsKey('actionDefinitionGuard')).isFalse();
+      check(withoutActions.extensions.containsKey('agentActions')).isFalse;
+      check(withoutActions.extensions.containsKey('actionDefinitionGuard')).isFalse;
       check(withActions.extensions['actionDefinitionGuard']).equals(1);
       check(withActions.extensions['agentActions']).isA<Map<String, dynamic>>();
       check(

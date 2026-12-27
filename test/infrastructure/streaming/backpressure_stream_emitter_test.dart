@@ -207,7 +207,7 @@ void main() {
               ],
             ),
           );
-          check(accepted).isTrue();
+          check(accepted).isTrue;
         }
         final overflowed = await emitterWithSmallLimit.emitChunk(
           RpcStreamChunk(
@@ -219,7 +219,7 @@ void main() {
             ],
           ),
         );
-        check(overflowed).isFalse();
+        check(overflowed).isFalse;
         check(emitted).length.equals(1);
       },
     );
@@ -273,8 +273,8 @@ void main() {
         ),
       );
 
-      check(accepted).isFalse();
-      check(emitted).isEmpty();
+      check(accepted).isFalse;
+      check(emitted).isEmpty;
     });
 
     group('fault recovery', () {
@@ -302,8 +302,8 @@ void main() {
         );
 
         check(emitCount).equals(1);
-        check(firstResult).isFalse();
-        check(emitter.isFaulted).isTrue();
+        check(firstResult).isFalse;
+        check(emitter.isFaulted).isTrue;
         check(unregisteredId).equals('s-false');
       });
 
@@ -331,8 +331,8 @@ void main() {
         );
 
         check(emitCount).equals(1);
-        check(firstResult).isFalse();
-        check(emitter.isFaulted).isTrue();
+        check(firstResult).isFalse;
+        check(emitter.isFaulted).isTrue;
         check(unregisteredId).equals('s-fault');
       });
 
@@ -371,7 +371,7 @@ void main() {
             ),
           );
 
-          check(follow).isFalse();
+          check(follow).isFalse;
           check(emitCount).equals(1);
         },
       );
@@ -402,7 +402,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         check(emitCount).equals(1);
-        check(emitter.isFaulted).isTrue();
+        check(emitter.isFaulted).isTrue;
       });
 
       test('should not emit complete after a fault', () async {

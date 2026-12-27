@@ -164,7 +164,7 @@ void main() {
 
       final outcome = await provider.setStartWithWindows(false);
 
-      check(outcome).isNull();
+      check(outcome).isNull;
       verifyNever(() => mockStartupService.enable());
       verifyNever(() => mockStartupService.disable());
     });
@@ -185,9 +185,9 @@ void main() {
 
       final outcome = await provider.setStartWithWindows(true);
 
-      check(outcome).isNull();
+      check(outcome).isNull;
       check(provider.startWithWindows).equals(false);
-      check(prefs.getBool(AppSettingsKeys.startWithWindows)).isNull();
+      check(prefs.getBool(AppSettingsKeys.startWithWindows)).isNull;
     });
 
     test('should roll back Windows startup and keep UI off when preference persistence fails after enabling', () async {
@@ -206,7 +206,7 @@ void main() {
 
       final outcome = await provider.setStartWithWindows(true);
 
-      check(outcome).isNull();
+      check(outcome).isNull;
       check(provider.startWithWindows).equals(false);
       check(provider.preferenceError).isNotNull();
       check(provider.preferenceError!.code).equals(SystemSettingsErrorCode.settingsPersistenceFailed);
@@ -237,7 +237,7 @@ void main() {
 
       final outcome = await provider.setStartWithWindows(true);
 
-      check(outcome).isNull();
+      check(outcome).isNull;
       check(provider.startWithWindows).equals(false);
       check(provider.startupError).isNotNull();
       check(provider.startupError!.code).equals(SystemSettingsErrorCode.startupToggleFailed);
@@ -430,7 +430,7 @@ void main() {
 
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
-      check(provider.lastError).isNull();
+      check(provider.lastError).isNull;
       check(provider.startupNotice).isNotNull();
       check(provider.startupNotice!.code).equals(SystemSettingsNoticeCode.startupLaunchConfigurationRepairFailed);
       check(provider.startupNotice!.startupFailureCode).equals(StartupServiceFailureCode.unknown);
@@ -451,10 +451,10 @@ void main() {
 
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
-      check(provider.lastError).isNull();
+      check(provider.lastError).isNull;
       check(provider.startupNotice).isNotNull();
       check(provider.startupNotice!.code).equals(SystemSettingsNoticeCode.startupLaunchConfigurationRepairFailed);
-      check(provider.startupNotice!.detail).isNull();
+      check(provider.startupNotice!.detail).isNull;
     });
 
     test('should expose repaired notice when automatic startup launch repair succeeds', () async {
@@ -565,7 +565,7 @@ void main() {
 
       await provider.repairStartupLaunchConfiguration();
 
-      check(provider.startupNotice).isNull();
+      check(provider.startupNotice).isNull;
     });
 
     test('should roll back minimizeToTray runtime change when persistence fails', () async {
@@ -599,7 +599,7 @@ void main() {
       check(provider.lastError).isNotNull();
       check(provider.startupError).isNotNull();
       check(provider.lastError!.code).equals(SystemSettingsErrorCode.startupToggleFailed);
-      check(provider.lastError!.detail).isNull();
+      check(provider.lastError!.detail).isNull;
     });
 
     test('should clear error when clearError is called', () async {
@@ -618,7 +618,7 @@ void main() {
       check(provider.lastError).isNotNull();
 
       provider.clearError();
-      check(provider.lastError).isNull();
+      check(provider.lastError).isNull;
     });
 
     test('should set startupServiceUnavailable when service is null', () async {
@@ -648,7 +648,7 @@ void main() {
       check(provider.lastError).isNotNull();
       check(provider.startupError).isNotNull();
       check(provider.lastError!.code).equals(SystemSettingsErrorCode.startupOpenSystemSettingsFailed);
-      check(provider.lastError!.detail).isNull();
+      check(provider.lastError!.detail).isNull;
     });
 
     test(

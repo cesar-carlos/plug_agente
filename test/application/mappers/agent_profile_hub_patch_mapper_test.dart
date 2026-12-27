@@ -63,8 +63,8 @@ void main() {
 
       final body = agentProfileToHubPatchBody(profile);
 
-      check(body['phone']).isNull();
-      check(body['notes']).isNull();
+      check(body['phone']).isNull;
+      check(body['notes']).isNull;
     });
 
     test('should include expectedProfileVersion and idempotencyKey when provided', () {

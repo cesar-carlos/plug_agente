@@ -64,7 +64,7 @@ void main() {
       profile: profile,
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrNull()?.profileVersion).equals(7);
 
     final captured = verify(
@@ -180,6 +180,6 @@ void main() {
       profile: profile,
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
   });
 }

@@ -10,6 +10,13 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## Unreleased
 
+- Update Cupertino icons, local Windows notifications and the checks test API.
+- Attach the window manager to the runner window, including hidden startup,
+  and share the native library with the tray.
+- Migrate themes and tabs to Fluent UI 4.18. Preserve localized grid filters
+  and read the current action before opening its editor.
+- Select the WinSparkle plugin explicitly for auto_updater 2, configure checks
+  before initialization and verify desktop DLLs before building the installer.
 - Update the agent's compatible dependencies, including Drift and its generator
   to 2.36.0. Align the agent and elevated runner on sqlite3 3.9.4 and refresh
   the dependencies of the local Windows secure-storage backend.

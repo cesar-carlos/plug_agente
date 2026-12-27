@@ -13,6 +13,8 @@ class NotificationService implements INotificationService {
             appName: AppConstants.appName,
             appUserModelId: 'PlugDatabase.PlugAgente.App.${AppConstants.appVersion}',
             guid: AppConstants.notificationAppUserModelGuid,
+            // Unpackaged Windows apps need a group to cancel a toast by ID.
+            groupName: 'PlugAgente',
           );
   final FlutterLocalNotificationsPlugin _plugin;
   final WindowsInitializationSettings _windowsSettings;

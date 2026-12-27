@@ -57,7 +57,7 @@ void main() {
         ),
       );
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       final environment = result.getOrThrow();
       check(environment['PLUG_STATIC']).equals('prefix-secret-value');
       check(environment['PLUG_RUNTIME']).equals('from-runtime');
@@ -90,7 +90,7 @@ void main() {
         ),
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       final failure = result.exceptionOrNull()! as ActionValidationFailure;
       check(failure.context['reason']).equals(
         AgentActionValidationConstants.environmentVariableNotAllowedReason,
@@ -105,7 +105,7 @@ void main() {
         operationalProfile: 'prod',
       );
 
-      check(includeParent).isFalse();
+      check(includeParent).isFalse;
     });
 
     test('should default includeParentEnvironment to true for non-prod profile', () {
@@ -116,7 +116,7 @@ void main() {
         operationalProfile: 'dev',
       );
 
-      check(includeParent).isTrue();
+      check(includeParent).isTrue;
     });
 
     test('should honor explicit includeParentEnvironment override', () {
@@ -127,7 +127,7 @@ void main() {
         operationalProfile: 'prod',
       );
 
-      check(includeParent).isTrue();
+      check(includeParent).isTrue;
     });
   });
 }

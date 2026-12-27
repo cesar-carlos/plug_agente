@@ -138,12 +138,12 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
-        (enabled) => check(enabled).isTrue(),
+        (enabled) => check(enabled).isTrue,
         (_) => fail('Expected success'),
       );
-      check(calls).isEmpty();
+      check(calls).isEmpty;
     });
 
     test('should fail with accessDenied when HKCU registry read is denied', () async {
@@ -155,7 +155,7 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when registry read is denied'),
         (failure) {
@@ -177,9 +177,9 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
-        (enabled) => check(enabled).isTrue(),
+        (enabled) => check(enabled).isTrue,
         (_) => fail('Expected success'),
       );
     });
@@ -193,7 +193,7 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when registry read fails'),
         (failure) {
@@ -212,9 +212,9 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
-        (enabled) => check(enabled).isFalse(),
+        (enabled) => check(enabled).isFalse,
         (_) => fail('Expected success'),
       );
     });
@@ -230,9 +230,9 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
-        (enabled) => check(enabled).isFalse(),
+        (enabled) => check(enabled).isFalse,
         (_) => fail('Expected success'),
       );
     });
@@ -254,7 +254,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       check(writer.setCalls).length.equals(1);
       check(writer.setCalls.single.scope).equals(StartupRegistryScope.currentUser);
       check(writer.setCalls.single.rawValueData).contains(LaunchArgsConstants.autostartArg);
@@ -277,7 +277,7 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration(allowElevation: false);
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repairedWithLegacyMachineEntry),
         (_) => fail('Expected success'),
@@ -300,7 +300,7 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration(allowElevation: false);
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repaired),
         (_) => fail('Expected success'),
@@ -322,7 +322,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       check(writer.setCalls).length.equals(1);
       check(writer.setCalls.single.scope).equals(StartupRegistryScope.currentUser);
       check(writer.setCalls.single.rawValueData).contains(LaunchArgsConstants.autostartArg);
@@ -350,13 +350,13 @@ void main() {
         allowElevation: false,
       );
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repairedWithLegacyMachineEntry),
         (_) => fail('Expected success'),
       );
       check(calls.where((call) => call.arguments.contains('delete')).length).equals(0);
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
     });
 
     test('should remove duplicate HKLM entry when repairing launch configuration', () async {
@@ -379,13 +379,13 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repaired),
         (_) => fail('Expected success'),
       );
       check(writer.deleteCalls.single.scope).equals(StartupRegistryScope.localMachine);
-      check(calls.where((call) => call.arguments.contains('delete'))).isEmpty();
+      check(calls.where((call) => call.arguments.contains('delete'))).isEmpty;
     });
 
     test(
@@ -416,13 +416,13 @@ void main() {
 
         final result = await service.ensureLaunchConfiguration();
 
-        check(result.isSuccess()).isTrue();
+        check(result.isSuccess()).isTrue;
         check(writer.deleteCalls.single.scope).equals(StartupRegistryScope.localMachine);
         final elevatedCall = calls.singleWhere(
           (call) => call.executable == 'powershell' && call.arguments.join(' ').contains('-Verb RunAs'),
         );
         check(elevatedCall.arguments.join(' ')).contains('-EncodedCommand');
-        check(elevatedCall.arguments.join(' ')).not((value) => value.contains('reg.exe'));
+        check(elevatedCall.arguments.join(' ')).not(.it()..contains('reg.exe'));
       },
     );
 
@@ -451,7 +451,7 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repairedWithLegacyMachineEntry),
         (_) => fail('Expected success'),
@@ -474,7 +474,7 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repaired),
         (_) => fail('Expected success'),
@@ -506,12 +506,12 @@ void main() {
 
       final result = await service.disable();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       check(writer.deleteCalls).length.equals(2);
       check(writer.deleteCalls.first.scope).equals(StartupRegistryScope.localMachine);
       check(writer.deleteCalls.last.scope).equals(StartupRegistryScope.currentUser);
       check(calls.where((call) => call.executable == 'powershell').length).equals(1);
-      check(calls.any((call) => call.executable == 'reg')).isFalse();
+      check(calls.any((call) => call.executable == 'reg')).isFalse;
       check(calls.where((call) => call.arguments.join(' ').contains('-Verb RunAs')).length).equals(1);
     });
 
@@ -530,9 +530,9 @@ void main() {
 
       final result = await service.disable();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       check(writer.deleteCalls).length.equals(1);
-      check(calls.any((call) => call.executable == 'powershell')).isFalse();
+      check(calls.any((call) => call.executable == 'powershell')).isFalse;
     });
 
     test('should ignore machine-scope registry read access denied when disabling without entries', () async {
@@ -552,9 +552,9 @@ void main() {
 
       final result = await service.disable();
 
-      check(result.isSuccess()).isTrue();
-      check(writer.deleteCalls).isEmpty();
-      check(calls).isEmpty();
+      check(result.isSuccess()).isTrue;
+      check(writer.deleteCalls).isEmpty;
+      check(calls).isEmpty;
     });
 
     test('should classify UAC cancellation by exit code', () async {
@@ -578,7 +578,7 @@ void main() {
 
       final result = await service.disable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when UAC is cancelled'),
         (failure) {
@@ -588,7 +588,7 @@ void main() {
       );
       check(
         writer.deleteCalls.any((call) => call.scope == StartupRegistryScope.currentUser),
-      ).isFalse();
+      ).isFalse;
     });
 
     test('should classify localized UAC cancellation with accents', () async {
@@ -612,7 +612,7 @@ void main() {
 
       final result = await service.disable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when UAC is cancelled'),
         (failure) {
@@ -637,9 +637,9 @@ void main() {
       );
       final result = await service.enable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       check(writer.setCalls).length.equals(1);
-      check(calls.any((call) => call.executable == 'powershell')).isFalse();
+      check(calls.any((call) => call.executable == 'powershell')).isFalse;
     });
 
     test(
@@ -664,7 +664,7 @@ void main() {
         );
         final result = await service.disable();
 
-        check(result.isError()).isTrue();
+        check(result.isError()).isTrue;
         result.fold(
           (_) => fail('Expected failure when UAC is cancelled'),
           (failure) {
@@ -691,8 +691,8 @@ void main() {
       );
       final result = await service.enable();
 
-      check(result.isSuccess()).isTrue();
-      check(calls.any((call) => call.executable == 'powershell')).isFalse();
+      check(result.isSuccess()).isTrue;
+      check(calls.any((call) => call.executable == 'powershell')).isFalse;
     });
 
     test('should repair enabled registry entry missing autostart argument', () async {
@@ -710,7 +710,7 @@ void main() {
       );
       final result = await service.ensureLaunchConfiguration();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repaired),
         (_) => fail('Expected success'),
@@ -737,13 +737,13 @@ void main() {
         allowElevation: false,
       );
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repaired),
         (_) => fail('Expected success'),
       );
       check(writer.setCalls).length.equals(1);
-      check(calls).isEmpty();
+      check(calls).isEmpty;
     });
 
     test('should return failure when post-repair revalidation cannot read HKCU', () async {
@@ -762,7 +762,7 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration(allowElevation: false);
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when post-repair validation cannot read HKCU'),
         (failure) {
@@ -784,12 +784,12 @@ void main() {
       );
       final result = await service.ensureLaunchConfiguration();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.unchanged),
         (_) => fail('Expected success'),
       );
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
     });
 
     test('should repair registry entry when autostart argument is only a partial token', () async {
@@ -807,7 +807,7 @@ void main() {
       );
       final result = await service.ensureLaunchConfiguration();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repaired),
         (_) => fail('Expected success'),
@@ -828,9 +828,9 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
-        (enabled) => check(enabled).isFalse(),
+        (enabled) => check(enabled).isFalse,
         (_) => fail('Expected success'),
       );
     });
@@ -853,7 +853,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       check(writer.setCalls).length.equals(1);
       check(approved.writeEnabledCallCount).equals(1);
       check(approved.readResult.status).equals(StartupApprovedStatus.enabled);
@@ -874,7 +874,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when StartupApproved cannot be enabled'),
         (failure) {
@@ -902,7 +902,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when StartupApproved read-back stays blocked'),
         (failure) {
@@ -928,7 +928,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure when enable cannot be verified'),
         (failure) {
@@ -959,7 +959,7 @@ void main() {
 
       final result = await service.disable();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       check(writer.deleteCalls.single.scope).equals(StartupRegistryScope.currentUser);
       check(approved.deleteCallCount).equals(1);
       check(approved.readResult.status).equals(StartupApprovedStatus.notPresent);
@@ -983,7 +983,7 @@ void main() {
 
       final result = await service.disable();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       check(writer.deleteCalls.single.scope).equals(StartupRegistryScope.currentUser);
       check(approved.deleteCallCount).equals(1);
       check(approved.readResult.status).equals(StartupApprovedStatus.enabled);
@@ -1009,12 +1009,12 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration(allowElevation: false);
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.repaired),
         (_) => fail('Expected success'),
       );
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
       check(approved.writeEnabledCallCount).equals(1);
     });
 
@@ -1029,9 +1029,9 @@ void main() {
 
       final result = await service.isEnabled();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
-        (enabled) => check(enabled).isFalse(),
+        (enabled) => check(enabled).isFalse,
         (_) => fail('Expected success'),
       );
     });
@@ -1046,9 +1046,9 @@ void main() {
       );
       final result = await service.isEnabled();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
-        (enabled) => check(enabled).isFalse(),
+        (enabled) => check(enabled).isFalse,
         (_) => fail('Expected success'),
       );
     });
@@ -1067,13 +1067,13 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration(allowElevation: false);
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.unchanged),
         (_) => fail('Expected success'),
       );
-      check(writer.setCalls).isEmpty();
-      check(writer.deleteCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
+      check(writer.deleteCalls).isEmpty;
     });
 
     test('should not elevate for unreadable HKLM when HKCU is already healthy', () async {
@@ -1094,13 +1094,13 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.unchanged),
         (_) => fail('Expected success'),
       );
-      check(writer.deleteCalls).isEmpty();
-      check(calls.any((call) => call.executable == 'powershell')).isFalse();
+      check(writer.deleteCalls).isEmpty;
+      check(calls.any((call) => call.executable == 'powershell')).isFalse;
     });
 
     test('should not create missing HKCU entry when createIfMissing is false', () async {
@@ -1117,12 +1117,12 @@ void main() {
         createIfMissing: false,
       );
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.unchanged),
         (_) => fail('Expected success'),
       );
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
     });
 
     test('should build startup diagnostic report with scope details and StartupApproved state', () async {
@@ -1142,7 +1142,7 @@ void main() {
       );
       final result = await service.buildStartupDiagnosticReport();
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (report) {
           check(report).contains('HKCU');
@@ -1169,7 +1169,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure for a debug executable'),
         (failure) {
@@ -1179,7 +1179,7 @@ void main() {
           );
         },
       );
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
     });
 
     test('should not repair auto-start to a Flutter debug executable path', () async {
@@ -1196,12 +1196,12 @@ void main() {
 
       final result = await service.ensureLaunchConfiguration(allowElevation: false);
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       result.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.unchanged),
         (_) => fail('Expected success'),
       );
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
     });
 
     test('should report Startup Apps user-disable for disabled and unclassifiable overlays', () async {
@@ -1225,9 +1225,9 @@ void main() {
       final accessDenied = await accessDeniedService.isDisabledByStartupApps();
       final unknown = await unknownService.isDisabledByStartupApps();
 
-      check(disabled.getOrThrow()).isTrue();
-      check(accessDenied.getOrThrow()).isFalse();
-      check(unknown.getOrThrow()).isTrue();
+      check(disabled.getOrThrow()).isTrue;
+      check(accessDenied.getOrThrow()).isFalse;
+      check(unknown.getOrThrow()).isTrue;
     });
 
     test('should refuse to enable auto-start for a Flutter release build-tree executable', () async {
@@ -1242,7 +1242,7 @@ void main() {
 
       final result = await service.enable();
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       result.fold(
         (_) => fail('Expected failure for a build-tree executable'),
         (failure) {
@@ -1252,7 +1252,7 @@ void main() {
           );
         },
       );
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
     });
 
     test('should not overwrite an installed Run key from a non-installed executable', () async {
@@ -1273,7 +1273,7 @@ void main() {
       final enableResult = await service.enable();
       final ensureResult = await service.ensureLaunchConfiguration(allowElevation: false);
 
-      check(enableResult.isError()).isTrue();
+      check(enableResult.isError()).isTrue;
       enableResult.fold(
         (_) => fail('Expected failure when overwriting an installed Run key'),
         (failure) {
@@ -1283,12 +1283,12 @@ void main() {
           );
         },
       );
-      check(ensureResult.isSuccess()).isTrue();
+      check(ensureResult.isSuccess()).isTrue;
       ensureResult.fold(
         (status) => check(status).equals(StartupLaunchConfigurationStatus.unchanged),
         (_) => fail('Expected success'),
       );
-      check(writer.setCalls).isEmpty();
+      check(writer.setCalls).isEmpty;
     });
   });
 }

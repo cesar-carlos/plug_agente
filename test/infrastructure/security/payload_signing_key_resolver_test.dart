@@ -40,7 +40,7 @@ void main() {
 
       final config = await resolver.resolve();
 
-      check(config.hasConfiguredSigner).isTrue();
+      check(config.hasConfiguredSigner).isTrue;
       check(config.activeKeyId).equals('key-1');
       check(config.keys['key-1']).equals('secret-1');
       check(config.source).equals(PayloadSigningConfigSource.environment);
@@ -62,7 +62,7 @@ void main() {
 
       final config = await resolver.resolve();
 
-      check(config.hasConfiguredSigner).isTrue();
+      check(config.hasConfiguredSigner).isTrue;
       check(config.activeKeyId).equals('key-secure');
       check(config.keys['key-secure']).equals('secure-secret');
       check(config.source).equals(PayloadSigningConfigSource.secureStorage);
@@ -104,7 +104,7 @@ void main() {
 
       final config = await resolver.resolve();
 
-      check(config.hasConfiguredSigner).isFalse();
+      check(config.hasConfiguredSigner).isFalse;
       check(config.warnings).contains('payload_signing_legacy_key_incomplete');
       check(store.saveCalls).equals(0);
     });

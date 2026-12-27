@@ -1,4 +1,4 @@
-import 'package:fluent_ui/fluent_ui.dart' show ComboBox;
+import 'package:fluent_ui/fluent_ui.dart' show ComboBox, ContentDialog;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plug_agente/application/actions/agent_action_definition_snapshotter.dart';
@@ -90,6 +90,24 @@ void main() {
     expect(find.text(ptL10n.agentActionsRetentionPersistedHint), findsNothing);
 
     await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a menu opened before deletion cannot edit or recreate the removed action', (tester) async {
+    final harness = AgentActionsPageHarness();
+    harness.repository.definitions['action-1'] = const AgentActionDefinition(
+      id: 'action-1',
+      name: 'Removed action',
+      config: CommandLineActionConfig(command: 'dir'),
+    );
+    await harness.pumpPage(tester, size: const Size(1400, 900));
+    await tester.tap(find.byKey(const ValueKey<String>('agent_action_definition_more_action-1')));
+    await tester.pumpAndSettle();
+    harness.repository.definitions.clear();
+    await harness.provider.load();
+    expect(harness.provider.definitions, isEmpty);
+    await tester.tap(find.byKey(const ValueKey<String>('agent_action_definition_edit_action-1')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ContentDialog), findsNothing);
   });
 
   testWidgets('shows preflight expired infobar when last validation is stale', (tester) async {

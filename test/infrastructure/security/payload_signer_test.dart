@@ -27,7 +27,7 @@ void main() {
 
       check(signature.alg).equals('hmac-sha256');
       check(signature.keyId).equals('key-1');
-      check(signature.value).isNotEmpty();
+      check(signature.value).isNotEmpty;
     });
 
     test('verify should return true for valid signature', () {
@@ -40,7 +40,7 @@ void main() {
       final signature = signer.sign(payload);
       final isValid = signer.verify(payload, signature);
 
-      check(isValid).isTrue();
+      check(isValid).isTrue;
     });
 
     test('verify should return false for tampered payload', () {
@@ -60,7 +60,7 @@ void main() {
 
       final isValid = signer.verify(tampered, signature);
 
-      check(isValid).isFalse();
+      check(isValid).isFalse;
     });
 
     test('verify should return false for unknown key_id', () {
@@ -71,7 +71,7 @@ void main() {
         keyId: 'unknown-key',
       );
 
-      check(signer.verify(payload, signature)).isFalse();
+      check(signer.verify(payload, signature)).isFalse;
     });
 
     test('verify should return false for unsupported algorithm', () {
@@ -82,7 +82,7 @@ void main() {
         keyId: 'key-1',
       );
 
-      check(signer.verify(payload, signature)).isFalse();
+      check(signer.verify(payload, signature)).isFalse;
     });
 
     test('sign only includes signable fields', () {
@@ -108,7 +108,7 @@ void main() {
       final p1 = {'method': 'sql.execute', 'id': 1};
       final p2 = {'method': 'sql.executeBatch', 'id': 1};
 
-      check(signer.sign(p1).value).not((s) => s.equals(signer.sign(p2).value));
+      check(signer.sign(p1).value).not(.it()..equals(signer.sign(p2).value));
     });
 
     test('uses active key for signing and verifies previous keys for rotation', () {
@@ -126,8 +126,8 @@ void main() {
       final activeSignature = rotatingSigner.sign(payload);
 
       check(activeSignature.keyId).equals('key-2');
-      check(rotatingSigner.verify(payload, previousSignature)).isTrue();
-      check(rotatingSigner.verify(payload, activeSignature)).isTrue();
+      check(rotatingSigner.verify(payload, previousSignature)).isTrue;
+      check(rotatingSigner.verify(payload, activeSignature)).isTrue;
     });
 
     test('signFrame should verify transport metadata and binary payload', () {
@@ -145,13 +145,13 @@ void main() {
 
       final signature = signer.signFrame(frame);
 
-      check(signer.verifyFrame(frame, signature)).isTrue();
+      check(signer.verifyFrame(frame, signature)).isTrue;
       check(
         signer.verifyFrame(
           frame.copyWith(compressedSize: 65),
           signature,
         ),
-      ).isFalse();
+      ).isFalse;
     });
 
     test('async frame signing and verification use the reusable transport workers', () async {
@@ -169,7 +169,7 @@ void main() {
       final signed = await signer.signFrameAsync(frame);
       final verified = await signer.verifyFrameAsyncWithMetrics(frame, signed.signature);
 
-      check(verified.isValid).isTrue();
+      check(verified.isValid).isTrue;
       check(signed.metrics.signDurationUs).isNotNull();
       check(verified.metrics.verifyDurationUs).isNotNull();
     });

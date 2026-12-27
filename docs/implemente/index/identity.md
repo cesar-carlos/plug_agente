@@ -27,3 +27,7 @@
 > Reviewed `lookup` — Invalid CEP and CNPJ values still fail before the HTTP request.
 
 > Reviewed `trust` — A full policy cache still refuses new resolutions without starting another loader.
+
+> Reviewed `profile` — Profile fields now import TextInputAction directly. Drafts and conflict handling are unchanged.
+
+> Reviewed `tokens` — The explicit keyboard action import preserves token form behavior.

@@ -42,7 +42,7 @@ void main() {
       collector.clear();
       await Future<void>.delayed(Duration.zero);
 
-      check(collector.events).isEmpty();
+      check(collector.events).isEmpty;
       check(revisionCount).equals(1);
 
       await sub.cancel();

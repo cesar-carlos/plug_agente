@@ -86,6 +86,14 @@ and cancellation handlers.
 
 ## Desktop and security
 
+Fluent UI 4.18 uses a tab controller owned by `AppFluentTabView`. Pages
+still supply the selection and the current list. `context.appColors` derives
+tokens once per Fluent theme, including when brightness changes.
+
+Inno installations use the `PlugAgente` notification group for cancellation
+by ID. Ungrouped alerts from earlier builds can remain visible alongside
+new ones until dismissed. Startup never clears the notification center.
+
 Shared Fluent controls keep focus and inline errors across layout changes.
 Enabled inputs with validators participate in `Form.validate()`. Password
 fields hide the value when disabled or assigned a different controller.

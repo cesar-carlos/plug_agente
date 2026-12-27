@@ -49,7 +49,7 @@ void main() {
       },
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrNull()).equals('ok');
     check(attempts).equals(2);
     verify(
@@ -85,7 +85,7 @@ void main() {
       ),
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     check(result.exceptionOrNull()).isA<domain.ConfigurationFailure>();
     verify(
       () => renewer.renew(
@@ -108,7 +108,7 @@ void main() {
       ),
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     verifyNever(
       () => renewer.renew(
         serverUrl: any(named: 'serverUrl'),
@@ -130,7 +130,7 @@ void main() {
       ),
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     verifyNever(
       () => renewer.renew(
         serverUrl: any(named: 'serverUrl'),
@@ -148,7 +148,7 @@ void main() {
       request: (_) async => const Success('ok'),
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     verifyNever(
       () => renewer.renew(
         serverUrl: any(named: 'serverUrl'),

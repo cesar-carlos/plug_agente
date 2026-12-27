@@ -22,7 +22,7 @@ void main() {
       check(json['client_id']).equals('client-1');
       check(json['operation']).equals('read');
       check(json['resource']).equals('dbo.users');
-      check(json.containsKey('reason')).isFalse();
+      check(json.containsKey('reason')).isFalse;
     });
 
     test('toJson should omit null optional fields', () {
@@ -34,10 +34,10 @@ void main() {
       final json = metric.toJson();
 
       check(json['authorized']).equals(false);
-      check(json.containsKey('client_id')).isFalse();
-      check(json.containsKey('operation')).isFalse();
-      check(json.containsKey('resource')).isFalse();
-      check(json.containsKey('reason')).isFalse();
+      check(json.containsKey('client_id')).isFalse;
+      check(json.containsKey('operation')).isFalse;
+      check(json.containsKey('resource')).isFalse;
+      check(json.containsKey('reason')).isFalse;
     });
   });
 
@@ -136,7 +136,7 @@ void main() {
       );
 
       check(collector.metrics.length).equals(1);
-      check(collector.metrics.first.authorized).isTrue();
+      check(collector.metrics.first.authorized).isTrue;
       check(collector.metrics.first.clientId).equals('client-1');
       check(collector.metrics.first.operation).equals('read');
       check(collector.metrics.first.resource).equals('dbo.users');
@@ -154,7 +154,7 @@ void main() {
       );
 
       check(collector.metrics.length).equals(1);
-      check(collector.metrics.first.authorized).isFalse();
+      check(collector.metrics.first.authorized).isFalse;
       check(collector.metrics.first.reason).equals('missing_permission');
       check(collector.metrics.first.requestId).equals('req-1');
       check(collector.metrics.first.method).equals('sql.execute');
@@ -198,7 +198,7 @@ void main() {
 
       collector.clear();
 
-      check(collector.metrics).isEmpty();
+      check(collector.metrics).isEmpty;
       check(collector.getSummary().total).equals(0);
     });
 

@@ -332,8 +332,9 @@ class AutoUpdateOrchestrator implements IAutoUpdateOrchestrator {
     final updaterIntervalSeconds = _resolveWinSparkleIntervalSeconds();
     try {
       _updaterEventsSubscription ??= _updaterGateway.events.listen(_handleUpdaterEvent);
-      await _updaterGateway.setFeedURL(feedUrl);
+      // setFeedURL starts WinSparkle. Install the check policy first.
       await _updaterGateway.setScheduledCheckInterval(updaterIntervalSeconds);
+      await _updaterGateway.setFeedURL(feedUrl);
       _isInitialized = true;
       developer.log(
         'Auto-update initialized (feed: $feedUrl, interval: ${updaterIntervalSeconds}s)',

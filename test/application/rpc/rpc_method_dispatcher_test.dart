@@ -862,14 +862,14 @@ void main() {
         clientToken: 'bearer-xyz',
       );
 
-      check(response.isSuccess).isTrue();
+      check(response.isSuccess).isTrue;
       final result = response.result as Map<String, dynamic>;
       final profile = result['profile'] as Map<String, dynamic>;
       final address = profile['address'] as Map<String, dynamic>;
       check(result['agent_id']).equals('agent-1');
       check(result['profile_version']).equals(7);
       check(result['updated_at']).equals('2026-04-08T10:20:00.000Z');
-      check(result.containsKey('odbc')).isFalse();
+      check(result.containsKey('odbc')).isFalse;
       check(profile['document']).equals('52998224725');
       check(profile['document_type']).equals('cpf');
       check(profile['phone']).equals('1133334444');
@@ -979,7 +979,7 @@ void main() {
         clientToken: 'bearer-xyz',
       );
 
-      check(response.isSuccess).isTrue();
+      check(response.isSuccess).isTrue;
       final result = response.result as Map<String, dynamic>;
       check(result['status']).equals('healthy');
       check(result['version']).isNotNull();
@@ -3384,7 +3384,7 @@ void main() {
           clientToken: 'token-abc',
         );
 
-        check(response.isSuccess).isTrue();
+        check(response.isSuccess).isTrue;
         verify(
           () => mockAuthorize(
             token: any(named: 'token'),
@@ -3415,7 +3415,7 @@ void main() {
 
         final response = await dispatcher.dispatch(request, 'agent-1');
 
-        check(response.isSuccess).isTrue();
+        check(response.isSuccess).isTrue;
         final captured = verify(
           () => mockGateway.executeBatch(
             any(),
@@ -3460,7 +3460,7 @@ void main() {
 
         final response = await dispatcher.dispatch(request, 'agent-1');
 
-        check(response.isSuccess).isTrue();
+        check(response.isSuccess).isTrue;
         final captured = verify(
           () => mockGateway.executeBatch(
             any(),
@@ -3497,7 +3497,7 @@ void main() {
 
         final response = await dispatcher.dispatch(request, 'agent-1');
 
-        check(response.isError).isTrue();
+        check(response.isError).isTrue;
         check(response.error!.code).equals(RpcErrorCode.invalidParams);
         verifyNever(
           () => mockGateway.executeQuery(
@@ -3561,7 +3561,7 @@ void main() {
 
         final response = await dispatcher.dispatch(request, 'agent-1');
 
-        check(response.isError).isTrue();
+        check(response.isError).isTrue;
         check(response.error!.code).equals(RpcErrorCode.transactionFailed);
       },
     );
@@ -4122,7 +4122,7 @@ void main() {
 
         final response = await dispatcher.dispatch(request, 'agent-1');
 
-        check(response.isError).isTrue();
+        check(response.isError).isTrue;
         check(response.error!.code).equals(RpcErrorCode.invalidParams);
         check(mismatchCount).equals(1);
         verifyNever(
@@ -4264,7 +4264,7 @@ void main() {
 
         final response = await dispatcher.dispatch(request, 'agent-1');
 
-        check(response.isError).isTrue();
+        check(response.isError).isTrue;
         check(response.error!.code).equals(RpcErrorCode.invalidParams);
         check(mismatchCount).equals(1);
         verifyNever(
@@ -4415,7 +4415,7 @@ void main() {
 
         final response = await dispatcher.dispatch(request, 'agent-1');
 
-        check(response.isError).isTrue();
+        check(response.isError).isTrue;
         check(response.error!.code).equals(RpcErrorCode.invalidParams);
         check(mismatchCount).equals(1);
         verifyNever(

@@ -27,7 +27,7 @@ void main() {
       ),
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     final failure = result.exceptionOrNull()! as ActionValidationFailure;
     check(failure.context['reason']).equals(
       AgentActionValidationConstants.contextInjectionRejectsFileReason,

@@ -14,6 +14,7 @@ class FakeAutoUpdaterGateway implements IAutoUpdaterGateway {
   UpdaterListener? listener;
   final List<String> feedUrls = <String>[];
   int? interval;
+  int? intervalAtFeedInitialization;
   bool? lastInBackground;
   Exception? checkError;
   Exception? setFeedError;
@@ -40,6 +41,7 @@ class FakeAutoUpdaterGateway implements IAutoUpdaterGateway {
     if (setFeedError != null) {
       throw setFeedError!;
     }
+    intervalAtFeedInitialization = interval;
     feedUrls.add(feedUrl);
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 // PlutoGrid 8.1 uses SDK Material widgets and requires ancestors of those exact types.
 // ignore: deprecated_member_use, migrate_design_widgets
 import 'package:flutter/material.dart' as material;
+import 'package:flutter_localizations/flutter_localizations.dart' as sdk;
 import 'package:material_ui/material_ui.dart' as mui;
 import 'package:plug_agente/core/theme/theme.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
@@ -216,30 +217,37 @@ class _PlutoGridState extends _QueryResultGridState {
               cellTextStyle: context.bodyText,
               columnTextStyle: context.bodyStrong,
             );
-    return material.Theme(
-      data: material.ThemeData(
-        useMaterial3: false,
-        brightness: colors.brightness,
-        colorSchemeSeed: colors.brand,
-        fontFamily: context.bodyText.fontFamily,
-      ),
-      child: material.Material(
-        color: colors.surfaceCard,
-        child: PlutoGrid(
-          key: ValueKey(_generation),
-          columns: _columns,
-          rows: _rows,
-          mode: PlutoGridMode.readOnly,
-          onLoaded: (event) {
-            _stateManager = event.stateManager;
-            event.stateManager.setSelectingMode(PlutoGridSelectingMode.none);
-            event.stateManager.setShowColumnFilter(!_isHeavyDataset);
-          },
-          configuration: PlutoGridConfiguration(
-            localeText: Localizations.localeOf(context).languageCode == 'pt'
-                ? const PlutoGridLocaleText.brazilianPortuguese()
-                : const PlutoGridLocaleText(),
-            style: style,
+    // Fluent 4.18 registers material_ui delegates. PlutoGrid's SDK TextField
+    // requires the SDK delegate with the current app locale.
+    return Localizations.override(
+      context: context,
+      // ignore: deprecated_member_use
+      delegates: const [sdk.GlobalMaterialLocalizations.delegate],
+      child: material.Theme(
+        data: material.ThemeData(
+          useMaterial3: false,
+          brightness: colors.brightness,
+          colorSchemeSeed: colors.brand,
+          fontFamily: context.bodyText.fontFamily,
+        ),
+        child: material.Material(
+          color: colors.surfaceCard,
+          child: PlutoGrid(
+            key: ValueKey(_generation),
+            columns: _columns,
+            rows: _rows,
+            mode: PlutoGridMode.readOnly,
+            onLoaded: (event) {
+              _stateManager = event.stateManager;
+              event.stateManager.setSelectingMode(PlutoGridSelectingMode.none);
+              event.stateManager.setShowColumnFilter(!_isHeavyDataset);
+            },
+            configuration: PlutoGridConfiguration(
+              localeText: Localizations.localeOf(context).languageCode == 'pt'
+                  ? const PlutoGridLocaleText.brazilianPortuguese()
+                  : const PlutoGridLocaleText(),
+              style: style,
+            ),
           ),
         ),
       ),

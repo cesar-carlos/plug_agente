@@ -12,10 +12,10 @@ AppLocalizations _enL10n() => lookupAppLocalizations(const Locale('en'));
 
 void main() {
   test('should classify lifecycle audit outcomes', () {
-    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeLifecycleEnqueued)).isTrue();
-    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeLifecycleFinished)).isTrue();
-    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeSuccess)).isFalse();
-    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeReceived)).isFalse();
+    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeLifecycleEnqueued)).isTrue;
+    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeLifecycleFinished)).isTrue;
+    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeSuccess)).isFalse;
+    check(isAgentActionRemoteLifecycleAuditOutcome(AgentActionRemoteAuditConstants.outcomeReceived)).isFalse;
   });
 
   test('should filter rows by view filter', () {
@@ -24,25 +24,25 @@ void main() {
         AgentActionRemoteAuditViewFilter.lifecycle,
         AgentActionRemoteAuditConstants.outcomeLifecycleStarted,
       ),
-    ).isTrue();
+    ).isTrue;
     check(
       matchesAgentActionRemoteAuditViewFilter(
         AgentActionRemoteAuditViewFilter.rpc,
         AgentActionRemoteAuditConstants.outcomeLifecycleStarted,
       ),
-    ).isFalse();
+    ).isFalse;
     check(
       matchesAgentActionRemoteAuditViewFilter(
         AgentActionRemoteAuditViewFilter.rpc,
         AgentActionRemoteAuditConstants.outcomeSuccess,
       ),
-    ).isTrue();
+    ).isTrue;
     check(
       matchesAgentActionRemoteAuditViewFilter(
         AgentActionRemoteAuditViewFilter.all,
         AgentActionRemoteAuditConstants.outcomeRateLimited,
       ),
-    ).isTrue();
+    ).isTrue;
   });
 
   test('should localize common remote audit reason codes', () {
@@ -78,10 +78,10 @@ void main() {
         clientId: 'client-1',
       ),
     );
-    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldAction}: action-1')).isTrue();
-    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldIdempotencyKey}: idem-audit-1')).isTrue();
-    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldTrace}: trace-1')).isTrue();
-    check(subtitle.contains(l10n.agentActionsRemoteAuditReasonMissingClientToken)).isTrue();
-    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldClient}: client-1')).isTrue();
+    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldAction}: action-1')).isTrue;
+    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldIdempotencyKey}: idem-audit-1')).isTrue;
+    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldTrace}: trace-1')).isTrue;
+    check(subtitle.contains(l10n.agentActionsRemoteAuditReasonMissingClientToken)).isTrue;
+    check(subtitle.contains('${l10n.agentActionsRemoteAuditFieldClient}: client-1')).isTrue;
   });
 }

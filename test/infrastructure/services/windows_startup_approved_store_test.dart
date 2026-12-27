@@ -53,15 +53,15 @@ void main() {
 
   group('StartupApprovedReadResult', () {
     test('treats notPresent and enabled as effectively enabled', () {
-      check(const StartupApprovedReadResult.notPresent().isEffectivelyEnabled).isTrue();
-      check(const StartupApprovedReadResult.enabled().isEffectivelyEnabled).isTrue();
-      check(const StartupApprovedReadResult.disabled().isEffectivelyEnabled).isFalse();
+      check(const StartupApprovedReadResult.notPresent().isEffectivelyEnabled).isTrue;
+      check(const StartupApprovedReadResult.enabled().isEffectivelyEnabled).isTrue;
+      check(const StartupApprovedReadResult.disabled().isEffectivelyEnabled).isFalse;
     });
 
     test('treats disabled and unknown as effectively disabled', () {
-      check(const StartupApprovedReadResult.disabled().isEffectivelyDisabled).isTrue();
-      check(const StartupApprovedReadResult.unknown().isEffectivelyDisabled).isTrue();
-      check(const StartupApprovedReadResult.accessDenied(5).isEffectivelyDisabled).isFalse();
+      check(const StartupApprovedReadResult.disabled().isEffectivelyDisabled).isTrue;
+      check(const StartupApprovedReadResult.unknown().isEffectivelyDisabled).isTrue;
+      check(const StartupApprovedReadResult.accessDenied(5).isEffectivelyDisabled).isFalse;
     });
   });
 }

@@ -2,6 +2,13 @@
 
 Este documento descreve como validar o comportamento de instância única em cenários com múltiplos usuários Windows (Fast User Switching, RDP, sessões diferentes). Implementação: `windows/runner/main.cpp`.
 
+O agente obtém a própria janela pelo método `getWindowHandle` do canal
+`plug_agente/runtime`, inclusive no início oculto. O `window_manager` e o
+`tray_manager` compartilham a biblioteca `cnativeapi.dll`. Confira se abrir
+pela bandeja restaura a janela e a barra de tarefas. Ao fechar para a
+bandeja, a interface suspende as animações e o trabalho em segundo plano
+continua. Ao sair, a janela aguarda a liberação dos recursos.
+
 ## Requisito
 
 Apenas uma instância do Plug Agente por **computador**, independente do usuário ou sessão (quando o mutex `Global\` está disponível; ver cenário 5).

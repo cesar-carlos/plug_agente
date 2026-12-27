@@ -28,7 +28,7 @@ class AppColors {
   static const Color onAccent = Color(0xFFFFFFFF);
 }
 
-class AppThemeColors extends ThemeExtension<AppThemeColors> {
+class AppThemeColors {
   const AppThemeColors({
     required this.brand,
     required this.success,
@@ -106,7 +106,6 @@ class AppThemeColors extends ThemeExtension<AppThemeColors> {
     );
   }
 
-  @override
   AppThemeColors copyWith({
     Color? brand,
     Color? success,
@@ -139,12 +138,11 @@ class AppThemeColors extends ThemeExtension<AppThemeColors> {
     );
   }
 
-  @override
   AppThemeColors lerp(
-    covariant ThemeExtension<AppThemeColors>? other,
+    AppThemeColors? other,
     double t,
   ) {
-    if (other is! AppThemeColors) {
+    if (other == null) {
       return this;
     }
 
@@ -167,14 +165,16 @@ class AppThemeColors extends ThemeExtension<AppThemeColors> {
 }
 
 extension AppThemeColorsContext on BuildContext {
+  // Keep derived colors only for the lifetime of each immutable Fluent theme.
+  static final _colors = Expando<AppThemeColors>();
+
   AppThemeColors get appColors {
     final theme = FluentTheme.of(this);
-    return theme.extension<AppThemeColors>() ??
-        AppThemeColors.fromTheme(
-          brightness: theme.brightness,
-          accentColor: theme.accentColor,
-          resources: theme.resources,
-          cardColor: theme.cardColor,
-        );
+    return _colors[theme] ??= AppThemeColors.fromTheme(
+      brightness: theme.brightness,
+      accentColor: theme.accentColor,
+      resources: theme.resources,
+      cardColor: theme.cardColor,
+    );
   }
 }

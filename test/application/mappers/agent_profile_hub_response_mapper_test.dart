@@ -27,7 +27,7 @@ void main() {
 
     final result = agentProfileFromHubCatalogSnapshot(snapshot);
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrNull()?.tradeName).equals('ACME');
     check(result.getOrNull()?.address.postalCode).equals('78300096');
     check(result.getOrNull()?.address.state).equals('MT');

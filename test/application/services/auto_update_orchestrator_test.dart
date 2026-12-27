@@ -74,6 +74,7 @@ void main() {
         );
         expect(fakeGateway.feedUrls.single, 'https://example.com/appcast.xml');
         expect(fakeGateway.interval, 0);
+        expect(fakeGateway.intervalAtFeedInitialization, 0);
       });
 
       test('uses native updater interval when silent updates are disabled', () async {
@@ -89,6 +90,7 @@ void main() {
         await orchestrator.initialize();
 
         expect(fakeGateway.interval, 3600);
+        expect(fakeGateway.intervalAtFeedInitialization, 3600);
       });
 
       test('falls back to official feed when environment is empty', () async {

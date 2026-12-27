@@ -32,7 +32,7 @@ void main() {
         validationMessages: AgentProfileValidationMessages.english,
       );
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       final profile = result.getOrThrow();
       check(profile.document).equals('52998224725');
       check(profile.documentType).equals('cpf');
@@ -61,7 +61,7 @@ void main() {
         validationMessages: AgentProfileValidationMessages.english,
       );
 
-      check(result.isError()).isTrue();
+      check(result.isError()).isTrue;
       final failure = result.exceptionOrNull()! as domain.ValidationFailure;
       check(failure.message).contains('City');
       check(failure.message).contains('State');
@@ -97,7 +97,7 @@ void main() {
 
       final result = AgentProfile.fromConfig(config);
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       final json = result.getOrThrow().toJson();
       check(json['name']).equals('Empresa Exemplo');
       check(json['trade_name']).equals('Fantasia Exemplo');
@@ -141,10 +141,10 @@ void main() {
 
       final result = AgentProfile.fromConfig(config);
 
-      check(result.isSuccess()).isTrue();
+      check(result.isSuccess()).isTrue;
       final json = result.getOrThrow().toJson();
-      check(json.containsKey('phone')).isFalse();
-      check(json.containsKey('notes')).isFalse();
+      check(json.containsKey('phone')).isFalse;
+      check(json.containsKey('notes')).isFalse;
     });
   });
 }

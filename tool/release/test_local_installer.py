@@ -20,6 +20,25 @@ class LocalInstallerTests(unittest.TestCase):
             "## Unreleased\n\n## 1.9.5 - 2025-01-01\nBuild: 1.9.5+1\nStatus: tagged\n- Old\n"
         )
 
+    def test_missing_windows_plugins_block_packaging(self):
+        builder = build_local.build_installer
+        plugins = ("cnativeapi.dll", "flutter_local_notifications_windows.dll",
+                   "WinSparkle.dll", "auto_updater_winsparkle_plugin.dll")
+        with patch.object(builder, "BUILD_DIR", self.root):
+            for name in builder.REQUIRED_VC_RUNTIME_DLLS + plugins:
+                (self.root / name).write_bytes(b"fixture")
+            builder.verify_bundled_windows_runtime()
+            for name in plugins:
+                with self.subTest(name=name):
+                    path = self.root / name
+                    path.unlink()
+                    with self.assertRaisesRegex(SystemExit, name):
+                        builder.verify_bundled_windows_runtime()
+                    path.write_bytes(b"")
+                    with self.assertRaisesRegex(SystemExit, name):
+                        builder.verify_bundled_windows_runtime()
+                    path.write_bytes(b"fixture")
+
     def test_only_head_is_packaged_and_rebuild_preserves_previous_installer(self):
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=self.root)

@@ -132,7 +132,7 @@ void main() {
         ),
       );
 
-      check(result).isFalse();
+      check(result).isFalse;
     });
 
     test('should allow all operations when allPermissions is true', () {
@@ -152,7 +152,7 @@ void main() {
             name: 'users',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
 
       check(
         policy.isAllowed(
@@ -162,7 +162,7 @@ void main() {
             name: 'active_users',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
 
       check(
         policy.isAllowed(
@@ -172,7 +172,7 @@ void main() {
             name: 'some_resource',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
     });
 
     test('should ignore deny rules when global scope is enabled', () {
@@ -205,7 +205,7 @@ void main() {
         ),
       );
 
-      check(result).isTrue();
+      check(result).isTrue;
     });
 
     test('should allow when allow rule matches', () {
@@ -238,7 +238,7 @@ void main() {
             name: 'users',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
 
       check(
         policy.isAllowed(
@@ -248,7 +248,7 @@ void main() {
             name: 'dbo.users',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
 
       check(
         policy.isAllowed(
@@ -258,7 +258,7 @@ void main() {
             name: '[DBO].[USERS]',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
 
       check(
         policy.isAllowed(
@@ -268,7 +268,7 @@ void main() {
             name: 'users',
           ),
         ),
-      ).isFalse();
+      ).isFalse;
     });
 
     test('should match resource key ignoring case and quoting', () {
@@ -301,7 +301,7 @@ void main() {
             name: 'cliente',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
     });
 
     test('should deny when operation does not match allow rule', () {
@@ -334,7 +334,7 @@ void main() {
         ),
       );
 
-      check(result).isFalse();
+      check(result).isFalse;
     });
 
     test('should allow all tables when allTables is true', () {
@@ -354,7 +354,7 @@ void main() {
             name: 'any_table',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
 
       check(
         policy.isAllowed(
@@ -364,7 +364,7 @@ void main() {
             name: 'any_view',
           ),
         ),
-      ).isFalse();
+      ).isFalse;
     });
 
     test(
@@ -391,7 +391,7 @@ void main() {
               name: 'dbo.users',
             ),
           ),
-        ).isTrue();
+        ).isTrue;
 
         check(
           policy.isAllowed(
@@ -401,7 +401,7 @@ void main() {
               name: 'dbo.users',
             ),
           ),
-        ).isFalse();
+        ).isFalse;
 
         check(
           policy.isAllowed(
@@ -411,7 +411,7 @@ void main() {
               name: 'dbo.users',
             ),
           ),
-        ).isTrue();
+        ).isTrue;
       },
     );
 
@@ -432,7 +432,7 @@ void main() {
             name: 'any_view',
           ),
         ),
-      ).isTrue();
+      ).isTrue;
 
       check(
         policy.isAllowed(
@@ -442,7 +442,7 @@ void main() {
             name: 'any_table',
           ),
         ),
-      ).isFalse();
+      ).isFalse;
     });
 
     test(
@@ -464,7 +464,7 @@ void main() {
               name: 'unknown_resource',
             ),
           ),
-        ).isTrue();
+        ).isTrue;
 
         const policyWithViews = ClientTokenPolicy(
           clientId: clientId,
@@ -482,7 +482,7 @@ void main() {
               name: 'unknown_resource',
             ),
           ),
-        ).isTrue();
+        ).isTrue;
       },
     );
 
@@ -528,7 +528,7 @@ void main() {
         ),
       );
 
-      check(result).isFalse();
+      check(result).isFalse;
     });
 
     test('should normalize payload.database constraint', () {

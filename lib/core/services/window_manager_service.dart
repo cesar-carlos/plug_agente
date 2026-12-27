@@ -1,20 +1,37 @@
-import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:logger/logger.dart';
 import 'package:plug_agente/core/constants/app_constants.dart';
 import 'package:plug_agente/core/constants/window_constraints.dart';
 import 'package:plug_agente/core/constants/window_timings.dart';
 import 'package:plug_agente/core/di/service_locator.dart';
 import 'package:plug_agente/core/services/i_window_manager_service.dart';
-import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:result_dart/result_dart.dart';
 import 'package:window_manager/window_manager.dart';
 
-class WindowManagerService with WindowListener implements IDesktopWindowService, IWindowRenderActivity {
-  WindowManagerService();
+class WindowManagerService implements IDesktopWindowService, IWindowRenderActivity {
+  WindowManagerService({Future<Window> Function()? resolveWindow, Future<void> Function()? shutdown})
+    : _resolveWindow = resolveWindow ?? _runnerWindow,
+      _shutdown = shutdown ?? shutdownApp;
+
+  final Future<Window> Function() _resolveWindow;
+  final Future<void> Function() _shutdown;
+  late Window _window;
+  ListenerId? _listener;
+
+  static Future<Window> _runnerWindow() async {
+    // GetActiveWindow cannot identify the hidden runner at auto-start.
+    const channel = MethodChannel('plug_agente/runtime');
+    final handle = await channel.invokeMethod<int>('getWindowHandle');
+    if (handle == null || handle == 0) throw StateError('Missing runner window handle.');
+    final window = Window.createWithNativeWindow(Pointer<Void>.fromAddress(handle));
+    if (window == null) throw StateError('Failed to attach to the runner window.');
+    return window;
+  }
 
   final Logger _logger = Logger();
   final ValueNotifier<bool> _renderingEnabled = ValueNotifier(true);
@@ -42,39 +59,25 @@ class WindowManagerService with WindowListener implements IDesktopWindowService,
     final windowTitle = title ?? AppConstants.appName;
     if (_isInitialized) return;
 
-    await windowManager.ensureInitialized();
-
-    final defaultSize = size ?? const ui.Size(1280, 800);
+    _window = await _resolveWindow();
     final defaultMinimumSize = minimumSize ?? WindowConstraints.getMainWindowMinSize();
+    _window
+      ..titleBarStyle = TitleBarStyle.normal
+      ..setSize((size ?? const ui.Size(1280, 800)).toNative(), false)
+      ..minimumSize = defaultMinimumSize.toNative()
+      ..backgroundColor = const ui.Color(0x00000000).toNative()
+      ..isVisibleInTaskbar = !startMinimized
+      ..title = windowTitle;
+    if (center) _window.center();
 
-    final windowOptions = WindowOptions(
-      size: defaultSize,
-      minimumSize: defaultMinimumSize,
-      center: center,
-      backgroundColor: const ui.Color.fromARGB(0, 0, 0, 0),
-      skipTaskbar: startMinimized,
-      titleBarStyle: TitleBarStyle.normal,
-      title: windowTitle,
-    );
-
-    await windowManager.waitUntilReadyToShow(windowOptions, () async {
-      if (startMinimized) {
-        await _ensureWindowHiddenAtStartup();
-      } else {
-        await windowManager.show();
-        _renderingEnabled.value = true;
-        await windowManager.focus();
-      }
-    });
-
-    if (!startMinimized) {
-      await windowManager.setSkipTaskbar(false);
+    if (startMinimized) {
+      await _ensureWindowHiddenAtStartup();
+    } else {
+      await show();
     }
-
-    await windowManager.setMinimumSize(defaultMinimumSize);
-    await windowManager.setPreventClose(false);
-
-    windowManager.addListener(this);
+    final listener = _window.addListener(_onWindowEvent);
+    if (listener == 0) throw StateError('Failed to subscribe to window events.');
+    _listener = listener;
     _isInitialized = true;
 
     _logger.i(
@@ -83,12 +86,12 @@ class WindowManagerService with WindowListener implements IDesktopWindowService,
   }
 
   Future<void> _ensureWindowHiddenAtStartup() async {
-    await windowManager.setSkipTaskbar(true);
-    await windowManager.hide();
+    _window.isVisibleInTaskbar = false;
+    _window.hide();
 
     for (var attempt = 1; attempt <= WindowTimings.startupHideRetryCount; attempt++) {
       await Future<void>.delayed(WindowTimings.startupHideRetryDelay);
-      final isVisible = await windowManager.isVisible();
+      final isVisible = _window.isVisible;
 
       if (!isVisible) {
         _renderingEnabled.value = false;
@@ -99,15 +102,15 @@ class WindowManagerService with WindowListener implements IDesktopWindowService,
       _logger.w(
         'Window visible at minimized startup (attempt $attempt), forcing hide again...',
       );
-      await windowManager.hide();
-      await windowManager.setSkipTaskbar(true);
-      final isMinimized = await windowManager.isMinimized();
+      _window.hide();
+      _window.isVisibleInTaskbar = false;
+      final isMinimized = _window.isMinimized;
       if (!isMinimized) {
-        await windowManager.minimize();
+        _window.minimize();
       }
     }
 
-    final isStillVisible = await windowManager.isVisible();
+    final isStillVisible = _window.isVisible;
     if (isStillVisible) {
       _logger.e(
         'Failed to hide window at minimized startup after '
@@ -135,53 +138,9 @@ class WindowManagerService with WindowListener implements IDesktopWindowService,
 
   @override
   Future<Result<Unit>> setCloseToTray({required bool value}) async {
-    final previousValue = _closeToTray;
+    // A single listener votes on each request using the current preference.
     _closeToTray = value;
-    _logger.d('Close to tray: $value');
-
-    try {
-      await _updatePreventClose(value);
-      return const Success(unit);
-    } on Object catch (error, stackTrace) {
-      _closeToTray = previousValue;
-      var nativeRollbackSucceeded = true;
-      try {
-        await _updatePreventClose(previousValue);
-      } on Object catch (rollbackError, rollbackStackTrace) {
-        nativeRollbackSucceeded = false;
-        _logger.w(
-          'Failed to restore preventClose after configuration failure',
-          error: rollbackError,
-          stackTrace: rollbackStackTrace,
-        );
-      }
-      _logger.w(
-        'Failed to configure preventClose',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return Failure(
-        domain.ConfigurationFailure.withContext(
-          message: 'Could not apply close-to-tray behavior.',
-          code: 'TRAY_BEHAVIOR_APPLY_FAILED',
-          cause: error,
-          context: {
-            'operation': 'set_close_to_tray',
-            'nativeRollbackSucceeded': nativeRollbackSucceeded,
-          },
-        ),
-      );
-    }
-  }
-
-  Future<void> _updatePreventClose(bool closeToTray) async {
-    if (closeToTray) {
-      await windowManager.setPreventClose(true);
-      _logger.d('PreventClose enabled - close will go to tray');
-    } else {
-      await windowManager.setPreventClose(false);
-      _logger.d('PreventClose disabled - close will exit application');
-    }
+    return const Success(unit);
   }
 
   @override
@@ -189,24 +148,24 @@ class WindowManagerService with WindowListener implements IDesktopWindowService,
     try {
       _logger.i('Showing window...');
 
-      await windowManager.setSkipTaskbar(false);
+      _window.isVisibleInTaskbar = true;
 
-      if (await windowManager.isMinimized()) {
-        await windowManager.restore();
+      if (_window.isMinimized) {
+        _window.restore();
         await Future<void>.delayed(WindowTimings.showRestoreDelay);
       }
 
-      await windowManager.show();
+      _window.show();
       _renderingEnabled.value = true;
-      await windowManager.focus();
+      _window.focus();
     } on Exception catch (error, stackTrace) {
       _logger.e('Failed to show window', error: error, stackTrace: stackTrace);
       try {
-        await windowManager.restore();
+        _window.restore();
         await Future<void>.delayed(WindowTimings.showRestoreDelay);
-        await windowManager.show();
+        _window.show();
         _renderingEnabled.value = true;
-        await windowManager.focus();
+        _window.focus();
       } on Exception catch (retryError) {
         _logger.e('Critical error showing window', error: retryError);
         rethrow;
@@ -215,50 +174,44 @@ class WindowManagerService with WindowListener implements IDesktopWindowService,
   }
 
   Future<void> restore() async {
-    await windowManager.restore();
+    _window.restore();
     await Future<void>.delayed(WindowTimings.showRestoreDelay);
     await show();
   }
 
   Future<void> hide() async {
-    await windowManager.hide();
+    _window.hide();
     _renderingEnabled.value = false;
   }
 
   Future<void> minimize() async {
-    await windowManager.minimize();
+    _window.minimize();
   }
 
   Future<void> maximize() async {
-    if (await windowManager.isMaximized()) {
-      await windowManager.unmaximize();
+    if (_window.isMaximized) {
+      _window.unmaximize();
     } else {
-      await windowManager.maximize();
+      _window.maximize();
     }
+  }
+
+  /// Sends a normal title-bar close request, subject to the tray preference.
+  void requestWindowClose() {
+    if (!_window.close()) throw Exception('Window close request failed.');
   }
 
   @override
   Future<void> close() async {
-    if (_isShutdownInProgress) {
-      _logger.d('Close request ignored because shutdown is already in progress');
-      return;
-    }
-
+    if (_isShutdownInProgress) return;
     _isShutdownInProgress = true;
     _isClosing = true;
     try {
-      _logger.i('Closing application...');
-
-      // Shutdown all resources before closing window
-      await shutdownApp();
-
-      _closeToTray = false;
-      await windowManager.setPreventClose(false);
-      await windowManager.close();
-
-      _logger.i('Application closed');
-    } on Exception catch (e, stackTrace) {
-      _logger.e('Failed to close application', error: e, stackTrace: stackTrace);
+      await _shutdown();
+      if (!_isInitialized) exit(0);
+      requestWindowClose();
+    } on Exception catch (error, stackTrace) {
+      _logger.e('Failed to close application', error: error, stackTrace: stackTrace);
       exit(0);
     }
   }
@@ -266,128 +219,75 @@ class WindowManagerService with WindowListener implements IDesktopWindowService,
   Future<void> allowQuitForUpdate() async {
     _isClosing = true;
     _closeToTray = false;
-    await windowManager.setPreventClose(false);
   }
 
   Future<void> setTitle(String title) async {
-    await windowManager.setTitle(title);
+    _window.title = title;
   }
 
   @override
   Future<bool> isVisible() async {
-    return windowManager.isVisible();
+    return _window.isVisible;
   }
 
   Future<bool> isMinimized() async {
-    return windowManager.isMinimized();
+    return _window.isMinimized;
   }
 
   Future<bool> isFocused() async {
-    return windowManager.isFocused();
+    return _window.isFocused;
   }
 
-  // WindowListener callbacks
-  @override
-  void onWindowMinimize() {
-    _renderingEnabled.value = false;
-    if (_minimizeToTray) {
-      unawaited(
-        _hideToTray().catchError((Object e) {
-          _logger.e('Failed to hide window on minimize', error: e);
-        }),
-      );
+  Future<void> _onWindowEvent(WindowEvent event) async {
+    switch (event) {
+      case WindowCloseRequestedEvent(:final request):
+        if (_isClosing || request.isCancelled || !request.isCancelable) return;
+        if (_closeToTray) {
+          if (request.cancel()) await _hideToTray();
+          return;
+        }
+        // Approve this request only after shutdown. A second close would
+        // share the pending native request rather than submit a new one.
+        final decision = request.defer();
+        if (decision == null) return;
+        _isClosing = true;
+        _isShutdownInProgress = true;
+        try {
+          _onClose?.call();
+          await _shutdown();
+          decision.accept();
+        } on Object catch (error, stackTrace) {
+          decision.cancel();
+          _isClosing = false;
+          _isShutdownInProgress = false;
+          _logger.e('Failed to shut down application', error: error, stackTrace: stackTrace);
+        }
+      case WindowFocusedEvent():
+        _onFocus?.call();
+      case WindowMinimizedEvent():
+        _renderingEnabled.value = false;
+        if (_minimizeToTray) await _hideToTray();
+        _onMinimize?.call();
+      case WindowRestoredEvent() || WindowMaximizedEvent():
+        _renderingEnabled.value = true;
+      default:
+        break;
     }
-    _onMinimize?.call();
   }
 
   Future<void> _hideToTray() async {
-    await hide();
-    await windowManager.setSkipTaskbar(true);
-  }
-
-  @override
-  Future<void> onWindowClose() async {
-    if (_isClosing) {
-      _logger.d('Intentional close - allowing');
-      return;
-    }
-
-    _logger.i('Window close attempt - closeToTray: $_closeToTray');
-
     try {
-      final isPreventClose = await windowManager.isPreventClose();
-      if (isPreventClose && !_closeToTray) {
-        _logger.d('Close prevented by another reason - ignoring event');
-        return;
-      }
-    } on Exception catch (e) {
-      _logger.w('Failed to check preventClose: $e');
-    }
-
-    if (_closeToTray) {
-      try {
-        await windowManager.setPreventClose(true);
-        await hide();
-        await windowManager.setSkipTaskbar(true);
-        _logger.i('Window hidden to tray (close prevented)');
-      } on Exception catch (e) {
-        _logger.e('Failed to hide window to tray', error: e);
-        try {
-          await hide();
-          await windowManager.setSkipTaskbar(true);
-        } on Exception catch (e2) {
-          _logger.e('Critical error hiding window', error: e2);
-        }
-      }
-    } else {
-      try {
-        _logger.i('Close allowed - exiting application');
-        _onClose?.call();
-        await close();
-      } on Exception catch (e) {
-        _logger.e('Failed to configure preventClose for close', error: e);
-        _onClose?.call();
-        await close();
-      }
+      await hide();
+      _window.isVisibleInTaskbar = false;
+    } on Exception catch (error, stackTrace) {
+      _logger.e('Failed to hide window to tray', error: error, stackTrace: stackTrace);
+      await show();
     }
   }
-
-  @override
-  void onWindowFocus() {
-    _onFocus?.call();
-  }
-
-  @override
-  void onWindowBlur() {}
-
-  @override
-  void onWindowMaximize() {}
-
-  @override
-  void onWindowUnmaximize() {}
-
-  @override
-  void onWindowRestore() {
-    _renderingEnabled.value = true;
-  }
-
-  @override
-  void onWindowResize() {}
-
-  @override
-  void onWindowMove() {}
-
-  @override
-  void onWindowEnterFullScreen() {}
-
-  @override
-  void onWindowLeaveFullScreen() {}
-
-  @override
-  void onWindowEvent(String eventName) {}
 
   void dispose() {
-    windowManager.removeListener(this);
+    final listener = _listener;
+    if (listener != null) _window.removeListener(listener);
     _renderingEnabled.dispose();
   }
 }

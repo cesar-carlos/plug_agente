@@ -76,6 +76,30 @@ void main() {
       expect(find.text('Avançado'), findsOneWidget);
     });
 
+    testWidgets('syncs parent selection and changing bodies without reporting synthetic taps', (tester) async {
+      final changes = <int>[];
+      Widget tabs(int index, String value) => AppFluentTabView(
+        currentIndex: index,
+        onChanged: changes.add,
+        items: [
+          const AppFluentTabItem(icon: FluentIcons.settings, text: 'General', body: Text('A')),
+          AppFluentTabItem(icon: FluentIcons.database, text: 'Data', body: Text(value)),
+        ],
+      );
+      await pump(tester, tabs(0, 'B'));
+      await pump(tester, tabs(1, 'Updated'));
+      expect(find.text('Updated'), findsOneWidget);
+      expect(changes, isEmpty);
+      await tester.tap(find.text('General'));
+      await tester.pumpAndSettle();
+      expect(changes, [0]);
+      expect(find.text('A'), findsOneWidget);
+      await pump(tester, const AppFluentTabView(currentIndex: 0, onChanged: _noopTabChanged, items: []));
+      await pump(tester, tabs(1, 'Back'));
+      expect(find.text('Back'), findsOneWidget);
+      expect(changes, [0]);
+    });
+
     testWidgets('sizes tabs to content, keeps shortcuts off, and preserves long labels', (tester) async {
       await tester.binding.setSurfaceSize(const Size(520, 400));
       await pump(
@@ -119,7 +143,7 @@ void main() {
       expect(tabView.showScrollButtons, isTrue);
       expect(tabView.tabWidthBehavior, TabWidthBehavior.sizeToContent);
       expect(tabView.closeButtonVisibility, CloseButtonVisibilityMode.never);
-      expect(tabView.tabs, hasLength(4));
+      expect(tabView.controller.tabs, hasLength(4));
       expect(find.text('Auditoria remota'), findsOneWidget);
       expect(find.byTooltip('Linhas recentes de JSON-RPC do Hub'), findsOneWidget);
       expect(find.byTooltip('Histórico de execução'), findsOneWidget);

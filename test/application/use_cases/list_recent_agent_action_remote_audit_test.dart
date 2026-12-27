@@ -38,7 +38,7 @@ void main() {
     final useCase = ListRecentAgentActionRemoteAudit(store);
     final result = await useCase(limit: 50);
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrThrow().single.id).equals('a1');
     verify(() => store.listRecent(limit: 50)).called(1);
   });
@@ -52,7 +52,7 @@ void main() {
     final useCase = ListRecentAgentActionRemoteAudit(store);
     final result = await useCase(limit: 9999);
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     verify(
       () => store.listRecent(limit: AgentActionRemoteAuditConstants.listRecentMaxLimit),
     ).called(1);
@@ -65,6 +65,6 @@ void main() {
     final useCase = ListRecentAgentActionRemoteAudit(store);
     final result = await useCase();
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
   });
 }

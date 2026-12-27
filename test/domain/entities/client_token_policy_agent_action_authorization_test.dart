@@ -12,7 +12,7 @@ void main() {
           requiredScope: AgentActionRpcConstants.agentActionsRunScope,
           actionId: 'any',
         ),
-      ).isTrue();
+      ).isTrue;
     });
 
     test('should deny when scopes declared but empty', () {
@@ -26,7 +26,7 @@ void main() {
           requiredScope: AgentActionRpcConstants.agentActionsRunScope,
           actionId: 'a1',
         ),
-      ).isFalse();
+      ).isFalse;
     });
 
     test('should grant when nested scopes include required scope', () {
@@ -40,7 +40,7 @@ void main() {
           requiredScope: AgentActionRpcConstants.agentActionsRunScope,
           actionId: 'a1',
         ),
-      ).isTrue();
+      ).isTrue;
     });
 
     test('should deny allowlist when action_ids is empty list', () {
@@ -55,7 +55,7 @@ void main() {
           requiredScope: AgentActionRpcConstants.agentActionsRunScope,
           actionId: 'a1',
         ),
-      ).isFalse();
+      ).isFalse;
     });
 
     test('should deny allowlist when action_id not listed', () {
@@ -70,7 +70,7 @@ void main() {
           requiredScope: AgentActionRpcConstants.agentActionsRunScope,
           actionId: 'a1',
         ),
-      ).isFalse();
+      ).isFalse;
     });
 
     test('should grant when agent_action_scopes lists required scope', () {
@@ -82,7 +82,7 @@ void main() {
           requiredScope: AgentActionRpcConstants.agentActionsReadExecutionScope,
           actionId: 'a1',
         ),
-      ).isTrue();
+      ).isTrue;
     });
 
     test('should merge scopes from token_scope string', () {
@@ -95,7 +95,7 @@ void main() {
           requiredScope: AgentActionRpcConstants.agentActionsRunScope,
           actionId: 'a1',
         ),
-      ).isTrue();
+      ).isTrue;
     });
   });
 }

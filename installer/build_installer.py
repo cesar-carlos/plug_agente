@@ -35,6 +35,12 @@ DIST_DIR = INSTALLER_DIR / "dist"
 ENV_FILE = PROJECT_ROOT / ".env"
 DEFAULT_TIMESTAMP_URL = "http://timestamp.digicert.com"
 REQUIRED_VC_RUNTIME_DLLS = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+REQUIRED_DESKTOP_DLLS = (
+    "cnativeapi.dll",
+    "flutter_local_notifications_windows.dll",
+    "WinSparkle.dll",
+    "auto_updater_winsparkle_plugin.dll",
+)
 PROJECT_EXECUTABLES = (
     "plug_agente.exe", "plug_update_helper.exe", "plug_install_check.exe",
     "plug_agente_elevated_runner.exe", "updater/plug_update_service.exe",
@@ -286,6 +292,19 @@ def verify_bundled_vc_runtime() -> None:
         )
 
 
+def verify_bundled_windows_runtime() -> None:
+    verify_bundled_vc_runtime()
+    missing = [
+        name for name in REQUIRED_DESKTOP_DLLS
+        if not (BUILD_DIR / name).is_file() or (BUILD_DIR / name).stat().st_size == 0
+    ]
+    if missing:
+        raise SystemExit(
+            "Windows plugin missing from the application bundle: " + ", ".join(missing)
+            + ". Check the Flutter Windows plugins, then rebuild."
+        )
+
+
 def verify_bundled_fonts() -> None:
     assets = BUILD_DIR / "data/flutter_assets"
     manifest = json.loads((assets / "FontManifest.json").read_text(encoding="utf-8"))
@@ -453,7 +472,7 @@ def main() -> None:
 
     if not BUILD_DIR.exists():
         raise SystemExit(f"Erro: pasta de build nao encontrada: {BUILD_DIR}")
-    verify_bundled_vc_runtime()
+    verify_bundled_windows_runtime()
     verify_bundled_fonts()
     verify_native_feed_keys(feed_keys)
     native = Path(os.environ['ODBC_FAST_NATIVE_LIBRARY'])

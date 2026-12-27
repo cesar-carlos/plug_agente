@@ -257,7 +257,7 @@ void main() {
           clientToken: 'valid-token',
         );
 
-        check(response.isError).isFalse();
+        check(response.isError).isFalse;
         check(authMetrics.getSummary().totalAuthorized).equals(1);
         check(authMetrics.getSummary().totalDenied).equals(0);
       },
@@ -281,7 +281,7 @@ void main() {
         clientToken: 'valid-token',
       );
 
-      check(response.isError).isTrue();
+      check(response.isError).isTrue;
       check(response.error?.code).equals(RpcErrorCode.unauthorized);
       final data = response.error!.data as Map<String, dynamic>;
       check(data['reason']).equals(AuthorizationContextConstants.unauthorizedReason);
@@ -313,7 +313,7 @@ void main() {
         clientToken: 'valid-token',
       );
 
-      check(response.isError).isTrue();
+      check(response.isError).isTrue;
       check(authMetrics.getSummary().totalDenied).equals(1);
     });
 
@@ -353,7 +353,7 @@ void main() {
         clientToken: 'valid-token',
       );
 
-      check(response.isSuccess).isTrue();
+      check(response.isSuccess).isTrue;
       check(authMetrics.getSummary().totalAuthorized).equals(1);
       check(authMetrics.getSummary().totalDenied).equals(0);
     });
@@ -385,7 +385,7 @@ void main() {
         clientToken: 'revoked-token',
       );
 
-      check(response.isError).isTrue();
+      check(response.isError).isTrue;
       final data = response.error!.data as Map<String, dynamic>;
       check(data['reason']).equals(AuthorizationContextConstants.unauthorizedReason);
       check(data['odbc_reason']).equals(AuthorizationContextConstants.tokenRevokedReason);
@@ -431,7 +431,7 @@ void main() {
         clientToken: 'any-token',
       );
 
-      check(response.isError).isFalse();
+      check(response.isError).isFalse;
       verifyNever(() => mockResolver.resolvePolicy(any()));
     });
 
@@ -494,7 +494,7 @@ void main() {
           clientToken: clientToken,
         );
 
-        check(response.isError).isTrue();
+        check(response.isError).isTrue;
         check(response.error?.code).equals(RpcErrorCode.unauthorized);
         final data = response.error!.data as Map<String, dynamic>;
         check(data['reason']).equals(AuthorizationContextConstants.unauthorizedReason);
@@ -597,7 +597,7 @@ void main() {
           clientToken: clientToken,
         );
 
-        check(response.isError).isFalse();
+        check(response.isError).isFalse;
         verify(() => mockClientTokenRepository.getTokenPolicySummaryByHash(tokenHash)).called(1);
         verify(
           () => mockGateway.executeQuery(
@@ -662,7 +662,7 @@ void main() {
           clientToken: clientToken,
         );
 
-        check(response.isError).isFalse();
+        check(response.isError).isFalse;
         final result = response.result as Map<String, dynamic>;
         check(result['token_id']).equals(tokenId);
         check(result['issued_at']).equals('2024-01-02T03:04:05.000Z');

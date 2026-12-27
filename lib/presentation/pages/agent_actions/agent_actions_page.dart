@@ -404,12 +404,21 @@ class _AgentActionsPageState extends State<AgentActionsPage> {
         _isExclusiveUiFlowPendingOrOpen = false;
         return;
       }
+      // An open flyout can retain the row from before a provider refresh.
+      // Never turn a stale edit into a create or edit a different selection.
+      final current = definition == null
+          ? null
+          : provider.definitions.where((item) => item.id == definition.id).firstOrNull;
+      if (definition != null && (current == null || !isAgentActionTypeEditableInUi(current.type))) {
+        _isExclusiveUiFlowPendingOrOpen = false;
+        return;
+      }
       unawaited(
         _showActionEditorDialog(
           context,
           provider,
           l10n,
-          definition: definition,
+          definition: current,
         ).whenComplete(() {
           _isExclusiveUiFlowPendingOrOpen = false;
         }),

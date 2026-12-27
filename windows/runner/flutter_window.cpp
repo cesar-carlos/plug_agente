@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <cstdint>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -44,6 +45,11 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (call.method_name() == "getWindowHandle") {
+          result->Success(flutter::EncodableValue(
+              reinterpret_cast<std::int64_t>(this->GetHandle())));
+          return;
+        }
         if (call.method_name() == kShowWindowMethodName) {
           if (this->Show()) {
             result->Success(flutter::EncodableValue(true));

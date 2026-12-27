@@ -66,7 +66,7 @@ void main() {
       accessToken: 'access-1',
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrNull()?.token).equals('access-2');
   });
 
@@ -78,7 +78,7 @@ void main() {
       accessToken: 'access-1',
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     check(result.exceptionOrNull()).isA<domain.ConfigurationFailure>();
   });
 
@@ -111,7 +111,7 @@ void main() {
       configId: 'cfg-1',
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     check(result.getOrNull()?.token).equals('access-2');
     verify(
       () => authBridge.refreshSession(
@@ -154,7 +154,7 @@ void main() {
       configId: 'cfg-1',
     );
 
-    check(result.isSuccess()).isTrue();
+    check(result.isSuccess()).isTrue;
     verify(() => sessionCoordinator.loadPersistedTokenPair('cfg-1')).called(1);
   });
 
@@ -170,7 +170,7 @@ void main() {
       configId: 'cfg-1',
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     check(result.exceptionOrNull()).isA<domain.ConfigurationFailure>();
     verifyNever(
       () => authBridge.refreshSession(
@@ -200,7 +200,7 @@ void main() {
       accessToken: 'access-1',
     );
 
-    check(result.isError()).isTrue();
+    check(result.isError()).isTrue;
     check(result.exceptionOrNull()).isA<domain.NetworkFailure>();
   });
 }

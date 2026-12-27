@@ -69,7 +69,7 @@ void main() {
 
         final result = validator.validateSingle(data);
 
-        check(result.isSuccess()).isTrue();
+        check(result.isSuccess()).isTrue;
       });
 
       test('accepts enrolled source identity v1 on sql.execute', () {
@@ -310,7 +310,7 @@ void main() {
 
         final result = validator.validateSingle(data);
 
-        check(result.isError()).isTrue();
+        check(result.isError()).isTrue;
         final err = result.exceptionOrNull()! as domain.ValidationFailure;
         check(err.context['rpc_error_code']).equals(RpcErrorCode.invalidParams);
         check(err.message).contains('execution_order');

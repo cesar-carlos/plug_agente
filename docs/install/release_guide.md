@@ -4,6 +4,12 @@
 
 ## Instalador local para testes
 
+A compilação usa Flutter 3.50.3 e Dart 3.14.3, como no CI. O agente mantém
+a linguagem Dart 3.10. As dependências resolvidas exigem SDK Dart 3.14 ou
+superior. A validação anterior ao Inno Setup exige as DLLs do Visual C++ e
+os arquivos não vazios `cnativeapi.dll`, `flutter_local_notifications_windows.dll`,
+`WinSparkle.dll` e `auto_updater_winsparkle_plugin.dll` no diretório Release.
+
 Na raiz do projeto, execute no PowerShell do Windows
 
 ```powershell

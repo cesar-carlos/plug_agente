@@ -55,7 +55,6 @@ class AppTheme {
       micaBackgroundColor: resources.solidBackgroundFillColorBase,
       cardColor: resources.cardBackgroundFillColorDefault,
       selectionColor: tokens.selectedForeground,
-      extensions: [tokens],
       typography: AppTypography.fromBrightness(
         brightness: brightness,
         fontFamily: fontFamily,
