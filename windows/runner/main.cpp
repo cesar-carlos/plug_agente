@@ -301,6 +301,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     g_single_instance_mutex = new MutexGuard(h_mutex);
   }
 
+  // Flutter desktop cannot resolve package URIs synchronously. Point
+  // odbc_fast at the bundled engine before Dart snapshots the environment.
+  constexpr wchar_t kOdbcLibraryEnv[] = L"ODBC_FAST_NATIVE_LIBRARY";
+  if (::GetEnvironmentVariableW(kOdbcLibraryEnv, nullptr, 0) <= 1) {
+    const auto engine = std::filesystem::path(own_image).parent_path() / L"odbc_engine.dll";
+    if (!::SetEnvironmentVariableW(kOdbcLibraryEnv, engine.c_str())) {
+      ::OutputDebugStringW(L"[plug_agente] Failed to set the bundled ODBC engine path.\n");
+      return EXIT_FAILURE;
+    }
+  }
+
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

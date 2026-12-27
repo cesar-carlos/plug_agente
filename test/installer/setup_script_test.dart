@@ -115,6 +115,18 @@ void main() {
       expect(setupScript, contains('RestartApplications=no'));
     });
 
+    test('runner supplies the bundled ODBC path before Flutter starts without replacing an explicit override', () {
+      final runner = File('windows/runner/main.cpp').readAsStringSync();
+      final launch = runner.indexOf('flutter::DartProject project(');
+      final select = runner.indexOf('::GetEnvironmentVariableW(kOdbcLibraryEnv, nullptr, 0)');
+      final bind = runner.indexOf('::SetEnvironmentVariableW(kOdbcLibraryEnv, engine.c_str())');
+      expect(runner, contains('L"ODBC_FAST_NATIVE_LIBRARY"'));
+      expect(runner, contains('std::filesystem::path(own_image).parent_path() / L"odbc_engine.dll"'));
+      expect(select, greaterThan(runner.indexOf('GetModuleFileNameW(nullptr, own_image,')));
+      expect(bind, greaterThan(select));
+      expect(bind, lessThan(launch));
+    });
+
     test('runner registers crash restart into the tray without patch or reboot restarts', () {
       final runnerSource = File('windows/runner/main.cpp').readAsStringSync();
 
