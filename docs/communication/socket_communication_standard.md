@@ -391,6 +391,9 @@ on the target build.
 
 ## Mapa rapido de eventos
 
+[Protected SQL diagnostics](#guarded-select-v1) use the current negotiated
+session only. Disconnect invalidates that session. Testing adds no socket event.
+
 For Action I/O, distinguish the [clock probe](socketio_client_binary_transport.md#action-io-clock-probe)
 from [read cancellation](#faithful-action-read-cancellation-development-io-v1).
 Both are Socket.IO controls outside the JSON-RPC method catalog.
@@ -823,15 +826,60 @@ authentication. JSON Schema defaults are annotations, not injected wire values.
 
 ### Guarded SELECT v1
 
-Profile 2.11.2 keeps legacy requests unchanged. Omit `read_only` for normal
-execution. The following opt-ins seed unset settings only. Reconnect for a new
-handshake. Each side must advertise integer v1 in `extensions`. Static OpenRPC
-discovery does not grant access or guarantee support on a particular driver.
+In **Database → Protected SQL**, choose either or both options. Settings
+are saved immediately per engine. Reconnect to renew the handshake. Existing
+preferences and environment seeds keep their original scope (SQL Server
+description and PostgreSQL read). New combinations default to off. The agent
+advertises the union of enabled extensions. It checks the active engine setting
+and the actual DBMS on each guarded request. An advertised extension is not a
+permission or proof that a particular database supports it.
 
-| Request | Local setting and negotiated extension | Supported execution |
+Save the active connection first. Enter an authorized local client token
+and a trusted test table as `schema.table`. The local test uses the negotiated
+hub session, dispatcher, policy and ODBC. It does not cover REST round trips.
+The token is cleared on use. Description requests metadata for `SELECT *`.
+The read probes a constant with TOP 1 or LIMIT 1, then rolls back. A successful
+test is specific to that connection, table and account.
+
+| Engine | `sql.describeQuery` · `sqlDescribeQuery: 1` | `sql.execute` with `options.read_only: true` · `sqlReadOnly: 1` |
 | --- | --- | --- |
-| [sql.describeQuery](schemas/rpc.params.sql-describe-query.schema.json) | `ENABLE_SQL_DESCRIBE_QUERY=true`, `sqlDescribeQuery: 1` | SQL Server only. Bind the statement as a value in a fixed [metadata query](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-describe-first-result-set-transact-sql). Never execute the submitted statement. Named parameters are reserved and nonempty bindings are refused. No options. |
-| [sql.execute](schemas/rpc.params.sql-execute.schema.json) with `options.read_only: true` | `ENABLE_SQL_READ_ONLY=true`, `sqlReadOnly: 1` | PostgreSQL only. Verify `transaction_read_only` before and after the read on one dedicated connection. Roll back even on failure. Reject `multi_result: true` and `prefer_db_streaming: true`. |
+| SQL Anywhere 16/17 (test target) | Bind the text to [sa_describe_query](https://help.sap.com/docs/r/93079d4ba8e44920ae63ffb4def91f5b/17.0.01/en-US/8174bd7b6ce21014b1c9f89d8beb41cb.html) without key expansion. Requires EXECUTE on that procedure. | Dedicated reader, quoted identifiers on, direct SELECT, public catalog and expanded role checks. Both operations require the [provisioned source marker](source_discovery.md#sql-anywhere-uuid-provisionado-pelo-dba). |
+| SQL Server | Bind the statement in a fixed [metadata query](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-describe-first-result-set-transact-sql). Legacy seed `ENABLE_SQL_DESCRIBE_QUERY=true`. | Dedicated reader, matching login and database username, effective database and object permission checks, visible source metadata. |
+| PostgreSQL | Unavailable with published odbc_fast 5.1.2. The switch is disabled. A saved preference from a prototype cannot enable this operation or advertise it on its own. | Verify `transaction_read_only` before and after SELECT. Legacy seed `ENABLE_SQL_READ_ONLY=true`. |
+
+SQL Anywhere and SQL Server require a separate account for reads even on
+replicas. Use **Save account** after enabling the option. **Remove account**
+deletes the encrypted reader entry. Do not use an administrator, the main
+login, a custom connection string, surrounding spaces or ODBC delimiters
+(`;`, `{`, `}`) in credentials. Use a simple username. The reader is bound
+to the active agent, server and saved connection. Changing the target requires
+saving the reader again. No grants or identity markers are created automatically.
+
+On these engines the guard verifies restricted access to the **requested
+table**, not a database-wide read-only transaction. Use a dedicated account
+provisioned for read access only. SQL Anywhere accepts PUBLIC and its standard
+dbo/SYS inheritance only. Grant direct SELECT without grant option on the test
+table and the source marker. SQL Server rejects elevated identities and
+additional table privileges. Use one qualified local base table without
+computed columns. The agent reconstructs a quoted projection from simple
+columns, optional AS aliases or *, optional TOP n, one optional comparison
+with a named parameter and optional single-column ORDER BY. No views,
+managed pagination or preserve mode on this path. Recheck permissions,
+table identity and database mode before delivery, always attempt rollback.
+An unverifiable condition suppresses the result.
+
+Profile 2.11.2 is unchanged. The [description](schemas/rpc.params.sql-describe-query.schema.json)
+accepts no options or nonempty bindings. Never execute caller SQL to
+discover metadata. The [read](schemas/rpc.params.sql-execute.schema.json)
+rejects `multi_result: true` and `prefer_db_streaming: true`.
+The five available combinations still require acceptance on live test engines.
+The agent owns the wire limits of 1–1024 columns and 1–256 characters
+per name. Signed ODBC SQL types use `type_system: odbc`. Unknown types
+omit both fields. Never substitute internal result type codes.
+Integrate PostgreSQL description only after a package with prepared
+metadata and its matching native assets have been published and verified.
+Require a positive capability check on the same connection, a read-only
+transaction and driver tests showing no execution of the submitted SELECT.
 
 ```json
 {"jsonrpc":"2.0","id":"d1","method":"sql.describeQuery","params":{"contractVersion":1,"database":"fixture","client_token":"<token>","sql":"SELECT id FROM dbo.orders"}}
@@ -869,7 +917,7 @@ acceptance are pending. Coverage uses simulated ODBC and RPC contract tests.
 
 ### Request (`sql.execute`)
 
-For opt-in PostgreSQL reads see [Guarded SELECT v1](#guarded-select-v1).
+For opt-in protected reads see [Guarded SELECT v1](#guarded-select-v1).
 When protection is not requested, omit `options.read_only`.
 
 ```json

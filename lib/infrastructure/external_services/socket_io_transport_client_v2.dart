@@ -72,7 +72,7 @@ class SocketIOTransportClientV2Options {
 /// Socket.IO transport client for the v2 RPC contract.
 final class SocketIOTransportClientV2 extends _SocketIoTransportHost
     with _SocketIoTransportEmit
-    implements ITransportClient, ActionIoConnectionDiagnostics {
+    implements ITransportClient, ActionIoConnectionDiagnostics, GuardedQuerySession {
   SocketIOTransportClientV2({
     required SocketDataSource dataSource,
     required IProtocolNegotiator negotiator,
@@ -285,6 +285,10 @@ final class SocketIOTransportClientV2 extends _SocketIoTransportHost
   }
 
   bool get _hasReceivedCapabilities => _pipeline.capabilitiesNegotiator.hasReceivedCapabilities;
+
+  @override
+  ProtocolConfig? get guardedQueryProtocol =>
+      isConnected && _hasReceivedCapabilities ? _lifecycle.currentProtocol : null;
 
   @override
   bool? get negotiatedActionIo => isConnected && _hasReceivedCapabilities

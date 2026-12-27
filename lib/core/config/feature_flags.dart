@@ -1,6 +1,7 @@
 import 'package:plug_agente/core/config/outbound_compression_mode.dart';
 import 'package:plug_agente/core/settings/app_settings_store.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as failures;
+import 'package:plug_agente/domain/value_objects/database_driver.dart';
 import 'package:result_dart/result_dart.dart';
 
 /// Feature flags for controlling rollout and experimentation.
@@ -9,10 +10,71 @@ class FeatureFlags {
 
   final IAppSettingsStore _prefs;
 
-  /// Opt-in for dedicated homologation only while coordinated release is blocked.
-  bool get enableSqlReadOnly => _prefs.getBool('feature_enable_sql_read_only') ?? false;
-  bool get enableSqlDescribeQuery => _prefs.getBool('feature_enable_sql_describe_query') ?? false;
+  static const _readOnly = 'feature_enable_sql_read_only';
+  static const _describe = 'feature_enable_sql_describe_query';
+  static String _guardKey(bool describe, DatabaseDriver driver) {
+    final base = describe ? _describe : _readOnly;
+    if (driver == (describe ? DatabaseDriver.sqlServer : DatabaseDriver.postgreSQL)) return base;
+    return '${base}_${driver.name}';
+  }
 
+  // Only capabilities available in the published dependency may be advertised.
+  static bool supportsGuard(DatabaseDriver driver, {required bool describe}) =>
+      driver != DatabaseDriver.unknown && !(describe && driver == DatabaseDriver.postgreSQL);
+
+  bool guardedFor(DatabaseDriver driver, {required bool describe}) =>
+      supportsGuard(driver, describe: describe) && (_prefs.getBool(_guardKey(describe, driver)) ?? false);
+
+  bool get enableSqlReadOnly => DatabaseDriver.values.any((driver) => guardedFor(driver, describe: false));
+  bool get enableSqlDescribeQuery => DatabaseDriver.values.any((driver) => guardedFor(driver, describe: true));
+
+  Future<Result<Unit>> saveGuardedQuery({required bool describe, required bool enabled, DatabaseDriver? driver}) async {
+    final target = driver ?? (describe ? DatabaseDriver.sqlServer : DatabaseDriver.postgreSQL);
+    if (enabled && !supportsGuard(target, describe: describe)) {
+      return Failure(
+        failures.ConfigurationFailure.withContext(
+          code: 'GUARD_DRIVER',
+          message: 'The installed package does not provide this guarded operation.',
+        ),
+      );
+    }
+    final key = _guardKey(describe, target);
+    final previous = _prefs.getBool(key);
+    try {
+      await _prefs.setBool(key, enabled);
+      await _prefs.flushPendingPersistence();
+      if (_prefs.lastPersistError != null) throw Exception('Settings persistence failed');
+      return const Success(unit);
+    } on Object catch (error) {
+      try {
+        if (previous == null) {
+          await _prefs.remove(key);
+        } else {
+          await _prefs.setBool(key, previous);
+        }
+        await _prefs.flushPendingPersistence();
+        if (_prefs.lastPersistError != null) throw Exception('Settings rollback failed');
+      } on Object catch (rollbackError) {
+        return Failure(
+          failures.ConfigurationFailure.withContext(
+            code: 'GUARD_RESTORE',
+            message: 'Unable to restore SQL preference.',
+            cause: error,
+            context: {'rollbackError': rollbackError.runtimeType.toString()},
+          ),
+        );
+      }
+      return Failure(
+        failures.ConfigurationFailure.withContext(
+          code: 'GUARD_SAVE',
+          message: 'Unable to save SQL preference.',
+          cause: error,
+        ),
+      );
+    }
+  }
+
+  /// Opt-in for dedicated homologation only while coordinated release is blocked.
   bool get enableSqlOperations => _prefs.getBool('feature_enable_sql_operations') ?? false;
 
   Future<void> setEnableSqlOperations(bool value) => _prefs.setBool('feature_enable_sql_operations', value);

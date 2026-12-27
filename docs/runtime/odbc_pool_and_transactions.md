@@ -69,6 +69,15 @@ Cross-references:
 [Guarded queries](../communication/socket_communication_standard.md#guarded-select-v1)
 use normal queue admission but require a capable delegate and a dedicated
 connection. An unsupported delegate, engine or mode fails before business SQL.
+The gateway checks each engine's opt-in against the active configuration.
+Guarded requests bypass the result cache, pooling, streaming and automatic
+retries. SQL Anywhere and SQL Server reads require the restricted login
+bound to that saved standard connection. Failure to resolve the login
+stops the operation without falling back to the primary account.
+PostgreSQL description stays disabled with the hosted odbc_fast 5.1.2
+dependency. The gateway has no prepared metadata provider in this build.
+Do not override the package path or replace the release DLL. The agent
+must reject unavailable metadata without executing the SELECT.
 
 The agent always boots the async backend.
 

@@ -4270,6 +4270,134 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dbTabDatabase => 'Database';
 
   @override
+  String get dbGuardTab => 'Protected SQL';
+
+  @override
+  String get dbGuardIntro =>
+      'Settings are saved per database engine. Reconnect to the hub after changes. Verify the current connection by running the test.';
+
+  @override
+  String get dbGuardDescribe => 'Describe query · sql.describeQuery';
+
+  @override
+  String get dbGuardRead => 'Read only · read_only';
+
+  @override
+  String get dbGuardDescription => 'Shows column names and types without executing the query.';
+
+  @override
+  String get dbGuardReadDescription =>
+      'Checks read mode or permissions before and after the query. Rolls back the transaction.';
+
+  @override
+  String dbGuardSupported(String engine) {
+    return 'Supported on $engine';
+  }
+
+  @override
+  String dbGuardUnsupported(String engine) {
+    return 'Select a supported database ($engine).';
+  }
+
+  @override
+  String get dbGuardNoSelection => 'Select and save a database.';
+
+  @override
+  String get dbGuardTestHelp =>
+      'Local test using the negotiated hub session. Use a test table authorized for SELECT. The token is cleared after testing.';
+
+  @override
+  String get dbGuardTable => 'Test table (schema.table)';
+
+  @override
+  String get dbGuardToken => 'Local client token';
+
+  @override
+  String get dbGuardRunDescribe => 'Test description';
+
+  @override
+  String get dbGuardRunRead => 'Test read';
+
+  @override
+  String dbGuardColumns(int count) {
+    return 'Description confirmed. Columns found: $count.';
+  }
+
+  @override
+  String get dbGuardReadOk => 'Read-only query verified. Rollback completed.';
+
+  @override
+  String get dbGuardEmpty => 'No visible rows in this table.';
+
+  @override
+  String get dbGuardSaveError => 'Could not save the setting. Check permissions on the settings folder.';
+
+  @override
+  String get dbGuardRestoreError => 'Could not restore the setting. Check settings before reconnecting.';
+
+  @override
+  String get dbGuardConfigError => 'Save the selected connection and confirm it is active before testing.';
+
+  @override
+  String get dbGuardSessionError => 'Feature not negotiated. Reconnect this agent to the hub and check server support.';
+
+  @override
+  String get dbGuardInputError => 'Enter the local token and a schema.table name without quotes or SQL commands.';
+
+  @override
+  String get dbGuardFailed =>
+      'Test not confirmed. Check the token, SELECT permission on this table, driver and access to database metadata.';
+
+  @override
+  String get dbGuardAccount => 'Dedicated read account';
+
+  @override
+  String get dbGuardAccountHelp =>
+      'Use a separate account with direct SELECT on the local table and no write or administrative rights. Credentials stay in the local vault.';
+
+  @override
+  String get dbGuardUser => 'Read user';
+
+  @override
+  String get dbGuardPassword => 'Read password';
+
+  @override
+  String get dbGuardSaveAccount => 'Save account';
+
+  @override
+  String get dbGuardRemove => 'Remove account';
+
+  @override
+  String get dbGuardSaved => 'Account saved. Test the read to verify permissions.';
+
+  @override
+  String get dbGuardRemoved => 'Account removed. A new account is required for protected reads.';
+
+  @override
+  String get dbGuardReaderError =>
+      'Check the dedicated login and password. Do not use the main login, administrative accounts, semicolons or braces.';
+
+  @override
+  String get dbGuardAnywhere =>
+      'SQL Anywhere requires DBA.se7e_source_identity. Description uses sa_describe_query. Reads require direct SELECT and quoted identifiers enabled.';
+
+  @override
+  String get dbGuardPg =>
+      'PostgreSQL query description is unavailable with odbc_fast 5.1.2. Protected reads remain available.';
+
+  @override
+  String get dbGuardRestrictedError =>
+      'Check the reader, direct SELECT, inherited roles and source identity. Use a local table without computed columns and an authorized token.';
+
+  @override
+  String dbGuardConditional(String engine) {
+    return 'Test required on $engine';
+  }
+
+  @override
+  String get dbGuardChanged => 'Saved. Reconnect to the hub to update the session capabilities.';
+
+  @override
   String get dbTabAdvanced => 'Advanced';
 
   @override

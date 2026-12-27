@@ -7935,6 +7935,228 @@ abstract class AppLocalizations {
   /// **'Database'**
   String get dbTabDatabase;
 
+  /// No description provided for @dbGuardTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Protected SQL'**
+  String get dbGuardTab;
+
+  /// No description provided for @dbGuardIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings are saved per database engine. Reconnect to the hub after changes. Verify the current connection by running the test.'**
+  String get dbGuardIntro;
+
+  /// No description provided for @dbGuardDescribe.
+  ///
+  /// In en, this message translates to:
+  /// **'Describe query · sql.describeQuery'**
+  String get dbGuardDescribe;
+
+  /// No description provided for @dbGuardRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Read only · read_only'**
+  String get dbGuardRead;
+
+  /// No description provided for @dbGuardDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows column names and types without executing the query.'**
+  String get dbGuardDescription;
+
+  /// No description provided for @dbGuardReadDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks read mode or permissions before and after the query. Rolls back the transaction.'**
+  String get dbGuardReadDescription;
+
+  /// No description provided for @dbGuardSupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Supported on {engine}'**
+  String dbGuardSupported(String engine);
+
+  /// No description provided for @dbGuardUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a supported database ({engine}).'**
+  String dbGuardUnsupported(String engine);
+
+  /// No description provided for @dbGuardNoSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Select and save a database.'**
+  String get dbGuardNoSelection;
+
+  /// No description provided for @dbGuardTestHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Local test using the negotiated hub session. Use a test table authorized for SELECT. The token is cleared after testing.'**
+  String get dbGuardTestHelp;
+
+  /// No description provided for @dbGuardTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Test table (schema.table)'**
+  String get dbGuardTable;
+
+  /// No description provided for @dbGuardToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Local client token'**
+  String get dbGuardToken;
+
+  /// No description provided for @dbGuardRunDescribe.
+  ///
+  /// In en, this message translates to:
+  /// **'Test description'**
+  String get dbGuardRunDescribe;
+
+  /// No description provided for @dbGuardRunRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Test read'**
+  String get dbGuardRunRead;
+
+  /// No description provided for @dbGuardColumns.
+  ///
+  /// In en, this message translates to:
+  /// **'Description confirmed. Columns found: {count}.'**
+  String dbGuardColumns(int count);
+
+  /// No description provided for @dbGuardReadOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-only query verified. Rollback completed.'**
+  String get dbGuardReadOk;
+
+  /// No description provided for @dbGuardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No visible rows in this table.'**
+  String get dbGuardEmpty;
+
+  /// No description provided for @dbGuardSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the setting. Check permissions on the settings folder.'**
+  String get dbGuardSaveError;
+
+  /// No description provided for @dbGuardRestoreError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not restore the setting. Check settings before reconnecting.'**
+  String get dbGuardRestoreError;
+
+  /// No description provided for @dbGuardConfigError.
+  ///
+  /// In en, this message translates to:
+  /// **'Save the selected connection and confirm it is active before testing.'**
+  String get dbGuardConfigError;
+
+  /// No description provided for @dbGuardSessionError.
+  ///
+  /// In en, this message translates to:
+  /// **'Feature not negotiated. Reconnect this agent to the hub and check server support.'**
+  String get dbGuardSessionError;
+
+  /// No description provided for @dbGuardInputError.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the local token and a schema.table name without quotes or SQL commands.'**
+  String get dbGuardInputError;
+
+  /// No description provided for @dbGuardFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Test not confirmed. Check the token, SELECT permission on this table, driver and access to database metadata.'**
+  String get dbGuardFailed;
+
+  /// No description provided for @dbGuardAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Dedicated read account'**
+  String get dbGuardAccount;
+
+  /// No description provided for @dbGuardAccountHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a separate account with direct SELECT on the local table and no write or administrative rights. Credentials stay in the local vault.'**
+  String get dbGuardAccountHelp;
+
+  /// No description provided for @dbGuardUser.
+  ///
+  /// In en, this message translates to:
+  /// **'Read user'**
+  String get dbGuardUser;
+
+  /// No description provided for @dbGuardPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Read password'**
+  String get dbGuardPassword;
+
+  /// No description provided for @dbGuardSaveAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Save account'**
+  String get dbGuardSaveAccount;
+
+  /// No description provided for @dbGuardRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove account'**
+  String get dbGuardRemove;
+
+  /// No description provided for @dbGuardSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Account saved. Test the read to verify permissions.'**
+  String get dbGuardSaved;
+
+  /// No description provided for @dbGuardRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Account removed. A new account is required for protected reads.'**
+  String get dbGuardRemoved;
+
+  /// No description provided for @dbGuardReaderError.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the dedicated login and password. Do not use the main login, administrative accounts, semicolons or braces.'**
+  String get dbGuardReaderError;
+
+  /// No description provided for @dbGuardAnywhere.
+  ///
+  /// In en, this message translates to:
+  /// **'SQL Anywhere requires DBA.se7e_source_identity. Description uses sa_describe_query. Reads require direct SELECT and quoted identifiers enabled.'**
+  String get dbGuardAnywhere;
+
+  /// No description provided for @dbGuardPg.
+  ///
+  /// In en, this message translates to:
+  /// **'PostgreSQL query description is unavailable with odbc_fast 5.1.2. Protected reads remain available.'**
+  String get dbGuardPg;
+
+  /// No description provided for @dbGuardRestrictedError.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the reader, direct SELECT, inherited roles and source identity. Use a local table without computed columns and an authorized token.'**
+  String get dbGuardRestrictedError;
+
+  /// No description provided for @dbGuardConditional.
+  ///
+  /// In en, this message translates to:
+  /// **'Test required on {engine}'**
+  String dbGuardConditional(String engine);
+
+  /// No description provided for @dbGuardChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. Reconnect to the hub to update the session capabilities.'**
+  String get dbGuardChanged;
+
   /// No description provided for @dbTabAdvanced.
   ///
   /// In en, this message translates to:

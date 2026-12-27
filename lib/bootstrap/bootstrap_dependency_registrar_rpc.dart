@@ -267,6 +267,15 @@ void _registerRpc(
         ],
       ),
     )
+    ..registerFactory(
+      () => GuardedQueryDiagnostics(
+        getIt<FeatureFlags>(),
+        getIt<ActiveConfigResolver>(),
+        getIt<ITransportClient>(),
+        getIt<IRpcRequestDispatcher>(),
+        readers: getIt<GuardedReaderStore>(),
+      ),
+    )
     ..registerLazySingleton<IRpcRequestDispatcher>(
       getIt.get<RpcMethodDispatcher>,
     );

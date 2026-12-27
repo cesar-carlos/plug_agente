@@ -17,7 +17,7 @@
 | readiness — startup readiness indicators | [Source](../../../lib/presentation/providers/agent_operational_readiness_provider.dart) | [Tests](../../../test/presentation/providers/agent_operational_readiness_provider_test.dart) | [Assembly](../../../lib/application/services/agent_operational_readiness_assembler.dart) |
 | settings — ConfigPage and preferences | [Source](../../../lib/presentation/pages/config_page.dart) | [Tests](../../../test/presentation/pages/config_page_test.dart) | [Stores](../../project_overview.md#local-persistence) |
 | websocket — WebSocketSettingsPage and hub URL | [Source](../../../lib/presentation/pages/websocket_settings_page.dart) | [Tests](../../../test/presentation/pages/websocket_settings_page_test.dart) | [Setup](../../communication/readme.md#connect-the-desktop-agent) |
-| database — DatabaseSettingsPage, advanced connection settings | [Page](../../../lib/presentation/pages/database_settings_page.dart) · [Test connection](../../../lib/application/use_cases/test_db_connection.dart) | [Route tests](../../../test/core/routes/app_router_test.dart) · [Pool widget](../../../test/presentation/pages/config/widgets/odbc_connection_pool_section_test.dart) | [Drivers](../../database/readme.md) |
+| database — DatabaseSettingsPage, advanced settings, protected SQL | [Page](../../../lib/presentation/pages/database_settings_page.dart) · [Test connection](../../../lib/application/use_cases/test_db_connection.dart) | [Route tests](../../../test/core/routes/app_router_test.dart) · [Pool widget](../../../test/presentation/pages/config/widgets/odbc_connection_pool_section_test.dart) | [Drivers](../../database/readme.md) · [Protected SQL](../../communication/socket_communication_standard.md#guarded-select-v1) |
 | flags — FeatureFlags defaults and overrides | [Source](../../../lib/core/config/feature_flags.dart) | [Tests](../../../test/core/config/feature_flags_test.dart) | [Environment](../../../test/core/config/feature_flags_env_seeder_test.dart) · [Guarded reads](../../communication/socket_communication_standard.md#guarded-select-v1) |
 | autostart — start with Windows, registry | [Source](../../../lib/application/use_cases/set_start_with_windows.dart) | [Tests](../../../test/application/use_cases/set_start_with_windows_test.dart) | [Windows](../../install/requirements.md#inicialização-com-o-windows) |
 | startup — startup diagnostics | [Source](../../../lib/application/use_cases/build_startup_diagnostic_report.dart) | [Tests](../../../test/application/use_cases/build_startup_diagnostic_report_test.dart) | [Status](../../../test/application/use_cases/sync_startup_status_test.dart) |
@@ -28,7 +28,8 @@
 | di — dependency registration and shutdown | [Source](../../../lib/core/di/service_locator.dart) | [Tests](../../../test/core/di/service_locator_test.dart) | [Shutdown](../../../test/core/di/service_locator_shutdown_test.dart) |
 | deep-link — desktop URI routing | [Routing](../../../lib/core/routes/deep_link_service.dart) | [Links](../../../test/core/routes/deep_link_service_test.dart) | [Router](../../../lib/core/routes/app_router.dart) |
 
-> Reviewed `l10n` — Profile comparison uses the existing English and Portuguese ARB delegates. No locale or fallback changes.
+> Reviewed `l10n` — Protected SQL and profile comparison use the existing English and Portuguese ARB delegates. No locale or fallback changes.
+> Reviewed `di` — The protected SQL tab resolves a diagnostic factory with the existing dispatcher, active configuration, preferences and transport. Startup and shutdown ordering stay unchanged.
 
 > Reviewed `settings` — Invalid URLs still return false before invoking the browser.
 

@@ -12,8 +12,10 @@ import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/entities/source_schema.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
+import 'package:plug_agente/domain/validation/restricted_read.dart';
 import 'package:plug_agente/domain/validation/sql_validator.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_guarded_query.dart';
+import 'package:plug_agente/infrastructure/external_services/odbc_restricted_reader.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_source_discovery.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_verified_query.dart';
 import 'package:plug_agente/infrastructure/external_services/source_schema_sql.dart';
@@ -113,6 +115,59 @@ void main() {
       );
     }
 
+    void anywhere({List<List<dynamic>> rows = const [], String uuid = '6be9309b-7e6c-4c00-8831-bb0123456789'}) {
+      when(() => native.getConnectionDbmsInfo(id)).thenAnswer((_) async => Success(info('sybase_asa')));
+      when(() => native.executeQueryNamed(id, OdbcSourceDiscovery.metadataSql('sybase'), const {})).thenAnswer(
+        (_) async => Success(
+          odbc.QueryResult(
+            columns: const ['db', 'uuid', 'version'],
+            rowCount: 1,
+            rows: [
+              [db, uuid, '1'],
+            ],
+          ),
+        ),
+      );
+      when(
+        () => native.executeQueryNamed(id, any(that: contains('sa_describe_query(')), {'statement': select}),
+      ).thenAnswer(
+        (_) async => Success(odbc.QueryResult(columns: List.filled(9, 'column'), rows: rows, rowCount: rows.length)),
+      );
+    }
+
+    test('SQL Anywhere binds the description and keeps declared sizes separate from numeric precision', () async {
+      anywhere(
+        rows: [
+          [1, 'id', 'numeric(9,2)', 'numeric', 0, 9, 2, 0, 2],
+          [2, 'notes', 'varchar(64)', 'varchar', 1, 64, 0, 0, 2],
+        ],
+      );
+      final result = (await run(QueryProtection.describe)).getOrThrow();
+      expect(result.data, isEmpty);
+      expect(result.columnMetadata, [
+        {'ordinal': 1, 'name': 'id', 'native_type': 'numeric(9,2)', 'nullable': false, 'precision': 9, 'scale': 2},
+        {'ordinal': 2, 'name': 'notes', 'native_type': 'varchar(64)', 'nullable': true, 'size': 64},
+      ]);
+      verify(
+        () => native.executeQueryNamed(id, any(that: contains('sa_describe_query(')), {'statement': select}),
+      ).called(1);
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+    });
+    test('SQL Anywhere rejects added keys, partial rows and unprovisioned sources', () async {
+      for (final row in [
+        [1, 'a', 'int', 'int', 0, 4, 0, 1, 1],
+        [1, 'a', 'int', 'int', 0, 4, 0, 0, 2],
+        [1, 'a', 'int', 'int', null, 4, 0, 0, 1],
+        [1, 'a', 'numeric', 'numeric', 1, 2, 3, 0, 1],
+      ]) {
+        anywhere(rows: [row]);
+        expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
+      }
+      anywhere(uuid: 'invalid');
+      expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.DatabaseFailure>());
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+    });
+
     void sqlServer(List<List<dynamic>> rows) {
       when(() => native.getConnectionDbmsInfo(id)).thenAnswer((_) async => Success(info('sqlserver')));
       when(() => native.executeQueryNamed(id, OdbcSourceDiscovery.metadataSql('mssql'), const {})).thenAnswer(
@@ -131,6 +186,116 @@ void main() {
       );
     }
 
+    test('restricted projections bind values and cannot refer to implicit functions or sequences', () {
+      const sql = 'SELECT TOP 10 id, nome AS label FROM DBA.orders WHERE id = :id ORDER BY nome DESC';
+      final parsed = RestrictedRead.parse(sql, 'sybase', {'id': 1});
+      expect(
+        parsed.sql,
+        'SELECT TOP 10 "id", "nome" AS "label" FROM "DBA"."orders" WHERE "id" = :id ORDER BY "nome" DESC',
+      );
+      for (final unsafe in [
+        'SELECT s.nextval FROM DBA.orders',
+        'SELECT * FROM orders',
+        'SELECT * FROM DBA.orders WITH UPDLOCK',
+        'SELECT * FROM DBA.orders WHERE id = :x',
+        'SELECT * FROM DBA.orders, DBA.private',
+        'SELECT * FROM DBA.orders; EXEC a',
+        'SELECT * FROM DBA.orders ORDER BY x INTO a',
+        'SELECT @@identity FROM DBA.orders',
+      ]) {
+        expect(() => RestrictedRead.parse(unsafe, 'sybase', null), throwsA(isA<domain.ValidationFailure>()));
+      }
+    });
+    for (final dialect in ['sybase', 'mssql']) {
+      for (final outcome in ['ok', 'permissions', 'role', 'drift', 'rollback']) {
+        if (dialect == 'mssql' && outcome == 'role') continue;
+        test('restricted reader $dialect $outcome', () async {
+          final asa = dialect == 'sybase';
+          final reader = config.copyWith(username: 'reader', driverName: asa ? 'SQL Anywhere' : 'SQL Server');
+          query = OdbcVerifiedQuery(sessions, requiredDialect: dialect, restrictedUser: 'reader');
+          if (asa) {
+            anywhere();
+            when(() => native.executeQueryNamed(id, OdbcRestrictedReader.roles, const {})).thenAnswer(
+              (_) async => Success(
+                odbc.QueryResult(
+                  columns: List.filled(5, 'r'),
+                  rowCount: 1,
+                  rows: [
+                    [if (outcome == 'role') 'SYS_AUTH_DBA_ROLE' else 'PUBLIC', null, 'NO ADMIN', 1, 1],
+                  ],
+                ),
+              ),
+            );
+          } else {
+            sqlServer([]);
+          }
+          postgres(rollbackFails: outcome == 'rollback');
+          final probe = asa ? OdbcRestrictedReader.anywhere : OdbcRestrictedReader.server;
+          const args = {'owner': 'app', 'resource': 'orders'};
+          var probes = 0;
+          when(() => native.executeQueryNamed(id, probe, args)).thenAnswer((_) async {
+            probes++;
+            return Success(
+              odbc.QueryResult(
+                columns: List.filled(3, 'c'),
+                rowCount: outcome == 'permissions' ? 0 : 1,
+                rows: outcome == 'permissions'
+                    ? []
+                    : [
+                        [
+                          'reader',
+                          if (asa) 'Off' else 'READ_WRITE',
+                          if (probes == 2 && outcome == 'drift') '18' else '17',
+                        ],
+                      ],
+              ),
+            );
+          });
+          const raw = 'SELECT TOP 1 1 AS plug_probe FROM app.orders';
+          final compiled = asa
+              ? 'SELECT TOP 1 1 AS plug_probe FROM "app"."orders"'
+              : 'SELECT TOP 1 1 AS plug_probe FROM [app].[orders]';
+          when(() => native.executeQueryNamed(id, compiled, any())).thenAnswer(
+            (_) async => const Success(
+              odbc.QueryResult(
+                columns: ['plug_probe'],
+                rows: [
+                  [1],
+                ],
+                rowCount: 1,
+              ),
+            ),
+          );
+          final result = await query.execute(
+            QueryRequest(
+              id: 'req',
+              agentId: 'agent',
+              timestamp: DateTime.utc(2026),
+              query: raw,
+              protection: QueryProtection.readOnly,
+            ),
+            reader,
+            db,
+            const Duration(seconds: 3),
+          );
+          if (outcome == 'ok') {
+            expect(result.getOrThrow().data, [
+              {'plug_probe': 1},
+            ]);
+          } else {
+            expect(result.isError(), isTrue);
+          }
+          if (outcome == 'role' || outcome == 'permissions') {
+            verifyNever(() => native.executeQueryNamed(id, compiled, any()));
+          } else {
+            expect(probes, 2);
+            verify(() => native.executeQueryNamed(id, compiled, any())).called(1);
+          }
+          verifyNever(() => native.executeQueryNamed(id, raw, any()));
+          verify(() => native.rollbackTransaction(id, 41)).called(1);
+        });
+      }
+    }
     test('read only verifies transaction around one query and rolls back', () async {
       postgres();
       final result = await run(QueryProtection.readOnly);
@@ -158,6 +323,115 @@ void main() {
       expect((await run(QueryProtection.readOnly)).exceptionOrNull(), isA<domain.DatabaseFailure>());
       verify(() => native.executeQueryNamed(id, select, any())).called(1);
     });
+    test('missing prepared description fails before transaction or business SQL', () async {
+      postgres();
+      expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
+      verifyNever(() => native.beginTransaction(id, accessMode: odbc.TransactionAccessMode.readOnly));
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+      verifyNever(() => native.executeQueryNamed(id, OdbcGuardedQuery.postgresTimeout, any()));
+      await Future<void>.delayed(Duration.zero);
+      verify(() => native.disconnect(id)).called(1);
+    });
+
+    void allowTimeout() {
+      postgres();
+      when(() => native.executeQueryNamed(id, OdbcGuardedQuery.postgresTimeout, any())).thenAnswer((call) async {
+        final args = call.positionalArguments.last as Map;
+        expect(int.parse(args['budget'] as String), inInclusiveRange(1, 3000));
+        return const Success(
+          odbc.QueryResult(
+            columns: ['timeout'],
+            rows: [
+              [1],
+            ],
+            rowCount: 1,
+          ),
+        );
+      });
+    }
+
+    test('prepared metadata keeps native SQL types and only known attributes', () async {
+      allowTimeout();
+      query = OdbcVerifiedQuery(
+        sessions,
+        describePrepared: (_, _) async => const [
+          PreparedColumn(
+            name: 'amount',
+            ordinal: 1,
+            sqlType: 3,
+            nativeType: 'numeric',
+            precision: 18,
+            scale: 0,
+            nullable: false,
+          ),
+          PreparedColumn(name: 'label', ordinal: 2, sqlType: -9, size: 64),
+          PreparedColumn(name: 'opaque', ordinal: 3, sqlType: 0),
+          PreparedColumn(name: 'unknown', ordinal: 4),
+        ],
+      );
+      expect((await run(QueryProtection.describe)).getOrThrow().columnMetadata, [
+        {
+          'name': 'amount',
+          'ordinal': 1,
+          'odbc_type': 3,
+          'type_system': 'odbc',
+          'native_type': 'numeric',
+          'precision': 18,
+          'scale': 0,
+          'nullable': false,
+        },
+        {'name': 'label', 'ordinal': 2, 'odbc_type': -9, 'type_system': 'odbc', 'size': 64},
+        {'name': 'opaque', 'ordinal': 3},
+        {'name': 'unknown', 'ordinal': 4},
+      ]);
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+    });
+
+    for (final entry in <String, List<PreparedColumn>>{
+      'order': const [PreparedColumn(name: 'a', ordinal: 2)],
+      'name': [PreparedColumn(name: 'a' * 257, ordinal: 1)],
+      'type': const [PreparedColumn(name: 'a', ordinal: 1, sqlType: 32768)],
+      'negative size': const [PreparedColumn(name: 'a', ordinal: 1, size: -1)],
+      'count': List.generate(1025, (i) => PreparedColumn(name: 'a', ordinal: i + 1)),
+    }.entries) {
+      test('rejects out-of-contract prepared column ${entry.key} and rolls back', () async {
+        allowTimeout();
+        query = OdbcVerifiedQuery(sessions, describePrepared: (_, _) async => entry.value);
+        expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
+        verify(() => native.rollbackTransaction(id, 41)).called(1);
+        verifyNever(() => native.executeQueryNamed(id, select, any()));
+      });
+    }
+
+    test('PostgreSQL prepares on the verified session and always rolls back', () async {
+      allowTimeout();
+      var calls = 0;
+      query = OdbcVerifiedQuery(
+        sessions,
+        describePrepared: (connection, sql) async {
+          expect(connection, id);
+          expect(sql, select);
+          calls++;
+          return calls == 1
+              ? const [
+                  PreparedColumn(name: 'id', ordinal: 1, sqlType: 4),
+                  PreparedColumn(name: 'text', ordinal: 2, sqlType: -9),
+                ]
+              : [];
+        },
+      );
+      final result = (await run(QueryProtection.describe)).getOrThrow();
+      expect(result.data, isEmpty);
+      expect(result.columnMetadata, [
+        {'name': 'id', 'ordinal': 1, 'odbc_type': 4, 'type_system': 'odbc'},
+        {'name': 'text', 'ordinal': 2, 'odbc_type': -9, 'type_system': 'odbc'},
+      ]);
+      expect((await run(QueryProtection.describe)).isError(), isTrue);
+      expect(calls, 2);
+      verify(() => native.rollbackTransaction(id, 41)).called(2);
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+    });
+
     test('driver mismatch refuses both operations without fallback', () async {
       expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
       sqlServer([]);

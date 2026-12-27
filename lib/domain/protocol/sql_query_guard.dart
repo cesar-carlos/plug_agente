@@ -61,8 +61,11 @@ abstract final class SqlQueryGuard {
         (!options.containsKey('prefer_db_streaming') || options['prefer_db_streaming'] == false);
   }
 
+  static const maxColumns = 1024;
+  static const maxColumnName = 256;
+
   static bool validColumns(Object? raw) {
-    if (raw is! List || raw.isEmpty || raw.length > 1024) return false;
+    if (raw is! List || raw.isEmpty || raw.length > maxColumns) return false;
     const numbers = {'size', 'precision', 'scale'};
     const fields = {'name', 'ordinal', 'odbc_type', 'type_system', 'native_type', 'nullable', ...numbers};
     for (final (index, col) in raw.indexed) {
@@ -71,13 +74,18 @@ abstract final class SqlQueryGuard {
       final native = col['native_type'];
       if (name is! String ||
           name.trim().isEmpty ||
-          name.runes.length > 256 ||
+          name.contains('\x00') ||
+          name.runes.length > maxColumnName ||
           col['ordinal'] is! int ||
           col['ordinal'] != index + 1 ||
           col.containsKey('odbc_type') != col.containsKey('type_system') ||
           col.containsKey('odbc_type') &&
               (col['odbc_type'] is! int || !const {'odbc_fast', 'odbc'}.contains(col['type_system'])) ||
-          col.containsKey('native_type') && (native is! String || native.trim().isEmpty || native.runes.length > 256) ||
+          col.containsKey('native_type') &&
+              (native is! String ||
+                  native.trim().isEmpty ||
+                  native.contains('\x00') ||
+                  native.runes.length > maxColumnName) ||
           col.containsKey('nullable') && col['nullable'] is! bool ||
           numbers.any((k) => col.containsKey(k) && (col[k] is! int || (col[k] as int) < 0))) {
         return false;

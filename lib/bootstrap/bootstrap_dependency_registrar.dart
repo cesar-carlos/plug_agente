@@ -133,6 +133,7 @@ import 'package:plug_agente/application/use_cases/get_agent_action_execution.dar
 import 'package:plug_agente/application/use_cases/get_agent_action_trigger.dart';
 import 'package:plug_agente/application/use_cases/get_client_token_policy.dart';
 import 'package:plug_agente/application/use_cases/get_client_token_secret.dart';
+import 'package:plug_agente/application/use_cases/guarded_query_diagnostics.dart';
 import 'package:plug_agente/application/use_cases/import_agent_actions_bundle.dart';
 import 'package:plug_agente/application/use_cases/list_agent_action_definitions.dart';
 import 'package:plug_agente/application/use_cases/list_agent_action_executions.dart';
@@ -205,6 +206,7 @@ import 'package:plug_agente/core/settings/app_settings_store.dart';
 import 'package:plug_agente/core/storage/global_storage_path_resolver.dart';
 import 'package:plug_agente/domain/actions/actions.dart';
 import 'package:plug_agente/domain/entities/source_discovery.dart';
+import 'package:plug_agente/domain/repositories/guarded_reader_store.dart';
 import 'package:plug_agente/domain/repositories/i_action_io_execution_ownership.dart';
 import 'package:plug_agente/domain/repositories/i_action_io_file_export.dart';
 import 'package:plug_agente/domain/repositories/i_action_io_invocation_resolver.dart';

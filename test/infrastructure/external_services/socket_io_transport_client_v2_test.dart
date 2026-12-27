@@ -462,6 +462,18 @@ void main() {
       expect(reconnectRequests, 1);
     });
 
+    test('guarded SQL diagnostics use only the current connected handshake', () async {
+      expect(client.guardedQueryProtocol, isNull);
+      final connected = client.connect('https://hub.test', 'agent-1');
+      emitEvent('connect');
+      await connected;
+      expect(client.guardedQueryProtocol, isNull);
+      await negotiateProtocol();
+      expect(client.guardedQueryProtocol, same(defaultNegotiatedConfig));
+      await client.disconnect();
+      expect(client.guardedQueryProtocol, isNull);
+    });
+
     test('should include startedAt in rpc:response when sendResponse provides it (H1)', () async {
       final finishedAt = DateTime.utc(2026, 5, 1, 12);
       final startedAt = DateTime.utc(2026, 5, 1, 11, 59, 55);

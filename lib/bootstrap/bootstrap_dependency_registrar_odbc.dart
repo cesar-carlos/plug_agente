@@ -64,6 +64,12 @@ void _registerOdbc(
         ),
       ),
     )
+    ..registerLazySingleton<GuardedReaderStore>(
+      () => GuardedReaderStore(
+        FlutterSecureOdbcCredentialSecretStore(keyPrefix: 'guarded_reader_v1_'),
+        gate: getIt<IUpdateMaintenanceGate>(),
+      ),
+    )
     ..registerLazySingleton<OdbcDatabaseGateway>(
       () => OdbcDatabaseGateway(
         getIt<ActiveConfigResolver>(),
@@ -74,6 +80,7 @@ void _registerOdbc(
         getIt<MetricsCollector>(),
         getIt<IOdbcConnectionSettings>(),
         featureFlags: getIt<FeatureFlags>(),
+        readerStore: getIt<GuardedReaderStore>(),
         directConnectionLimiter: getIt<DirectOdbcConnectionLimiter>(),
         sqlInvestigation: getIt<ISqlInvestigationCollector>(),
         inFlightExecutionRegistry: getIt<OdbcInFlightExecutionRegistry>(),

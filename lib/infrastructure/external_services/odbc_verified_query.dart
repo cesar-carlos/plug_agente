@@ -3,6 +3,7 @@ import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/errors/failures.dart' hide Failure;
 import 'package:plug_agente/domain/validation/guarded_select.dart';
+import 'package:plug_agente/domain/validation/restricted_read.dart';
 import 'package:plug_agente/domain/validation/sql_validator.dart';
 import 'package:plug_agente/infrastructure/config/database_config.dart';
 import 'package:plug_agente/infrastructure/config/database_type.dart';
@@ -10,14 +11,18 @@ import 'package:plug_agente/infrastructure/errors/odbc_failure_mapper.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_gateway_query_preparation.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_guarded_query.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_query_response_factory.dart';
+import 'package:plug_agente/infrastructure/external_services/odbc_restricted_reader.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_source_discovery.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_source_schema.dart';
 import 'package:result_dart/result_dart.dart';
 
 /// Read-only, bounded materialization. No pool, cached rows, DB stream or retry.
 class OdbcVerifiedQuery {
-  const OdbcVerifiedQuery(this.sessions);
+  const OdbcVerifiedQuery(this.sessions, {this.describePrepared, this.requiredDialect, this.restrictedUser});
+  final DescribePrepared? describePrepared;
   final OdbcSourceDiscovery sessions;
+  final String? requiredDialect;
+  final String? restrictedUser;
   Future<Result<QueryResponse>> execute(QueryRequest request, Config config, String database, Duration timeout) async {
     final expected = request.expectedSource;
     final protection = request.protection;
@@ -39,9 +44,23 @@ class OdbcVerifiedQuery {
         final started = DateTime.now();
         final proof = await OdbcSourceDiscovery.inspectConnection(sessions.service, id, config, database);
         expected?.verify(proof);
-        if (protection == QueryProtection.readOnly && proof.dialect != 'postgres' ||
-            describe && proof.dialect != 'mssql') {
+        if (requiredDialect != null && requiredDialect != proof.dialect ||
+            describe &&
+                !const {'mssql', 'sybase'}.contains(proof.dialect) &&
+                (proof.dialect != 'postgres' || describePrepared == null)) {
           throw ValidationFailure('Guard unavailable on this engine.');
+        }
+        RestrictedRead? plan;
+        if (protection == QueryProtection.readOnly && proof.dialect != 'postgres') {
+          if (restrictedUser == null ||
+              restrictedUser != config.username ||
+              restrictedUser!.isEmpty ||
+              requiredDialect != proof.dialect ||
+              request.pagination != null ||
+              request.preserveSql) {
+            throw ValidationFailure('Restricted reader required.');
+          }
+          plan = RestrictedRead.parse(request.query, proof.dialect, request.parameters);
         }
         final guard = OdbcGuardedQuery(sessions.service, id, remaining);
         Future<QueryResponse> run() async {
@@ -65,7 +84,9 @@ class OdbcVerifiedQuery {
           }
 
           if (describe) {
-            final response = await guard.describe(request);
+            final response = proof.dialect == 'postgres'
+                ? await guard.postgresColumns(request, describePrepared!)
+                : await guard.describe(request, proof.dialect);
             await confirmSource();
             return response;
           }
@@ -90,7 +111,11 @@ class OdbcVerifiedQuery {
           if (invalid != null) throw invalid;
           final prepared = OdbcGatewayQueryPreparation.prepareQueryExecution(request, db);
           remaining();
-          final executed = await sessions.service.executeQueryNamed(id, prepared.sql, prepared.parameters ?? const {});
+          final executed = await sessions.service.executeQueryNamed(
+            id,
+            plan?.sql ?? prepared.sql,
+            prepared.parameters ?? const {},
+          );
           if (executed.isError()) {
             throw OdbcFailureMapper.mapQueryError(executed.exceptionOrNull()!, operation: 'query');
           }
@@ -114,7 +139,21 @@ class OdbcVerifiedQuery {
           }
         }
 
-        return protection == QueryProtection.readOnly ? guard.readOnly(run) : run();
+        if (plan != null) {
+          final reader = OdbcRestrictedReader(sessions.service, id, remaining);
+          (String, String)? initial;
+          return guard.readOnly(
+            run,
+            prove: () async {
+              final proofNow = await reader.prove(proof.dialect, config.username, plan!);
+              if (initial != null && proofNow != initial) throw ValidationFailure('Reader or table changed.');
+              initial = proofNow;
+            },
+          );
+        }
+        return protection == QueryProtection.readOnly || describe && proof.dialect == 'postgres'
+            ? guard.readOnly(run)
+            : run();
       },
       timeout: timeout,
       maxResultBufferBytes: 16 * 1024 * 1024,

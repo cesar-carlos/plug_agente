@@ -12,6 +12,7 @@ import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/entities/sql_command.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
+import 'package:plug_agente/domain/repositories/guarded_reader_store.dart';
 import 'package:plug_agente/domain/repositories/i_active_config_query_cache.dart';
 import 'package:plug_agente/domain/repositories/i_config_connection_string_source.dart';
 import 'package:plug_agente/domain/repositories/i_connection_pool.dart';
@@ -25,6 +26,7 @@ import 'package:plug_agente/domain/repositories/i_retry_manager.dart';
 import 'package:plug_agente/domain/repositories/i_sql_in_flight_execution_abort_port.dart';
 import 'package:plug_agente/domain/repositories/i_sql_investigation_collector.dart';
 import 'package:plug_agente/domain/validation/sql_validator.dart';
+import 'package:plug_agente/domain/value_objects/database_driver.dart';
 import 'package:plug_agente/infrastructure/cache/odbc_connection_string_ttl_cache.dart';
 import 'package:plug_agente/infrastructure/circuit_breaker/connection_circuit_breaker.dart';
 import 'package:plug_agente/infrastructure/circuit_breaker/connection_circuit_breaker_cache.dart';
@@ -82,6 +84,7 @@ class OdbcDatabaseGateway
     this._metrics,
     this._settings, {
     FeatureFlags? featureFlags,
+    GuardedReaderStore? readerStore,
     DirectOdbcConnectionLimiter? directConnectionLimiter,
     ISqlInvestigationCollector? sqlInvestigation,
     OdbcInFlightExecutionRegistry? inFlightExecutionRegistry,
@@ -89,7 +92,9 @@ class OdbcDatabaseGateway
     IActiveConfigQueryCache? configQueryCache,
     OdbcConnectionStringTtlCache? connectionStringCache,
     ConnectionCircuitBreakerCache? circuitBreakers,
-  }) : _inFlightRegistry = inFlightExecutionRegistry ?? OdbcInFlightExecutionRegistry(),
+  }) : _readerStore = readerStore,
+       _flags = featureFlags,
+       _inFlightRegistry = inFlightExecutionRegistry ?? OdbcInFlightExecutionRegistry(),
        _runtimeLifecycle = runtimeLifecycle ?? OdbcRuntimeLifecycle(_service),
        _configQueryCache = configQueryCache,
        _connectionStringCache = connectionStringCache ?? OdbcConnectionStringTtlCache(),
@@ -225,6 +230,8 @@ class OdbcDatabaseGateway
   Future<Result<void>> waitForPendingDiscards({required Duration timeout}) =>
       _connectionManager.waitForPendingDiscards(timeout: timeout);
 
+  final GuardedReaderStore? _readerStore;
+  final FeatureFlags? _flags;
   final OdbcService _service;
   final IQueryConfigSource _configSource;
   final IConfigConnectionStringSource _connectionStringSource;
@@ -379,7 +386,9 @@ class OdbcDatabaseGateway
 
     return initResult.fold(
       (_) async {
-        final configResult = await _resolveConfigForQuery(request.configId);
+        final configResult = request.protection == null
+            ? await _resolveConfigForQuery(request.configId)
+            : await _configSource.resolveActiveConfig();
 
         return configResult.fold(
           (config) async {
@@ -387,9 +396,41 @@ class OdbcDatabaseGateway
               if (database == null || database.isEmpty || cancellationToken?.isCancelled == true) {
                 return Failure(domain.ValidationFailure('Verified query requires an active database request.'));
               }
+              final driver = DatabaseDriver.fromString(config.driverName);
+              final protected = request.protection != null;
+              final describe = request.protection == QueryProtection.describe;
+              if (protected &&
+                  (_flags?.guardedFor(driver, describe: describe) != true ||
+                      config.agentId != request.agentId ||
+                      request.configId != null && request.configId != config.id)) {
+                return Failure(domain.ValidationFailure('Guard disabled for this driver.'));
+              }
+              var target = config;
+              final restricted = protected && !describe && GuardedReaderStore.requiredFor(config);
+              if (restricted) {
+                if (database != config.databaseName ||
+                    _readerStore == null ||
+                    config.connectionString.isNotEmpty &&
+                        config.connectionString !=
+                            _connectionStringSource.generateConnectionStringForPersistence(config)) {
+                  return Failure(domain.ValidationFailure('Restricted connection requires a saved, standard target.'));
+                }
+                final reader = await _readerStore.resolve(config);
+                if (reader.isError()) return Failure(reader.exceptionOrNull()!);
+                target = reader.getOrThrow();
+              }
               return OdbcVerifiedQuery(
                 OdbcSourceDiscovery(_service, _connectionStringSource, _connectionManager.directConnectionLimiter),
-              ).execute(request, config, database, timeout ?? const Duration(seconds: 30));
+                restrictedUser: restricted ? target.username : null,
+                requiredDialect: protected
+                    ? switch (driver) {
+                        DatabaseDriver.postgreSQL => 'postgres',
+                        DatabaseDriver.sqlAnywhere => 'sybase',
+                        DatabaseDriver.sqlServer => 'mssql',
+                        DatabaseDriver.unknown => 'unsupported',
+                      }
+                    : null,
+              ).execute(request, target, database, timeout ?? const Duration(seconds: 30));
             }
             final localConfig = _buildDatabaseConfig(config);
             final connectionString = _resolveCachedConnectionString(

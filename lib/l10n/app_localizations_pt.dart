@@ -4280,6 +4280,136 @@ class AppLocalizationsPt extends AppLocalizations {
   String get dbTabDatabase => 'Banco de dados';
 
   @override
+  String get dbGuardTab => 'SQL protegido';
+
+  @override
+  String get dbGuardIntro =>
+      'As opções são salvas por tipo de banco. Após alterar, reconecte ao hub. Confirme a compatibilidade da conexão pelo teste.';
+
+  @override
+  String get dbGuardDescribe => 'Descrever consulta · sql.describeQuery';
+
+  @override
+  String get dbGuardRead => 'Somente leitura · read_only';
+
+  @override
+  String get dbGuardDescription => 'Mostra os nomes e tipos das colunas sem executar a consulta.';
+
+  @override
+  String get dbGuardReadDescription =>
+      'Confere o modo ou as permissões de leitura antes e depois da consulta. Encerra a transação com rollback.';
+
+  @override
+  String dbGuardSupported(String engine) {
+    return 'Compatível com $engine';
+  }
+
+  @override
+  String dbGuardUnsupported(String engine) {
+    return 'Selecione um banco compatível ($engine).';
+  }
+
+  @override
+  String get dbGuardNoSelection => 'Selecione e salve um banco de dados.';
+
+  @override
+  String get dbGuardTestHelp =>
+      'Teste local com a sessão negociada do hub. Use uma tabela de teste autorizada para SELECT. O token é limpo após o teste.';
+
+  @override
+  String get dbGuardTable => 'Tabela de teste (esquema.tabela)';
+
+  @override
+  String get dbGuardToken => 'Token local do cliente';
+
+  @override
+  String get dbGuardRunDescribe => 'Testar descrição';
+
+  @override
+  String get dbGuardRunRead => 'Testar leitura';
+
+  @override
+  String dbGuardColumns(int count) {
+    return 'Descrição confirmada. Colunas encontradas: $count.';
+  }
+
+  @override
+  String get dbGuardReadOk => 'Leitura protegida confirmada. Rollback concluído.';
+
+  @override
+  String get dbGuardEmpty => 'Tabela sem linhas visíveis.';
+
+  @override
+  String get dbGuardSaveError => 'Não foi possível salvar a opção. Confira as permissões da pasta de configurações.';
+
+  @override
+  String get dbGuardRestoreError => 'Não foi possível restaurar a opção. Confira as configurações antes de reconectar.';
+
+  @override
+  String get dbGuardConfigError => 'Salve a conexão selecionada e confirme que é a conexão ativa antes de testar.';
+
+  @override
+  String get dbGuardSessionError =>
+      'Recurso não negociado. Reconecte este agente ao hub e confira se o servidor oferece suporte.';
+
+  @override
+  String get dbGuardInputError =>
+      'Informe o token local e uma tabela no formato esquema.tabela, sem aspas ou comandos SQL.';
+
+  @override
+  String get dbGuardFailed =>
+      'Teste não confirmado. Verifique o token, a permissão de SELECT na tabela, o driver e o acesso aos metadados do banco.';
+
+  @override
+  String get dbGuardAccount => 'Conta exclusiva de leitura';
+
+  @override
+  String get dbGuardAccountHelp =>
+      'Use uma conta diferente da principal, com SELECT direto na tabela local, sem escrita nem administração. As credenciais ficam no cofre deste computador.';
+
+  @override
+  String get dbGuardUser => 'Usuário de leitura';
+
+  @override
+  String get dbGuardPassword => 'Senha de leitura';
+
+  @override
+  String get dbGuardSaveAccount => 'Salvar conta';
+
+  @override
+  String get dbGuardRemove => 'Remover conta';
+
+  @override
+  String get dbGuardSaved => 'Conta salva. Teste a leitura para verificar as permissões.';
+
+  @override
+  String get dbGuardRemoved => 'Conta removida. A leitura protegida requer outra conta.';
+
+  @override
+  String get dbGuardReaderError =>
+      'Confira a conta exclusiva e a senha. Não use a conta principal, contas administrativas, ponto e vírgula ou chaves.';
+
+  @override
+  String get dbGuardAnywhere =>
+      'SQL Anywhere exige a identificação DBA.se7e_source_identity. A descrição usa sa_describe_query. A leitura exige SELECT direto e identificadores entre aspas habilitados.';
+
+  @override
+  String get dbGuardPg =>
+      'Descrição indisponível no PostgreSQL com o pacote odbc_fast 5.1.2. A leitura protegida continua disponível.';
+
+  @override
+  String get dbGuardRestrictedError =>
+      'Confira a conta de leitura, o SELECT direto, os papéis herdados e a identificação do banco. Use uma tabela local sem colunas calculadas e um token autorizado.';
+
+  @override
+  String dbGuardConditional(String engine) {
+    return 'Disponibilidade sujeita ao teste em $engine';
+  }
+
+  @override
+  String get dbGuardChanged => 'Opção salva. Reconecte ao hub para atualizar os recursos da sessão.';
+
+  @override
   String get dbTabAdvanced => 'Avançado';
 
   @override

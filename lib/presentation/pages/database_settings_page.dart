@@ -8,6 +8,7 @@ import 'package:plug_agente/core/theme/theme.dart';
 import 'package:plug_agente/domain/errors/failure_extensions.dart';
 import 'package:plug_agente/l10n/app_localizations.dart';
 import 'package:plug_agente/presentation/pages/config/widgets/database_config_section.dart';
+import 'package:plug_agente/presentation/pages/config/widgets/guarded_query_section.dart';
 import 'package:plug_agente/presentation/pages/config/widgets/odbc_connection_pool_section.dart';
 import 'package:plug_agente/presentation/pages/database_settings/database_connection_form_controller.dart';
 import 'package:plug_agente/presentation/providers/config_provider.dart';
@@ -376,6 +377,15 @@ class _DatabaseSettingsPageState extends State<DatabaseSettingsPage> {
                             icon: FluentIcons.developer_tools,
                             text: l10n.dbTabAdvanced,
                             body: const OdbcConnectionPoolSection(),
+                          ),
+                          AppFluentTabItem(
+                            icon: FluentIcons.shield,
+                            text: l10n.dbGuardTab,
+                            body: _selectedTabIndex == 2
+                                ? GuardedQuerySection(
+                                    selected: _formController.snapshot(configProvider.currentConfig),
+                                  )
+                                : const SizedBox.shrink(),
                           ),
                         ],
                       ),

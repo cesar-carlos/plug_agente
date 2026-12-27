@@ -63,6 +63,13 @@ sem apagar treinamento, reescrever snapshots ou importar cadastros legados.
 [Guarded SELECT](socket_communication_standard.md#guarded-select-v1) compares
 physical identity before and after each operation even without a caller hash.
 It also verifies any supplied identity or structure on that same session.
+For SQL Anywhere and SQL Server reads, the dedicated login must also see
+the source marker or identity metadata. On that session, the agent checks
+the reader's permissions, local table ID and database mode before and
+after the SELECT. A mismatch invalidates the result. Descriptions use
+the configured primary account and fail if source identity or metadata
+cannot be confirmed. PostgreSQL checks transaction read-only mode around
+the protected read. Description is disabled with the published 5.1.2 package.
 
 O MCP v2 envia `expectedSource: {version: 1, dialect, identityHash}` obtido no
 cadastro. Exige `sourceIdentity: 1` na consulta de capacidades e o hub verifica

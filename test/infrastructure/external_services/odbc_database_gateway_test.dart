@@ -1,4 +1,5 @@
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:odbc_fast/odbc_fast.dart' hide DatabaseType;
@@ -12,15 +13,18 @@ import 'package:plug_agente/domain/entities/query_pagination.dart';
 import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/sql_command.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
+import 'package:plug_agente/domain/repositories/guarded_reader_store.dart';
 import 'package:plug_agente/domain/repositories/i_agent_config_repository.dart';
 import 'package:plug_agente/domain/repositories/i_connection_pool.dart';
 import 'package:plug_agente/domain/repositories/i_retry_manager.dart';
+import 'package:plug_agente/domain/value_objects/database_driver.dart';
 import 'package:plug_agente/infrastructure/config/database_type.dart';
 import 'package:plug_agente/infrastructure/config/odbc_driver_database_type_mapper.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_database_gateway.dart';
 import 'package:plug_agente/infrastructure/metrics/metrics_collector.dart';
 import 'package:plug_agente/infrastructure/repositories/agent_config_query_config_source.dart';
 import 'package:plug_agente/infrastructure/retry/retry_manager.dart';
+import 'package:plug_agente/infrastructure/stores/flutter_secure_odbc_credential_secret_store.dart';
 import 'package:result_dart/result_dart.dart';
 
 import '../../helpers/mock_odbc_connection_settings.dart';
@@ -162,6 +166,70 @@ void main() {
     });
 
     tearDown(dotenv.clean);
+
+    test(
+      'SQL Anywhere requires its own opt-in and never connects with primary credentials for a protected read',
+      () async {
+        FlutterSecureStorage.setMockInitialValues({});
+        final readers = GuardedReaderStore(FlutterSecureOdbcCredentialSecretStore(keyPrefix: 'guarded_reader_test_'));
+        final flags = FeatureFlags(InMemoryAppSettingsStore({'feature_enable_sql_read_only': true}));
+        final saved = _buildConfig('').copyWith(
+          agentId: 'agent',
+          driverName: 'SQL Anywhere',
+          odbcDriverName: 'SQL Anywhere 16',
+          host: 'example.test',
+          port: 2638,
+          databaseName: 'demo',
+          username: 'primary',
+          password: 'private',
+          connectionString: '',
+        );
+        when(() => mockService.initialize()).thenAnswer((_) async => const Success(unit));
+        when(() => mockConfigRepository.getCurrentConfigMetadata()).thenAnswer((_) async => Success(saved));
+        final guarded = OdbcDatabaseGateway(
+          AgentConfigQueryConfigSource(mockConfigRepository),
+          ConfigService(ConfigValidator()),
+          mockService,
+          mockConnectionPool,
+          retryManager,
+          metrics,
+          mockSettings,
+          featureFlags: flags,
+          readerStore: readers,
+        );
+        final request = QueryRequest(
+          id: 'r',
+          agentId: 'agent',
+          query: 'SELECT id FROM DBA.orders',
+          timestamp: DateTime.utc(2026),
+          protection: QueryProtection.readOnly,
+        );
+        expect((await guarded.executeQuery(request, database: 'demo')).isError(), isTrue);
+        expect(
+          (await flags.saveGuardedQuery(
+            describe: false,
+            enabled: true,
+            driver: DatabaseDriver.sqlAnywhere,
+          )).isSuccess(),
+          isTrue,
+        );
+        expect((await guarded.executeQuery(request, database: 'demo')).isError(), isTrue);
+        expect((await readers.save(saved, 'reader', 'synthetic')).isSuccess(), isTrue);
+        expect((await guarded.executeQuery(request, database: 'another')).isError(), isTrue);
+        verifyNever(() => mockService.connect(any(), options: any(named: 'options')));
+        when(
+          () => mockService.connect(any(), options: any(named: 'options')),
+        ).thenAnswer((_) async => const Failure(ValidationError(message: 'login rejected')));
+        expect((await guarded.executeQuery(request, database: 'demo')).isError(), isTrue);
+        final login =
+            verify(() => mockService.connect(captureAny(), options: any(named: 'options'))).captured.single as String;
+        expect(login, contains('UID=reader;PWD=synthetic;'));
+        expect(login, contains('DBN=demo;'));
+        expect(login, isNot(contains('primary')));
+        expect(login, isNot(contains('private')));
+        verifyNever(() => mockConnectionPool.acquire(any(), options: any(named: 'options')));
+      },
+    );
 
     test(
       'should fallback to direct connection on invalid pooled connection id',

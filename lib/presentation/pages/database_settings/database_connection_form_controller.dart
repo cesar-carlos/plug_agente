@@ -45,6 +45,16 @@ class DatabaseConnectionFormController {
     _fieldsInitialized = true;
   }
 
+  Config? snapshot(Config? config) => config?.copyWith(
+    host: hostController.text,
+    port: int.tryParse(portController.text) ?? -1,
+    databaseName: databaseNameController.text,
+    username: usernameController.text,
+    password: passwordController.text,
+    driverName: driverNameController.text,
+    odbcDriverName: odbcDriverNameController.text,
+  );
+
   /// Mirrors the current form values back into the provider, grouped into a
   /// single batch so listeners only fire once per call.
   void applyToProvider(ConfigProvider configProvider) {

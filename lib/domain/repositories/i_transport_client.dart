@@ -1,10 +1,16 @@
 import 'package:plug_agente/domain/entities/query_response.dart';
+import 'package:plug_agente/domain/protocol/protocol_capabilities.dart';
 import 'package:plug_agente/domain/value_objects/hub_lifecycle_notification.dart';
 import 'package:result_dart/result_dart.dart';
 
 /// Current connection only. Null means negotiation is not complete.
 abstract interface class ActionIoConnectionDiagnostics {
   bool? get negotiatedActionIo;
+}
+
+/// Available only for the currently connected, negotiated session.
+abstract interface class GuardedQuerySession {
+  ProtocolConfig? get guardedQueryProtocol;
 }
 
 abstract class ITransportClient {
