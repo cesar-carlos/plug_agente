@@ -17,3 +17,13 @@
 | renew — proactive token refresh, expiry and forced login | [Renewer](../../../lib/application/services/hub_access_token_renewer.dart) · [Scheduler](../../../lib/application/services/hub_proactive_token_refresh_scheduler.dart) | [Renewal](../../../test/application/services/hub_access_token_renewer_test.dart) · [Relogin](../../../test/application/services/hub_hard_relogin_executor_test.dart) | [Refresh](../../communication/socket_communication_standard.md#profile-synchronization-and-token-refresh) |
 | availability — HTTP hub availability and session startup | [Probe](../../../lib/infrastructure/external_services/hub_availability_probe.dart) · [Session](../../../lib/application/services/hub_connection_session_orchestrator.dart) | [Probe](../../../test/infrastructure/external_services/hub_availability_probe_test.dart) · [Session](../../../test/application/services/hub_connection_session_orchestrator_test.dart) | [Setup](../../communication/readme.md#connect-the-desktop-agent) |
 | jwks — JWT signature verification and key cache | [Verifier](../../../lib/infrastructure/external_services/jwt_jwks_verifier.dart) · [Cache](../../../lib/infrastructure/external_services/jwks_key_store_cache.dart) | [JWT](../../../test/infrastructure/external_services/jwt_jwks_verifier_test.dart) · [Cache](../../../test/infrastructure/external_services/jwks_key_store_cache_test.dart) | [Login](../../communication/socket_communication_standard.md#hub-url-and-authentication) |
+
+> Reviewed `tokens` — Invalid pages and disposed providers still reject requests before dispatch.
+
+> Reviewed `profile` — An overlapping save still returns a configuration failure.
+
+> Reviewed `profile-sync` — A cache hit still returns the same registration snapshot.
+
+> Reviewed `lookup` — Invalid CEP and CNPJ values still fail before the HTTP request.
+
+> Reviewed `trust` — A full policy cache still refuses new resolutions without starting another loader.

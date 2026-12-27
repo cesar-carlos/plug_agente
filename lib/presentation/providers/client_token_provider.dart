@@ -118,7 +118,7 @@ class ClientTokenProvider extends ChangeNotifier {
   }
 
   Future<Result<void>> applyListQuery(ClientTokenListQuery query) {
-    if (_disposed) return Future.value(Failure(PresentationOperationFailures.operationBlocked));
+    if (_disposed) return Future.syncValue(Failure(PresentationOperationFailures.operationBlocked));
     if (!isTokenMutationInProgress) return loadTokens(silent: true, query: query);
     _deferredListQuery?.completion?.complete(Failure(PresentationOperationFailures.superseded));
     final completion = Completer<Result<void>>();
@@ -140,7 +140,7 @@ class ClientTokenProvider extends ChangeNotifier {
 
   Future<Result<void>> loadTokens({bool silent = false, ClientTokenListQuery? query}) {
     if (isTokenMutationInProgress || _disposed) {
-      return Future.value(Failure(PresentationOperationFailures.operationBlocked));
+      return Future.syncValue(Failure(PresentationOperationFailures.operationBlocked));
     }
     return _loadTokens(silent: silent, query: query ?? _lastListQuery);
   }
@@ -184,7 +184,7 @@ class ClientTokenProvider extends ChangeNotifier {
 
   Future<Result<void>> refreshActiveTokenCount() {
     if (isTokenMutationInProgress || _disposed) {
-      return Future.value(Failure(PresentationOperationFailures.operationBlocked));
+      return Future.syncValue(Failure(PresentationOperationFailures.operationBlocked));
     }
     return _refreshActiveTokenCount();
   }

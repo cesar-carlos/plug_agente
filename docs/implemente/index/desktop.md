@@ -29,3 +29,9 @@
 | deep-link — desktop URI routing | [Routing](../../../lib/core/routes/deep_link_service.dart) | [Links](../../../test/core/routes/deep_link_service_test.dart) | [Router](../../../lib/core/routes/app_router.dart) |
 
 > Reviewed `l10n` — Profile comparison uses the existing English and Portuguese ARB delegates. No locale or fallback changes.
+
+> Reviewed `settings` — Invalid URLs still return false before invoking the browser.
+
+> Reviewed `shell` — Synchronous preference results keep the same startup and tray settings.
+
+> Reviewed `playground` — An unbound gateway still fails. PlutoGrid 8.1 still requires SDK Material types for its filters.

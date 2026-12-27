@@ -82,7 +82,7 @@ class AgentActionsRemoteAuditController {
         now == null ||
         syncTriggers == null ||
         refreshSecrets == null) {
-      return Future<AgentActionRemoteAuditFocusResult>.value(
+      return Future<AgentActionRemoteAuditFocusResult>.syncValue(
         AgentActionRemoteAuditFocusResult.featureDisabled,
       );
     }

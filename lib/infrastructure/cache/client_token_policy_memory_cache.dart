@@ -103,7 +103,7 @@ class ClientTokenPolicyMemoryCache implements IClientTokenPolicyCache {
     }
 
     if (_inFlightCount >= maxPendingResolutions) {
-      return Future.value(
+      return Future.syncValue(
         ClientTokenPolicyResolution(
           result: Failure(
             _resolutionFailure(

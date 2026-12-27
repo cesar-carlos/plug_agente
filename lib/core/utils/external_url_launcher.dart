@@ -8,7 +8,7 @@ class ExternalUrlLauncher {
 
   static Future<bool> launch(String url) {
     if (!looksLikeHttpUrl(url)) {
-      return Future<bool>.value(false);
+      return Future<bool>.syncValue(false);
     }
 
     return launchCallback(url);

@@ -22,7 +22,7 @@ class LookupAgentCnpj {
   }) {
     final digits = rawDocument.replaceAll(_nonDigits, '');
     if (digits.length != _expectedCnpjLength) {
-      return Future.value(
+      return Future.syncValue(
         Failure(domain.ValidationFailure(invalidLengthMessage)),
       );
     }

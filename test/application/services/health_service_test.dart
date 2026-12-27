@@ -377,7 +377,7 @@ void main() {
         ..recordTransactionalBatchNativePoolFallback()
         ..recordBatchBulkInsertRecommended();
       final poolMock = _MockConnectionPool();
-      when(poolMock.getActiveCount).thenAnswer((_) => Future.value(const Success(2)));
+      when(poolMock.getActiveCount).thenAnswer((_) => Future.syncValue(const Success(2)));
       final queue = SqlExecutionQueue(
         maxQueueSize: 11,
         maxConcurrentWorkers: 7,

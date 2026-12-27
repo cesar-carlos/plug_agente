@@ -129,7 +129,7 @@ class ConfigProvider extends ChangeNotifier {
 
   Future<Result<Config>> saveConfig() {
     if (_savingComparedProfile) {
-      return Future.value(Failure(domain_errors.ConfigurationFailure('Profile save in progress')));
+      return Future.syncValue(Failure(domain_errors.ConfigurationFailure('Profile save in progress')));
     }
     _saveRequested = true;
     final inFlightSave = _saveLoopFuture;

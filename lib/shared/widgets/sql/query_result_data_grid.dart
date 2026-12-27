@@ -1,7 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart';
 // PlutoGrid 8.1 uses SDK Material widgets and requires ancestors of those exact types.
-// ignore: deprecated_member_use
+// ignore: deprecated_member_use, migrate_design_widgets
 import 'package:flutter/material.dart' as material;
 import 'package:material_ui/material_ui.dart' as mui;
 import 'package:plug_agente/core/theme/theme.dart';

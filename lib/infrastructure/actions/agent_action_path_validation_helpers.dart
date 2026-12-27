@@ -53,10 +53,10 @@ abstract final class AgentActionPathValidationHelpers {
   }
 
   static Future<bool> defaultFileExists(String path) =>
-      Future<bool>.value(WindowsActionPathNormalizer.fileExists(path));
+      Future<bool>.syncValue(WindowsActionPathNormalizer.fileExists(path));
 
   static Future<bool> defaultDirectoryExists(String path) =>
-      Future<bool>.value(WindowsActionPathNormalizer.directoryExists(path));
+      Future<bool>.syncValue(WindowsActionPathNormalizer.directoryExists(path));
 
   static Future<String> defaultCanonicalizeFile(String path) => WindowsActionPathNormalizer.canonicalizeFile(path);
 

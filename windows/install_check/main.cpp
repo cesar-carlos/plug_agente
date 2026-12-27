@@ -45,13 +45,18 @@ int check_core(const fs::path& root) {
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!library) return failure("native_library_unavailable", path, kCoreFailure);
     if (std::wstring(name) == L"sqlite3.dll") {
-      using Open = int (*)(const char*, void**);
-      using Close = int (*)(void*);
-      const auto open = reinterpret_cast<Open>(GetProcAddress(library, "sqlite3_open"));
-      const auto close = reinterpret_cast<Close>(GetProcAddress(library, "sqlite3_close"));
-      void* database = nullptr;
-      const bool opened = open && close && open(":memory:", &database) == 0;
-      const bool closed = !database || (close && close(database) == 0);
+      // Use the same entry points as Dart. Trimmed builds omit the legacy exports.
+      struct sqlite3;
+      using Open = int (*)(const char*, sqlite3**, int, const char*);
+      using Close = int (*)(sqlite3*);
+      constexpr int kReadWrite = 0x00000002;
+      constexpr int kCreate = 0x00000004;
+      const auto open = reinterpret_cast<Open>(GetProcAddress(library, "sqlite3_open_v2"));
+      const auto close = reinterpret_cast<Close>(GetProcAddress(library, "sqlite3_close_v2"));
+      sqlite3* database = nullptr;
+      const bool opened = open && close &&
+          open(":memory:", &database, kReadWrite | kCreate, nullptr) == 0 && database;
+      const bool closed = !database || close(database) == 0;
       FreeLibrary(library);
       if (!opened || !closed) return failure("local_database_unavailable", path, kCoreFailure, 0);
       continue;

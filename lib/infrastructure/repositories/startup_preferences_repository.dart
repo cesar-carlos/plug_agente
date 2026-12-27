@@ -54,7 +54,7 @@ class StartupPreferencesRepository implements IStartupPreferencesRepository {
   Future<Result<bool>> readSystemStartupEnabled() {
     final startupService = _startupService;
     if (startupService == null) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConfigurationFailure('Startup service is unavailable'),
         ),
@@ -67,7 +67,7 @@ class StartupPreferencesRepository implements IStartupPreferencesRepository {
   Future<Result<bool>> readStartupDisabledByUser() {
     final startupService = _startupService;
     if (startupService == null) {
-      return Future.value(const Success(false));
+      return Future.syncValue(const Success(false));
     }
     return startupService.isDisabledByStartupApps();
   }
@@ -76,7 +76,7 @@ class StartupPreferencesRepository implements IStartupPreferencesRepository {
   Future<Result<Unit>> enableSystemStartup() {
     final startupService = _startupService;
     if (startupService == null) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConfigurationFailure('Startup service is unavailable'),
         ),
@@ -89,7 +89,7 @@ class StartupPreferencesRepository implements IStartupPreferencesRepository {
   Future<Result<Unit>> disableSystemStartup() {
     final startupService = _startupService;
     if (startupService == null) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConfigurationFailure('Startup service is unavailable'),
         ),
@@ -105,7 +105,7 @@ class StartupPreferencesRepository implements IStartupPreferencesRepository {
   }) {
     final startupService = _startupService;
     if (startupService == null) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConfigurationFailure('Startup service is unavailable'),
         ),
@@ -121,7 +121,7 @@ class StartupPreferencesRepository implements IStartupPreferencesRepository {
   Future<Result<Unit>> openStartupSettings() {
     final startupService = _startupService;
     if (startupService == null) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConfigurationFailure('Startup service is unavailable'),
         ),
@@ -134,7 +134,7 @@ class StartupPreferencesRepository implements IStartupPreferencesRepository {
   Future<Result<String>> buildStartupDiagnosticReport() {
     final startupService = _startupService;
     if (startupService == null) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConfigurationFailure('Startup service is unavailable'),
         ),

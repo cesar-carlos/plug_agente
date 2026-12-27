@@ -66,7 +66,7 @@ final class SocketIoTransportHeartbeatBridge {
       'trace_id': traceId,
     };
     if (heartbeatEpoch != null && !_heartbeat.registerExpectedTraceId(traceId, heartbeatEpoch)) {
-      return Future<bool>.value(false);
+      return Future<bool>.syncValue(false);
     }
     return _emitEventAsync('agent:heartbeat', payload);
   }

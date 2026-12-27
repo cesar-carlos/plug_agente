@@ -8,7 +8,7 @@ Future<Result<AgentActionPreparedExecution>> resolvePreparedExecution({
 }) {
   final cached = request.cachedPreparedExecution;
   if (cached != null) {
-    return Future<Result<AgentActionPreparedExecution>>.value(Success(cached));
+    return Future<Result<AgentActionPreparedExecution>>.syncValue(Success(cached));
   }
 
   return adapter.prepareExecution(

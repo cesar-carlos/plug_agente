@@ -89,7 +89,7 @@ final class ActionIoSessionSupervisor {
     Future<Result<IActionIoSessionControl>> Function() create,
   ) {
     if (!accepting || _sessions.containsKey(executionId)) {
-      return Future.value(Failure(_failure('ACTION_IO_ADMISSION_CLOSED')));
+      return Future.syncValue(Failure(_failure('ACTION_IO_ADMISSION_CLOSED')));
     }
     final owned = _OwnedSession();
     _sessions[executionId] = owned;

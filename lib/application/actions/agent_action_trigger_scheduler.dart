@@ -210,12 +210,12 @@ class AgentActionTriggerScheduler {
   Future<Result<int>> dispatchAppStartTriggers() {
     final featureGateResult = _ensureLifecycleFeatureGateAllows();
     if (featureGateResult.isError()) {
-      return Future<Result<int>>.value(Failure(featureGateResult.exceptionOrNull()!));
+      return Future<Result<int>>.syncValue(Failure(featureGateResult.exceptionOrNull()!));
     }
 
     final operationalResult = _ensureSchedulerOperational();
     if (operationalResult.isError()) {
-      return Future<Result<int>>.value(Failure(operationalResult.exceptionOrNull()!));
+      return Future<Result<int>>.syncValue(Failure(operationalResult.exceptionOrNull()!));
     }
 
     return _dispatchLifecycleTriggersOnce(
@@ -232,12 +232,12 @@ class AgentActionTriggerScheduler {
   }) {
     final featureGateResult = _ensureLifecycleFeatureGateAllows();
     if (featureGateResult.isError()) {
-      return Future<Result<int>>.value(Failure(featureGateResult.exceptionOrNull()!));
+      return Future<Result<int>>.syncValue(Failure(featureGateResult.exceptionOrNull()!));
     }
 
     final operationalResult = _ensureSchedulerOperational();
     if (operationalResult.isError()) {
-      return Future<Result<int>>.value(Failure(operationalResult.exceptionOrNull()!));
+      return Future<Result<int>>.syncValue(Failure(operationalResult.exceptionOrNull()!));
     }
 
     return _dispatchLifecycleTriggersOnce(
@@ -390,7 +390,7 @@ class AgentActionTriggerScheduler {
     Duration? timeoutPerTrigger,
   }) {
     if (alreadyDispatched()) {
-      return Future<Result<int>>.value(const Success(0));
+      return Future<Result<int>>.syncValue(const Success(0));
     }
 
     final existing = inFlight();

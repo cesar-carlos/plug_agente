@@ -25,7 +25,7 @@ final class OdbcRuntimeLifecycle {
     String? userMessage,
   }) {
     if (_initialized) {
-      return Future<Result<void>>.value(const Success(unit));
+      return Future<Result<void>>.syncValue(const Success(unit));
     }
     return _initialization ??= _initializeOnce(
       operation: operation,

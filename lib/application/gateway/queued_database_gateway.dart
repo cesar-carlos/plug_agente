@@ -39,7 +39,7 @@ class QueuedDatabaseGateway implements IDatabaseGateway, IOdbcPendingDiscardsWai
     if (gateway is IOdbcPendingDiscardsWaitPort) {
       return (gateway as IOdbcPendingDiscardsWaitPort).waitForPendingDiscards(timeout: timeout);
     }
-    return Future.value(const Success(unit));
+    return Future.syncValue(const Success(unit));
   }
 
   /// Queue size for monitoring.

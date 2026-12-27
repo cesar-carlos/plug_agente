@@ -85,22 +85,22 @@ class _MockOrchestrator implements IAutoUpdateOrchestrator {
 
   @override
   Future<Result<void>> setAutomaticSilentUpdatesEnabled(bool enabled) async =>
-      await (preferenceWrite ?? Future.value(const Success(unit)));
+      await (preferenceWrite ?? Future.syncValue(const Success(unit)));
 
   @override
   Future<Result<void>> setAutomaticSilentUpdatesAutoApplyEnabled(bool enabled) async =>
-      await (preferenceWrite ?? Future.value(const Success(unit)));
+      await (preferenceWrite ?? Future.syncValue(const Success(unit)));
 
   @override
   Future<Result<void>> setUpdateNotificationsEnabled(bool enabled) async =>
-      await (preferenceWrite ?? Future.value(const Success(unit)));
+      await (preferenceWrite ?? Future.syncValue(const Success(unit)));
 
   @override
   Future<void> startAutomaticChecks() async {}
 
   @override
   Future<Result<void>> applyManualOnlyUpdateMode() async =>
-      await (preferenceWrite ?? Future.value(const Success(unit)));
+      await (preferenceWrite ?? Future.syncValue(const Success(unit)));
 
   @override
   Future<Result<void>> applyPendingSilentUpdate({

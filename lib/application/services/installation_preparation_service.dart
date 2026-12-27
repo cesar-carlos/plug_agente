@@ -27,7 +27,7 @@ class InstallationPreparationService implements IInstallationPreparation {
   @override
   Future<Result<InstallationPreparationState>> prepare(String operation) {
     if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(operation) || (_operation != null && _operation != operation)) {
-      return Future.value(Failure(domain.ValidationFailure('Solicitação de instalação inválida.')));
+      return Future.syncValue(Failure(domain.ValidationFailure('Solicitação de instalação inválida.')));
     }
     _operation = operation;
     return _preparation ??= _prepare(operation);
@@ -69,7 +69,7 @@ class InstallationPreparationService implements IInstallationPreparation {
   @override
   Future<Result<void>> close() {
     if (_closing != null) return _closing!;
-    if (state != InstallationPreparationState.closing) return Future.value(const Success(unit));
+    if (state != InstallationPreparationState.closing) return Future.syncValue(const Success(unit));
     return _closing = _close();
   }
 

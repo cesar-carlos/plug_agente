@@ -206,7 +206,7 @@ class AgentActionRunRpcHandler extends _OperationsRpcMethodHandler {
   @override
   Future<RpcResponse> handle(RpcRequest request, RpcDispatchContext context) {
     final refusal = _definitionGuardRefusal(request, context);
-    if (refusal != null) return Future.value(refusal);
+    if (refusal != null) return Future.syncValue(refusal);
     return operations.handleAgentActionRun(
       request,
       context.agentId,
@@ -224,7 +224,7 @@ class AgentActionValidateRunRpcHandler extends _OperationsRpcMethodHandler {
   @override
   Future<RpcResponse> handle(RpcRequest request, RpcDispatchContext context) {
     final refusal = _definitionGuardRefusal(request, context);
-    if (refusal != null) return Future.value(refusal);
+    if (refusal != null) return Future.syncValue(refusal);
     return operations.handleAgentActionValidateRun(
       request,
       context.agentId,

@@ -39,7 +39,7 @@ class UpdateMaintenanceCoordinator {
   Future<Result<MaintenanceDecision>> prepare(String operationId) {
     if (_preparation != null) {
       if (_operationId == operationId) return _preparation!;
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConfigurationFailure.withContext(
             message: 'Outra atualização está em preparação.',
@@ -49,7 +49,7 @@ class UpdateMaintenanceCoordinator {
       );
     }
     if (retryAfter case final nextAttempt? when _clock().isBefore(nextAttempt)) {
-      return Future.value(const Success(MaintenanceDecision.deferred));
+      return Future.syncValue(const Success(MaintenanceDecision.deferred));
     }
     _operationId = operationId;
     _cancelRequested = false;

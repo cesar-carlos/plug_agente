@@ -19,7 +19,7 @@ class SqlOperationJournalRuntime {
   ISqlOperationJournal get journal => _journal ?? (throw StateError('SQL operation journal not initialized.'));
   Future<Result<void>> initialize() {
     if (_closed) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           SqlOperationFailure(
             code: 'SQL_OPERATION_JOURNAL_UNAVAILABLE',

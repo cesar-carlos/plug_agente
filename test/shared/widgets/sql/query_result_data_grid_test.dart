@@ -1,6 +1,6 @@
 import 'package:fluent_ui/fluent_ui.dart';
 // Match PlutoGrid's SDK TextField type until the package migrates to material_ui.
-// ignore: deprecated_member_use
+// ignore: deprecated_member_use, migrate_design_widgets
 import 'package:flutter/material.dart' as material;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -282,8 +282,16 @@ void _syncfusionTests() {
     final grid = tester.widget<sf.SfDataGrid>(find.byType(sf.SfDataGrid));
     expect(grid.allowEditing, isFalse);
     expect(grid.navigationMode, sf.GridNavigationMode.cell);
-    grid.source.addFilter('name', const sf.FilterCondition(type: sf.FilterType.contains, value: 'li'));
+    grid.source.addFilter(
+      'name',
+      const sf.FilterCondition(
+        type: sf.FilterType.contains,
+        filterBehavior: sf.FilterBehavior.stringDataType,
+        value: 'li',
+      ),
+    );
     await tester.pumpAndSettle();
+    expect(find.text('Alice'), findsOneWidget);
     expect(find.text('Bruno'), findsNothing);
 
     rows

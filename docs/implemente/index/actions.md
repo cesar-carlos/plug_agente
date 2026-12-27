@@ -26,3 +26,15 @@
 | retention — local history and output purge | [Executions](../../../lib/application/services/agent_action_execution_periodic_purge.dart) · [Output](../../../lib/application/services/agent_action_captured_output_periodic_purge.dart) | [History](../../../test/application/services/agent_action_execution_periodic_purge_test.dart) · [Output](../../../test/application/services/agent_action_captured_output_periodic_purge_test.dart) | [Checks](../../testing/e2e_actions.md#retencao-de-acoes-purge-local) |
 | elevated — Windows runner, UAC and private bridge | [Execution](../../../lib/application/actions/elevated_agent_action_execution_service.dart) · [Bridge](../../../lib/infrastructure/actions/elevated_action_runner_bridge.dart) | [Service](../../../test/application/actions/elevated_agent_action_execution_service_test.dart) · [Bridge](../../../test/infrastructure/actions/elevated_action_runner_bridge_test.dart) | [Setup](../../testing/e2e_actions.md#elevated-action-runner-windows-homologacao-manual) |
 | exit — running action policies at shutdown | [Source](../../../lib/application/use_cases/apply_agent_action_on_app_exit_policies.dart) | [Tests](../../../test/application/use_cases/apply_agent_action_on_app_exit_policies_test.dart) | [Shutdown](../../../lib/application/bootstrap/app_shutdown_sequence.dart) |
+
+> Reviewed `definition` — Immediate queue and definition refusals use Future.syncValue and still stop dispatch.
+
+> Reviewed `io` — Settled and closed sessions return the same results without starting more I/O.
+
+> Reviewed `schedule` — Immediate gate failures and empty schedules still skip execution.
+
+> Reviewed `io-journal` — Closed journals and invalid storage budgets still reject writes.
+
+> Reviewed `action-local` — Immediate path checks and cached execution plans retain the same validation rules.
+
+> Reviewed `action-audit` — Disabled audit focus still returns featureDisabled.

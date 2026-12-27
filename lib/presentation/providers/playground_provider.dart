@@ -21,7 +21,7 @@ import 'package:result_dart/result_dart.dart' as rd;
 class _NoOpPlaygroundDbConnectionGateway implements IPlaygroundDbConnectionGateway {
   @override
   Future<rd.Result<bool>> testConnection(String connectionString) {
-    return Future<rd.Result<bool>>.value(
+    return Future<rd.Result<bool>>.syncValue(
       rd.Failure(
         ConnectionFailure.withContext(
           message: 'Database connection gateway is not bound yet',

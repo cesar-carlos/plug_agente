@@ -10,6 +10,9 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## Unreleased
 
+- Update the agent's compatible dependencies, including Drift and its generator
+  to 2.36.0. Align the agent and elevated runner on sqlite3 3.9.4 and refresh
+  the dependencies of the local Windows secure-storage backend.
 - Update odbc_fast and its Windows x64 engine to 5.1.2 while preserving
   existing numeric and BIT result types.
 

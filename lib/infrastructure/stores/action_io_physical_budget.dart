@@ -26,7 +26,7 @@ final class ActionIoPhysicalBudget {
   static const int mutationReserve = 1024 * 1024;
 
   Future<Result<Unit>> checkAdmission(int payloadBytes) => payloadBytes < 0
-      ? Future.value(Failure(_failure('ACTION_IO_STORAGE_BUDGET_INVALID')))
+      ? Future.syncValue(Failure(_failure('ACTION_IO_STORAGE_BUDGET_INVALID')))
       : check(growthBytes: mutationReserve + 2 * payloadBytes, payloadGrowth: payloadBytes);
 
   Future<Result<Unit>> check({required int growthBytes, int payloadGrowth = 0}) async {

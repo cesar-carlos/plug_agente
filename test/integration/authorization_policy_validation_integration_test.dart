@@ -198,7 +198,7 @@ void main() {
       rules: const [],
     );
     when(() => tokens.getTokenPolicySummaryByHash(any())).thenAnswer((_) {
-      if (!stalled) return Future.value(Success(summary));
+      if (!stalled) return Future.syncValue(Success(summary));
       final completion = Completer<Result<ClientTokenSummary>>();
       pending.add(completion);
       return completion.future;

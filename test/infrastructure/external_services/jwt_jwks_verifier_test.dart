@@ -214,7 +214,7 @@ void main() {
             reads++;
             return reads == 1
                 ? pendingConfig.future
-                : Future.value(const JwksConfig(jwksUrl: 'https://new.invalid/jwks', issuer: 'https://new-issuer'));
+                : Future.syncValue(const JwksConfig(jwksUrl: 'https://new.invalid/jwks', issuer: 'https://new-issuer'));
           },
           failureThreshold: 1,
           createKeyStore: (_) => JsonWebKeyStore()..addKey(signedKey),

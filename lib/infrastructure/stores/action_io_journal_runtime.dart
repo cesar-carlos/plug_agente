@@ -141,7 +141,7 @@ final class ActionIoJournalRuntime implements IActionIoLocalHistory, IActionIoLo
   }
 
   Future<Result<Unit>> initialize() {
-    if (_closed) return Future.value(Failure(_failure('ACTION_IO_RUNTIME_CLOSED')));
+    if (_closed) return Future.syncValue(Failure(_failure('ACTION_IO_RUNTIME_CLOSED')));
     return _initializing ??= _open();
   }
 

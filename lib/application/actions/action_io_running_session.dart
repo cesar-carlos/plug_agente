@@ -73,7 +73,7 @@ final class ActionIoRunningSession implements IActionIoSessionControl {
   }
 
   Future<Result<Unit>> cancel() {
-    if (_settled) return Future.value(const Success(unit));
+    if (_settled) return Future.syncValue(const Success(unit));
     _record(_failure('ACTION_CANCELLED'));
     _stopInput = true;
     return _stop();

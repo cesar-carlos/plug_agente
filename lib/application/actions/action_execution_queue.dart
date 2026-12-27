@@ -237,7 +237,7 @@ class ActionExecutionQueue {
   ) {
     final disposed = _disposedFailure(actionId: request.actionId);
     if (disposed != null) {
-      return Future<Result<T>>.value(Failure(disposed));
+      return Future<Result<T>>.syncValue(Failure(disposed));
     }
 
     final idempotencyKey = _idempotencyKeyFor(
@@ -278,7 +278,7 @@ class ActionExecutionQueue {
     switch (policy.concurrencyBehavior) {
       case AgentActionConcurrencyBehavior.reject:
         _metrics?.recordConcurrencyReject();
-        return Future<Result<T>>.value(
+        return Future<Result<T>>.syncValue(
           Failure(
             ActionQueueFailure.withContext(
               message: 'Action execution was rejected because the concurrency limit was reached.',
@@ -293,7 +293,7 @@ class ActionExecutionQueue {
         );
       case AgentActionConcurrencyBehavior.ignore:
         _metrics?.recordConcurrencyIgnore();
-        return Future<Result<T>>.value(
+        return Future<Result<T>>.syncValue(
           Failure(
             ActionQueueFailure.withContext(
               message: 'Action execution was ignored because another execution is already running.',
@@ -317,13 +317,13 @@ class ActionExecutionQueue {
     AgentActionQueueRequest<T> request,
   ) {
     if (_disposed) {
-      return Future<Result<T>>.value(Failure(_disposedFailure(actionId: request.actionId)!));
+      return Future<Result<T>>.syncValue(Failure(_disposedFailure(actionId: request.actionId)!));
     }
 
     final queue = _pendingByActionId.putIfAbsent(request.actionId, Queue<_PendingActionTask<Object>>.new);
     if (queue.length >= request.policies.queue.maxQueued) {
       _metrics?.recordQueueDepthFull();
-      return Future<Result<T>>.value(
+      return Future<Result<T>>.syncValue(
         Failure(
           ActionQueueFailure.withContext(
             message: 'Action execution queue is full.',

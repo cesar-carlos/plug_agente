@@ -28,3 +28,11 @@
 | odbc-errors — native failure mapping | [Context](../../../lib/infrastructure/external_services/odbc_failure_mapper_context.dart) · [Timeout](../../../lib/infrastructure/external_services/odbc_failure_mapper_timeout.dart) | [Mapping](../../../test/infrastructure/errors/odbc_failure_mapper_test.dart) | [Typed failures](../../../lib/domain/errors/failures.dart) |
 | odbc-stream — native result streaming and cancellation | [Gateway](../../../lib/infrastructure/external_services/odbc_streaming_gateway.dart) · [Cancellation](../../../lib/infrastructure/external_services/odbc_streaming_cancel_coordinator.dart) | [Flow](../../../test/infrastructure/external_services/odbc_streaming_gateway_test.dart) | [Runtime](../../runtime/odbc_pool_and_transactions.md#streaming) |
 | reload — ODBC runtime reset and teardown | [Reset](../../../lib/application/bootstrap/odbc_application_runtime_reset_service.dart) · [Teardown](../../../lib/application/bootstrap/odbc_runtime_reload_teardown_service.dart) | [Reset](../../../test/application/bootstrap/odbc_application_runtime_reset_service_test.dart) | [Pool](../../runtime/odbc_pool_and_transactions.md#native-pool) |
+
+> Reviewed `gateway` — A cancelled non-query still fails before execution. Delegates without pending discards still return success.
+
+> Reviewed `journal` — An unavailable journal still rejects work without replay.
+
+> Reviewed `pool` — Immediate discard results preserve quarantine and non-retryable unknown outcomes.
+
+> Reviewed `reload` — An initialized ODBC runtime still returns success without another initialization.

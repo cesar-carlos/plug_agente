@@ -389,7 +389,7 @@ class OdbcNativeConnectionPool
     if (owner == null && !_retiredConnectionIds.contains(connectionId)) {
       _quarantinedConnectionStrings.addAll(_pools.keys);
       _pools.keys.forEach(_scheduleQuarantineRecovery);
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConnectionFailure.withContext(
             message: 'Unknown native connection ownership',
@@ -403,7 +403,7 @@ class OdbcNativeConnectionPool
     }
     if (reason == PoolDiscardReason.outcomeUnknown) {
       _unconfirmedConnections.add(connectionId);
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConnectionFailure.withContext(
             message: 'Native connection completion is unconfirmed',
@@ -417,7 +417,7 @@ class OdbcNativeConnectionPool
 
   Future<Result<void>> _returnConnection(String connectionId) {
     if (_unconfirmedConnections.contains(connectionId)) {
-      return Future.value(
+      return Future.syncValue(
         Failure(
           domain.ConnectionFailure.withContext(
             message: 'Native connection cleanup requires explicit recovery',
@@ -426,7 +426,7 @@ class OdbcNativeConnectionPool
         ),
       );
     }
-    if (!_connectionOwners.containsKey(connectionId)) return Future.value(const Success(unit));
+    if (!_connectionOwners.containsKey(connectionId)) return Future.syncValue(const Success(unit));
     return _returns[connectionId] ??= _returnOwnedConnection(connectionId);
   }
 

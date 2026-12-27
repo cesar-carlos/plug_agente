@@ -39,7 +39,7 @@ class OpenRpcDocumentLoader {
   Future<Map<String, dynamic>> getDocument() {
     final cached = _cached;
     if (cached != null) {
-      return Future.value(cached);
+      return Future.syncValue(cached);
     }
     return _inFlight ??= _load();
   }

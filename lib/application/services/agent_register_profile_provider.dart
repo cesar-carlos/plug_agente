@@ -37,7 +37,7 @@ class AgentRegisterProfileProvider {
     final cachedSnapshot = _cachedSnapshot;
     final cachedSnapshotExpiresAt = _cachedSnapshotExpiresAt;
     if (cachedSnapshot != null && cachedSnapshotExpiresAt != null && cachedSnapshotExpiresAt.isAfter(_now())) {
-      return Future.value(cachedSnapshot);
+      return Future.syncValue(cachedSnapshot);
     }
 
     final snapshot = _loadSnapshot(_generation);

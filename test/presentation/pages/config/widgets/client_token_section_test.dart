@@ -771,7 +771,7 @@ void main() {
       when(() => mockListClientTokens(query: any(named: 'query'))).thenAnswer((invocation) {
         final query = invocation.namedArguments[#query] as ClientTokenListQuery;
         queries.add(query);
-        return query.clientIdContains.isEmpty ? Future.value(Success(tokens)) : filtered.future;
+        return query.clientIdContains.isEmpty ? Future.syncValue(Success(tokens)) : filtered.future;
       });
       await tester.binding.setSurfaceSize(const Size(1600, 1200));
       await tester.pumpWidget(_buildWidget(provider));

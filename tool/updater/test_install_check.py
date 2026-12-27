@@ -27,6 +27,24 @@ class NativeInstallationCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("code=core_ready", result.stdout)
 
+    def test_core_rejects_a_loadable_dll_without_sqlite_entry_points(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("plug_install_check.exe", "flutter_windows.dll", "msvcp140.dll",
+                         "vcruntime140.dll", "vcruntime140_1.dll"):
+                shutil.copy2(self.bundle / name, root / name)
+            # A valid library with no SQLite API must fail before starting the app.
+            shutil.copy2(self.bundle / "vcruntime140.dll", root / "sqlite3.dll")
+            for name in ("plug_agente.exe", "data/app.so", "data/icudtl.dat",
+                         "data/flutter_assets/AssetManifest.bin"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            result = self.run_check(root / self.executable.name, "--core")
+            self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+            self.assertIn("code=local_database_unavailable", result.stdout)
+            self.assertIn("sqlite3.dll", result.stdout)
+
     def test_missing_application_is_critical_even_without_a_system_vc_runtime(self):
         with tempfile.TemporaryDirectory() as temporary:
             executable = Path(temporary) / self.executable.name

@@ -21,3 +21,7 @@
 | inbound — request admission, validation and backpressure | [Receiver](../../../lib/infrastructure/external_services/transport/rpc_inbound_handler.dart) · [Validation](../../../lib/infrastructure/external_services/transport/rpc_inbound_schema_validation_pipeline.dart) | [Ingress](../../../test/infrastructure/external_services/transport/rpc_inbound_handler_test.dart) | [Limits](../../communication/socket_communication_standard.md#limites-negociados-por-transporte) |
 | socket — Socket.IO transport connection and lifecycle | [Transport](../../../lib/infrastructure/external_services/socket_io_transport_client_v2.dart) · [Lifecycle](../../../lib/infrastructure/external_services/transport/transport_connection_lifecycle.dart) | [Client](../../../test/infrastructure/external_services/socket_io_transport_client_v2_test.dart) | [Events](../../communication/socket_communication_standard.md#mapa-rapido-de-eventos) |
 | health-fields — health section builders and probes | [Builders](../../../lib/application/services/health/) · [Status](../../../lib/application/services/health/health_status_deriver.dart) | [Sections](../../../test/application/services/health_section_builders_test.dart) | [Health](../../communication/socket_communication_standard.md#metodo-agentgethealth) |
+
+> Reviewed `heartbeat` — The early false result still skips emission.
+
+> Reviewed `discover` — A cache hit still returns the same OpenRPC document.

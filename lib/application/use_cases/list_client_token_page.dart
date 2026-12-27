@@ -13,7 +13,7 @@ class ListClientTokenPage {
     final page = query.page ?? 1;
     final pageSize = query.pageSize ?? ClientTokenListQuery.defaultPageSize;
     if (page < 1 || !ClientTokenListQuery.supportedPageSizes.contains(pageSize)) {
-      return Future.value(Failure(domain.ValidationFailure('Invalid client token page')));
+      return Future.syncValue(Failure(domain.ValidationFailure('Invalid client token page')));
     }
     return _repository.listTokenPage(
       query: query.copyWith(page: page, pageSize: pageSize),

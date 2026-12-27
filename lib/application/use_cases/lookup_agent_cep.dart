@@ -19,7 +19,7 @@ class LookupAgentCep {
   }) {
     final digits = rawPostalCode.replaceAll(_nonDigits, '');
     if (digits.length != _expectedCepLength) {
-      return Future.value(
+      return Future.syncValue(
         Failure(domain.ValidationFailure(invalidLengthMessage)),
       );
     }

@@ -161,6 +161,13 @@ Se você utilizar o **Monitor de Portas** (PlugPortMon) para impressão:
 
 ## Verify the installation
 
+On Windows, `plug_install_check.exe --core` loads the bundled SQLite DLL
+and opens and closes an in-memory database with `sqlite3_open_v2` and
+`sqlite3_close_v2` before starting the app in check mode. These are the
+entry points used by Dart. If the check reports `local_database_unavailable`,
+verify the checker and DLL came from the same build. The probe does not
+open the user's database.
+
 Follow the [post-installation checks](requirements.md#verificação-pós-instalação).
 Confirm the displayed version, test the configured [ODBC connection](../database/readme.md)
 and follow the [hub connection checklist](../communication/readme.md#connect-the-desktop-agent).

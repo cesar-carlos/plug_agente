@@ -52,7 +52,7 @@ class OdbcNonQueryExecutionOrchestrator {
     String? sourceRpcRequestId,
   }) {
     if (cancellationToken?.isCancelled ?? false) {
-      return Future<Result<int>>.value(
+      return Future<Result<int>>.syncValue(
         Failure(
           domain.QueryExecutionFailure.withContext(
             message: 'Non-query execution cancelled',
