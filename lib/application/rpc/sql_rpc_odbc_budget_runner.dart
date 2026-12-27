@@ -41,6 +41,9 @@ class SqlRpcOdbcBudgetRunner {
     TransportLimits? transportLimits,
     Map<String, dynamic>? negotiatedExtensions,
   }) async {
+    if (queryRequest.protection != null && _databaseGateway is! IGuardedQueryGateway) {
+      return Failure(domain.ValidationFailure('Guarded query gateway required.'));
+    }
     if (effectiveMaxRows != null && transportLimits != null && negotiatedExtensions != null) {
       final guard = _materializedPolicy.rejectIfMaterializedPathUnsafe(
         effectiveMaxRows: effectiveMaxRows,

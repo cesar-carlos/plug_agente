@@ -69,7 +69,7 @@ import 'package:uuid/uuid.dart';
 /// - Performance metrics collection
 class OdbcDatabaseGateway
     implements
-        IDatabaseGateway,
+        IGuardedQueryGateway,
         IPoolDiscardInflightDiagnostics,
         IOdbcConnectionCircuitBreaker,
         IOdbcPendingDiscardsWaitPort {
@@ -383,7 +383,7 @@ class OdbcDatabaseGateway
 
         return configResult.fold(
           (config) async {
-            if (request.expectedSource != null) {
+            if (request.expectedSource != null || request.protection != null) {
               if (database == null || database.isEmpty || cancellationToken?.isCancelled == true) {
                 return Failure(domain.ValidationFailure('Verified query requires an active database request.'));
               }

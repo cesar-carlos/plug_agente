@@ -10,6 +10,9 @@ class FeatureFlags {
   final IAppSettingsStore _prefs;
 
   /// Opt-in for dedicated homologation only while coordinated release is blocked.
+  bool get enableSqlReadOnly => _prefs.getBool('feature_enable_sql_read_only') ?? false;
+  bool get enableSqlDescribeQuery => _prefs.getBool('feature_enable_sql_describe_query') ?? false;
+
   bool get enableSqlOperations => _prefs.getBool('feature_enable_sql_operations') ?? false;
 
   Future<void> setEnableSqlOperations(bool value) => _prefs.setBool('feature_enable_sql_operations', value);

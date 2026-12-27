@@ -62,7 +62,7 @@ void main() {
         ),
       );
       expect(response.data.single, {'id': 1, 'id_2': null});
-      expect(response.columnMetadata?.last, {'name': 'id_2', 'odbc_type': 7, 'type_system': 'odbc_fast'});
+      expect(response.columnMetadata?.last, {'name': 'id_2', 'ordinal': 2, 'odbc_type': 7, 'type_system': 'odbc_fast'});
       expect(response.wasTruncated, isTrue);
     });
 

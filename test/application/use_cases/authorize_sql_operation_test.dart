@@ -16,7 +16,7 @@ import 'package:plug_agente/domain/value_objects/database_resource.dart';
 import 'package:plug_agente/infrastructure/stores/in_memory_authorization_decision_cache.dart';
 import 'package:result_dart/result_dart.dart';
 
-class MockAuthorizationPolicyResolver extends Mock implements IAuthorizationPolicyResolver {}
+class MockAuthorizationPolicyResolver extends Mock implements ILiveAuthorizationPolicyResolver {}
 
 void main() {
   group('AuthorizeSqlOperation', () {
@@ -83,6 +83,44 @@ void main() {
         )).isSuccess(),
         isTrue,
       );
+    });
+    test('guarded reads require agent binding and exact resources without seeding legacy decisions', () async {
+      const policy = ClientTokenPolicy(
+        clientId: 'client',
+        agentId: 'agent',
+        allTables: false,
+        allViews: false,
+        payload: {'database': 'fixture'},
+        rules: [
+          ClientTokenRule(
+            resource: DatabaseResource(resourceType: DatabaseResourceType.table, name: 'trusted.orders'),
+            permissions: ClientPermissionSet(canRead: true, canUpdate: false, canDelete: false),
+            effect: ClientTokenRuleEffect.allow,
+          ),
+        ],
+      );
+      when(() => resolver.resolvePolicy(any())).thenAnswer((_) async => const Success(policy));
+      when(() => resolver.resolveLivePolicy(any())).thenAnswer((_) async => const Success(policy));
+      Future<Result<void>> check(String agent, String table) => useCase.call(
+        token: 'token',
+        sql: 'SELECT id FROM $table',
+        requestDatabase: 'fixture',
+        method: 'sql.execute.verified',
+        expectedAgentId: agent,
+      );
+      expect((await check('agent', 'trusted.orders')).isSuccess(), isTrue);
+      expect((await check('other', 'trusted.orders')).isError(), isTrue);
+      expect((await check('agent', 'other.orders')).isError(), isTrue);
+      clearInteractions(resolver);
+      expect(
+        (await useCase.call(
+          token: 'token',
+          sql: 'SELECT id FROM trusted.orders',
+          requestDatabase: 'fixture',
+        )).isSuccess(),
+        isTrue,
+      );
+      verify(() => resolver.resolvePolicy('token')).called(1);
     });
     test('verified queries never reuse legacy allow decisions or a policy without mandatory database', () async {
       when(() => resolver.resolvePolicy(any())).thenAnswer((_) async => Success(_buildFullAccessPolicy()));

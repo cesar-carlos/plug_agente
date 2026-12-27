@@ -6,6 +6,7 @@ import 'package:plug_agente/domain/entities/cancellation_token.dart';
 import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/entities/sql_command.dart';
+import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/repositories/i_database_gateway.dart';
 import 'package:plug_agente/domain/repositories/i_odbc_pending_discards_wait_port.dart';
 import 'package:result_dart/result_dart.dart';
@@ -14,7 +15,7 @@ import 'package:result_dart/result_dart.dart';
 ///
 /// Routes `executeQuery` and `executeBatch` through the queue to prevent
 /// pool overload. Non-SQL operations bypass the queue.
-class QueuedDatabaseGateway implements IDatabaseGateway, IOdbcPendingDiscardsWaitPort {
+class QueuedDatabaseGateway implements IGuardedQueryGateway, IOdbcPendingDiscardsWaitPort {
   QueuedDatabaseGateway({
     required IDatabaseGateway delegate,
     required SqlExecutionQueue queue,
@@ -82,6 +83,9 @@ class QueuedDatabaseGateway implements IDatabaseGateway, IOdbcPendingDiscardsWai
     String? database,
     CancellationToken? cancellationToken,
   }) {
+    if (request.protection != null && _delegate is! IGuardedQueryGateway) {
+      return Future.syncValue(Failure(domain.ValidationFailure('Guarded query gateway required.')));
+    }
     final lifecycleToken = cancellationToken ?? CancellationToken();
     return _queue.submit(
       () => _delegate.executeQuery(

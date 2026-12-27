@@ -1,3 +1,4 @@
+import 'package:plug_agente/application/use_cases/authorize_sql_operation.dart';
 import 'package:plug_agente/core/utils/prepared_sql.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/protocol.dart';
@@ -63,6 +64,7 @@ class SqlRpcMethodHandlerSupport {
     required this.buildMissingClientTokenFailure,
     required this.authorizeWithBudget,
     required this.effectiveStageTimeout,
+    this.guardedAuthorization,
   });
 
   final SqlRpcInvalidParams invalidParams;
@@ -73,5 +75,6 @@ class SqlRpcMethodHandlerSupport {
   final SqlRpcRunIdempotentExecution runIdempotentExecution;
   final domain.ConfigurationFailure Function() buildMissingClientTokenFailure;
   final SqlRpcAuthorizeWithBudget authorizeWithBudget;
+  final AuthorizeSqlOperation? guardedAuthorization;
   final SqlRpcEffectiveStageTimeout effectiveStageTimeout;
 }

@@ -43,11 +43,15 @@ class ProtocolCapabilities {
     bool streamingResults = false,
     int? recommendedStreamPullWindowSize,
     int? maxStreamPullWindowSize,
+    bool sqlReadOnly = false,
+    bool sqlDescribeQuery = false,
     Map<String, dynamic>? sqlOperations,
     Map<String, dynamic>? agentActions,
     Map<String, dynamic>? parallelBatchDispatch,
   }) {
     final extensions = <String, dynamic>{
+      if (sqlReadOnly) 'sqlReadOnly': 1,
+      if (sqlDescribeQuery) 'sqlDescribeQuery': 1,
       'sourceDiscovery': 1,
       'sourceIdentity': 1,
       'sourceSchema': 1,

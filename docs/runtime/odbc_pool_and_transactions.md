@@ -66,6 +66,10 @@ Cross-references:
 
 ## Runtime mode
 
+[Guarded queries](../communication/socket_communication_standard.md#guarded-select-v1)
+use normal queue admission but require a capable delegate and a dedicated
+connection. An unsupported delegate, engine or mode fails before business SQL.
+
 The agent always boots the async backend.
 
 For an ordinary unpaginated single result, the RPC projection limit applies
@@ -460,6 +464,10 @@ Async worker pool saturation (pending requests > 80% of cap) is logged
 once per saturation episode to avoid log spam.
 
 ## Streaming
+
+A [guarded query](../communication/socket_communication_standard.md#guarded-select-v1)
+never enters database streaming. Legacy columnar metadata preserves the
+one-based ordinal in the original projection even when a label is skipped.
 
 `OdbcStreamingGateway` streams through
 `OdbcBatchedStreamingQuerySource` (native `streamQueryBatched` /

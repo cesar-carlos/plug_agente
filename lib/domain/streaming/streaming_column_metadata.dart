@@ -7,7 +7,7 @@ List<Map<String, dynamic>>? buildStreamingColumnMetadataFromWireColumnar(
     return null;
   }
   final metadata = <Map<String, dynamic>>[];
-  for (final column in columns) {
+  for (final (index, column) in columns.indexed) {
     if (column is! Map) {
       continue;
     }
@@ -18,6 +18,7 @@ List<Map<String, dynamic>>? buildStreamingColumnMetadataFromWireColumnar(
     final type = column['type'];
     metadata.add(<String, dynamic>{
       'name': name,
+      'ordinal': index + 1,
       if (type is String) 'type': type,
     });
   }

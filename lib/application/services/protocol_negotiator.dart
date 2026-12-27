@@ -287,13 +287,18 @@ class ProtocolNegotiator implements IProtocolNegotiator {
     }
 
     for (final extension in [
+      'sqlReadOnly',
+      'sqlDescribeQuery',
       'sourceDiscovery',
       'sourceIdentity',
       'sourceSchema',
       'sourceConstraints',
       'actionDefinitionGuard',
     ]) {
-      if (agentExtensions[extension] == 1 && serverExtensions[extension] == 1) {
+      if (agentExtensions[extension] is int &&
+          serverExtensions[extension] is int &&
+          agentExtensions[extension] == 1 &&
+          serverExtensions[extension] == 1) {
         negotiated[extension] = 1;
       }
     }

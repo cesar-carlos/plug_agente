@@ -60,6 +60,10 @@ sem apagar treinamento, reescrever snapshots ou importar cadastros legados.
 
 ## Prova na própria conexão executora
 
+[Guarded SELECT](socket_communication_standard.md#guarded-select-v1) compares
+physical identity before and after each operation even without a caller hash.
+It also verifies any supplied identity or structure on that same session.
+
 O MCP v2 envia `expectedSource: {version: 1, dialect, identityHash}` obtido no
 cadastro. Exige `sourceIdentity: 1` na consulta de capacidades e o hub verifica
 novamente a sessão viva antes do dispatch, também em batches. O agente recusa

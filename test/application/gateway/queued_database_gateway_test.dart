@@ -78,6 +78,26 @@ void main() {
   });
 
   group('QueuedDatabaseGateway', () {
+    test('never forwards guarded queries to a legacy delegate', () async {
+      final delegate = _MockDatabaseGateway();
+      final queue = SqlExecutionQueue(maxQueueSize: 10, maxConcurrentWorkers: 2);
+      final gateway = QueuedDatabaseGateway(delegate: delegate, queue: queue);
+      for (final mode in QueryProtection.values) {
+        final result = await gateway.executeQuery(
+          QueryRequest(
+            id: 'guard',
+            agentId: 'agent',
+            query: 'SELECT id FROM fixture',
+            timestamp: DateTime.utc(2026),
+            protection: mode,
+          ),
+          database: 'fixture',
+        );
+        expect(result.exceptionOrNull(), isA<ValidationFailure>());
+      }
+      verifyZeroInteractions(delegate);
+      expect(gateway.queueSize, 0);
+    });
     test('should route executeQuery through queue', () async {
       final delegate = _MockDatabaseGateway();
       final queue = SqlExecutionQueue(

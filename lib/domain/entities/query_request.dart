@@ -5,6 +5,8 @@ import 'package:plug_agente/domain/entities/expected_source.dart';
 import 'package:plug_agente/domain/entities/expected_structure.dart';
 import 'package:plug_agente/domain/entities/query_pagination.dart';
 
+enum QueryProtection { readOnly, describe }
+
 enum SqlHandlingMode {
   managed,
   preserve,
@@ -26,7 +28,9 @@ class QueryRequest {
     this.sourceRpcRequestId,
     this.expectedSource,
     this.expectedStructure,
+    this.protection,
   });
+  final QueryProtection? protection;
   final ExpectedSource? expectedSource;
   final ExpectedStructure? expectedStructure;
   final String id;

@@ -40,3 +40,5 @@
 > Reviewed `action-audit` — Disabled audit focus still returns featureDisabled.
 
 > Reviewed `action-ui` — Resolve the current action by ID when the editor opens. A stale menu cannot restore a deleted action or reuse an outdated preflight state.
+
+> Reviewed `definition` — The shared registry adds SQL description. Action definition checks and routing are unchanged.

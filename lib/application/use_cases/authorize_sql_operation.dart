@@ -41,6 +41,7 @@ class AuthorizeSqlOperation {
     String? requestId,
     String? method,
     PreparedSql? preparedSql,
+    String? expectedAgentId,
   }) async {
     final classificationResult = preparedSql == null
         ? _classifier.classify(sql)
@@ -63,7 +64,13 @@ class AuthorizeSqlOperation {
             )
             .toList(growable: false);
 
-        final exactResource = method == 'sql.operation.execute';
+        final exactResource = expectedAgentId != null || method == 'sql.operation.execute';
+        if (expectedAgentId != null &&
+            (expectedAgentId.isEmpty || resources.isEmpty || method != 'sql.execute.verified')) {
+          return Failure(
+            domain.ValidationFailure('Guarded reads require an identified agent and authorized resources.'),
+          );
+        }
         final cache = method == 'sql.execute.verified' || exactResource ? null : _decisionCache;
         final cacheRevision = cache?.revision;
         final missIndices = <int>[];
@@ -113,7 +120,9 @@ class AuthorizeSqlOperation {
           );
         }
 
-        final policyResult = await _tokenValidationService.validate(token);
+        final policyResult = expectedAgentId == null
+            ? await _tokenValidationService.validate(token)
+            : await _tokenValidationService.validateLive(token);
         if (cache != null && cache.revision != cacheRevision) {
           return call(
             token: token,
@@ -126,7 +135,10 @@ class AuthorizeSqlOperation {
         }
         return policyResult.fold(
           (policy) {
-            if (method == 'sql.execute.verified' && (policy.isRevoked || policy.payloadDatabaseConstraint == null)) {
+            if (method == 'sql.execute.verified' &&
+                (policy.isRevoked ||
+                    policy.payloadDatabaseConstraint == null ||
+                    (expectedAgentId != null && policy.agentId != expectedAgentId))) {
               return Failure(
                 domain.DatabaseFailure.withContext(
                   code: 'AUTHORIZATION_DENIED',
@@ -444,7 +456,7 @@ class AuthorizeSqlOperation {
     DateTime? credentialExpiresAt,
   }) {
     final cache = _decisionCache;
-    if (cache == null || method == 'sql.operation.execute') {
+    if (cache == null || method == 'sql.operation.execute' || method == 'sql.execute.verified') {
       return;
     }
     final now = _now();

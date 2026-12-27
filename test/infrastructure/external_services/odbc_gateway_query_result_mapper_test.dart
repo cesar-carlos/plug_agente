@@ -93,8 +93,8 @@ void main() {
         {'id': 2, 'name': 'b'},
       ]);
       expect(meta, [
-        {'name': 'id'},
-        {'name': 'name'},
+        {'name': 'id', 'ordinal': 1},
+        {'name': 'name', 'ordinal': 2},
       ]);
     });
 
@@ -113,7 +113,7 @@ void main() {
       final meta = OdbcGatewayQueryResultMapper.buildColumnMetadata(result);
 
       expect(meta, [
-        {'name': 'id', 'odbc_type': 2, 'type_system': 'odbc_fast'},
+        {'name': 'id', 'ordinal': 1, 'odbc_type': 2, 'type_system': 'odbc_fast'},
       ]);
     });
 
@@ -129,9 +129,9 @@ void main() {
         ],
       );
       expect(OdbcGatewayQueryResultMapper.buildColumnMetadata(result), [
-        {'name': 'file', 'odbc_type': 7, 'type_system': 'odbc_fast'},
-        {'name': 'text', 'odbc_type': 1, 'type_system': 'odbc_fast'},
-        {'name': 'future', 'odbc_type': 99, 'type_system': 'odbc_fast'},
+        {'name': 'file', 'ordinal': 1, 'odbc_type': 7, 'type_system': 'odbc_fast'},
+        {'name': 'text', 'ordinal': 2, 'odbc_type': 1, 'type_system': 'odbc_fast'},
+        {'name': 'future', 'ordinal': 3, 'odbc_type': 99, 'type_system': 'odbc_fast'},
       ]);
     });
     test(

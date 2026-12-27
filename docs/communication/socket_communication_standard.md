@@ -98,6 +98,8 @@ Cross-references:
     to page through authorized actions.
   - `client_token.getPolicy`
   - `rpc.discover`
+  - [`sql.describeQuery` and `sql.execute` with `options.read_only`](#guarded-select-v1)
+    (independent opt-ins, both disabled by default)
   - `sql.describeSource` (`sourceDiscovery: 1`, live database-bound token)
   - `sql.describeSchema` (`sourceSchema: 1` and `sourceIdentity: 1`)
   - `sql.operation.execute`, `sql.operation.get`, `sql.operation.cancel`
@@ -595,7 +597,7 @@ Uma **notification** e um request JSON-RPC 2.0 sem campo `id`. O agente
   when `notificationNullIdCompatibility` is negotiated; otherwise it is rejected.
 - With the strict notification contract enabled, the agent emits no method
   response for an accepted notification. `agent.action.*`, `sql.describeSource`,
-  `sql.describeSchema` and `sql.operation.*` require non-null IDs and refuse
+  `sql.describeSchema`, `sql.describeQuery`, read-only `sql.execute` and `sql.operation.*` require non-null IDs and refuse
   notifications before executing their work. Transport/schema rejection can
   still produce an error before the notification reaches dispatch.
 - Notifications nao contam para idempotencia (`idempotency_key` ignorado).
@@ -627,6 +629,9 @@ When disabled, notifications may produce a regular RPC response with `id: null`;
 callers must not rely on an empty response.
 
 ## Regras formais de batch (contrato)
+
+Reject the entire JSON-RPC array before dispatch if any item requests
+`sql.describeQuery` or `read_only`, even when optional schema validation is off.
 
 ### Limites
 
@@ -816,7 +821,56 @@ authentication. JSON Schema defaults are annotations, not injected wire values.
 4. Agente executa SQL.
 5. Agente retorna `rpc:response` de sucesso ou erro com o mesmo `id`.
 
+### Guarded SELECT v1
+
+Profile 2.11.2 keeps legacy requests unchanged. Omit `read_only` for normal
+execution. The following opt-ins seed unset settings only. Reconnect for a new
+handshake. Each side must advertise integer v1 in `extensions`. Static OpenRPC
+discovery does not grant access or guarantee support on a particular driver.
+
+| Request | Local setting and negotiated extension | Supported execution |
+| --- | --- | --- |
+| [sql.describeQuery](schemas/rpc.params.sql-describe-query.schema.json) | `ENABLE_SQL_DESCRIBE_QUERY=true`, `sqlDescribeQuery: 1` | SQL Server only. Bind the statement as a value in a fixed [metadata query](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-describe-first-result-set-transact-sql). Never execute the submitted statement. Named parameters are reserved and nonempty bindings are refused. No options. |
+| [sql.execute](schemas/rpc.params.sql-execute.schema.json) with `options.read_only: true` | `ENABLE_SQL_READ_ONLY=true`, `sqlReadOnly: 1` | PostgreSQL only. Verify `transaction_read_only` before and after the read on one dedicated connection. Roll back even on failure. Reject `multi_result: true` and `prefer_db_streaming: true`. |
+
+```json
+{"jsonrpc":"2.0","id":"d1","method":"sql.describeQuery","params":{"contractVersion":1,"database":"fixture","client_token":"<token>","sql":"SELECT id FROM dbo.orders"}}
+```
+
+The closed [description result](schemas/rpc.result.sql-describe-query.schema.json)
+contains only `contractVersion: 1` and `column_metadata` with 1–1024 ordered
+columns. Each has a name (1–256 characters) and a one-based ordinal.
+SQL Server reports `native_type`, byte `size` (omit -1), `precision` and `scale`
+when available. Only emit `nullable: false` for a proven non-nullable column.
+The positive flag also covers uncertainty. Never invent a native ODBC code.
+If present, `odbc_type` and `type_system` must occur together in descriptions.
+Legacy metadata adds optional ordinals and retains existing type namespaces.
+
+```json
+{"jsonrpc":"2.0","id":"r1","method":"sql.execute","params":{"database":"fixture","client_token":"<token>","sql":"SELECT id FROM public.orders WHERE id = :id","params":{"id":7},"options":{"read_only":true,"max_rows":10}}}
+```
+
+The read returns a materialized execution result with `rows`, `row_count` and
+boolean `truncated`. No affected-row count. Both modes require a single non-null
+ID, explicit database, canonical client token and exact resource permission
+bound to this agent and database. Recheck policy before delivery. No token
+aliases, batch, notification, idempotency key, result cache, pooling, replay
+or fallback. Source identity probes must succeed on the same connection.
+Optional `expectedSource` and `expectedStructure` retain all existing negotiation
+and proof requirements. Refusal is non-retryable. Never resend as legacy SQL.
+
+V1 accepts a conservative SELECT subset with one FROM source
+(`table` or `schema.table`), no joins and simple unquoted names.
+Use bound values for PostgreSQL reads. No strings in SQL, comments, CTEs,
+function calls, locks, transaction control or multiple statements. Use a
+least-privileged account and audited views. [PostgreSQL read-only transactions](https://www.postgresql.org/docs/current/sql-set-transaction.html)
+do not isolate external side effects. Driver, permissions and real database
+acceptance are pending. Coverage uses simulated ODBC and RPC contract tests.
+
 ### Request (`sql.execute`)
+
+For opt-in PostgreSQL reads see [Guarded SELECT v1](#guarded-select-v1).
+When protection is not requested, omit `options.read_only`.
 
 ```json
 {
@@ -1724,6 +1778,9 @@ Cache de prepared statements: `reuse_total`, `cache_hit_total`,
 
 ### Bloco `timeouts`
 
+Guarded reads and descriptions use the SQL budget. A deadline cannot trigger
+a second execution. A timed-out native call keeps its lease until cleanup.
+
 Agregados de timeout e cancelamento por timeout: `sql_total`, `pool_total`,
 `cancel_success_total`, `cancel_failure_total`.
 
@@ -1961,6 +2018,8 @@ Regras:
 
 ## Politica de operacao e quotas
 
+[Guarded SELECT](#guarded-select-v1) rejects idempotency keys before cache lookup.
+
 ### Reconnect e recovery
 
 O agente usa tres camadas de recuperacao de transporte (nao apenas o
@@ -2086,6 +2145,9 @@ erros exclusivamente pelo envelope JSON-RPC v2.
 - Evitar mistura de idiomas no mesmo campo.
 
 ## Capabilities (negociacao atual)
+
+Negotiate [sqlReadOnly and sqlDescribeQuery](#guarded-select-v1) separately.
+Missing, boolean, fractional or unsupported versions grant neither mode.
 
 Exemplo de capacidades **anunciadas pelo agente** (alinhado a
 `ProtocolCapabilities.defaultCapabilities` quando `binaryPayload` esta ativo).
@@ -2304,6 +2366,10 @@ documento.
 
 ## Client Token Authorization (implementado)
 
+[Guarded SELECT](#guarded-select-v1) requires a live policy lookup on both
+sides of the database operation, even when ordinary token checks are optional.
+Neither cached decisions nor in-flight policy lookups can replace these checks.
+
 ### Fluxo
 
 1. Cliente envia token em `params.client_token` ou `params.clientToken` ou `params.auth`.
@@ -2411,6 +2477,9 @@ emit version-specific WARN logs. The 90-day rule above is release policy.
 4. **Deprecated flag**: flag ignorado; funcionalidade revertida ou absorvida.
 
 ## Limites negociados por transporte
+
+`sql.describeQuery` uses the same default per-method concurrency limit as
+`sql.execute` and returns at most 1024 columns.
 
 ### Limites do agente (defaults atuais)
 

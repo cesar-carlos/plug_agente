@@ -205,6 +205,8 @@ void main() {
       mockNegotiator = MockProtocolNegotiator();
       mockDispatcher = MockRpcRequestDispatcher();
       mockFeatureFlags = MockFeatureFlags();
+      when(() => mockFeatureFlags.enableSqlReadOnly).thenReturn(false);
+      when(() => mockFeatureFlags.enableSqlDescribeQuery).thenReturn(false);
       when(() => mockFeatureFlags.enableSqlOperations).thenReturn(false);
       mockSocket = MockSocket();
       mockManager = MockManager();

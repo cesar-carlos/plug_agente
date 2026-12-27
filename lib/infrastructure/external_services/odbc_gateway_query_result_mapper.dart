@@ -74,7 +74,9 @@ class OdbcGatewayQueryResultMapper {
   static List<Map<String, dynamic>> buildColumnMetadataFromNames(
     List<String> columns,
   ) {
-    return uniqueSqlColumnNames(columns).map((column) => <String, dynamic>{'name': column}).toList(growable: false);
+    return uniqueSqlColumnNames(
+      columns,
+    ).indexed.map((pair) => <String, dynamic>{'name': pair.$2, 'ordinal': pair.$1 + 1}).toList(growable: false);
   }
 
   static List<Map<String, dynamic>> buildColumnMetadata(
@@ -87,6 +89,7 @@ class OdbcGatewayQueryResultMapper {
           .map(
             (pair) => <String, dynamic>{
               'name': labels[pair.$1],
+              'ordinal': pair.$1 + 1,
               'odbc_type': pair.$2.odbcType,
               'type_system': 'odbc_fast',
             },

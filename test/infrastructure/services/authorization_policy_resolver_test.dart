@@ -5,6 +5,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:plug_agente/core/config/feature_flags.dart';
 import 'package:plug_agente/core/constants/authorization_context_constants.dart';
 import 'package:plug_agente/core/utils/client_token_credential.dart';
+import 'package:plug_agente/domain/entities/client_token_policy.dart';
 import 'package:plug_agente/domain/entities/client_token_rule.dart';
 import 'package:plug_agente/domain/entities/client_token_summary.dart';
 import 'package:plug_agente/domain/entities/token_audit_event.dart';
@@ -88,6 +89,16 @@ void main() {
       },
     );
 
+    test('live lookup never uses a cached permission', () async {
+      final cache = ClientTokenPolicyMemoryCache()
+        ..put(
+          hashClientCredentialToken('fixture'),
+          const ClientTokenPolicy(clientId: 'client', allTables: true, allViews: false, rules: []),
+        );
+      final live = AuthorizationPolicyResolver(mockFeatureFlags, policyCache: cache);
+      expect((await live.resolvePolicy('fixture')).isSuccess(), isTrue);
+      expect((await live.resolveLivePolicy('fixture')).exceptionOrNull(), isA<domain.ConfigurationFailure>());
+    });
     final malformedPayloads = <String, Map<String, dynamic>>{
       'policy container': {'policy': 'sensitive-value'},
       'client identifier': {'client_id': 42},

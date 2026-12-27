@@ -23,7 +23,7 @@ const String _tokenRevokedUserMessage = 'Token revogado. Gere um novo token para
 const String _localStoreReadUserMessage =
     'Nao foi possivel ler a politica do token no armazenamento local. Tente novamente.';
 
-class AuthorizationPolicyResolver implements IAuthorizationPolicyResolver {
+class AuthorizationPolicyResolver implements ILiveAuthorizationPolicyResolver {
   AuthorizationPolicyResolver(
     this._featureFlags, {
     JwtJwksVerifier? jwksVerifier,
@@ -51,7 +51,12 @@ class AuthorizationPolicyResolver implements IAuthorizationPolicyResolver {
   final IAuthorizationCacheMetrics? _cacheMetrics;
 
   @override
-  Future<Result<ClientTokenPolicy>> resolvePolicy(String token) async {
+  Future<Result<ClientTokenPolicy>> resolvePolicy(String token) => _resolve(token, useCache: true);
+
+  @override
+  Future<Result<ClientTokenPolicy>> resolveLivePolicy(String token) => _resolve(token, useCache: false);
+
+  Future<Result<ClientTokenPolicy>> _resolve(String token, {required bool useCache}) async {
     final rawToken = normalizeClientCredentialToken(token);
     if (rawToken.isEmpty) {
       final failure = domain.ConfigurationFailure.withContext(
@@ -81,7 +86,7 @@ class AuthorizationPolicyResolver implements IAuthorizationPolicyResolver {
       return Failure(failure);
     }
 
-    final policyCache = _policyCache;
+    final policyCache = useCache ? _policyCache : null;
     final credentialHash = hashClientCredentialToken(token);
     if (policyCache != null) {
       final cachedPolicy = policyCache.get(credentialHash);

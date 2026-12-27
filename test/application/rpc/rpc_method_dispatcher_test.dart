@@ -41,7 +41,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../helpers/rpc_method_dispatcher_test_support.dart';
 
-class MockDatabaseGateway extends Mock implements IDatabaseGateway {}
+class MockDatabaseGateway extends Mock implements IGuardedQueryGateway {}
 
 class MockQueryNormalizerService extends Mock implements QueryNormalizerService {}
 
@@ -996,6 +996,191 @@ void main() {
           method: any(named: 'method'),
         ),
       ).called(1);
+    });
+
+    group('guarded SQL', () {
+      const common = {'database': 'test_db', 'client_token': 'test', 'sql': 'SELECT id FROM fixture'};
+      const read = <String, dynamic>{
+        ...common,
+        'options': {'read_only': true},
+      };
+      const describe = <String, dynamic>{...common, 'contractVersion': 1};
+      const columns = [
+        {'name': 'id', 'ordinal': 1, 'native_type': 'int'},
+      ];
+      var checks = 0;
+      var revoke = false;
+      var leak = false;
+      late List<QueryRequest> calls;
+      setUp(() {
+        checks = 0;
+        revoke = false;
+        leak = false;
+        calls = [];
+        when(() => mockFeatureFlags.enableSqlReadOnly).thenReturn(true);
+        when(() => mockFeatureFlags.enableSqlDescribeQuery).thenReturn(true);
+        when(
+          () => mockAuthorize(
+            token: 'test',
+            sql: 'SELECT id FROM fixture',
+            requestDatabase: 'test_db',
+            requestId: 'guard',
+            method: 'sql.execute.verified',
+            expectedAgentId: 'agent',
+          ),
+        ).thenAnswer((_) async {
+          checks++;
+          if (revoke && checks > 1) return Failure(Exception('revoked'));
+          return const Success(unit);
+        });
+        when(
+          () => mockGateway.executeQuery(
+            any(),
+            timeout: any(named: 'timeout'),
+            database: 'test_db',
+          ),
+        ).thenAnswer((invocation) async {
+          final query = invocation.positionalArguments.first as QueryRequest;
+          calls.add(query);
+          return Success(
+            QueryResponse(
+              id: 'response',
+              requestId: query.id,
+              agentId: 'agent',
+              data: query.protection == QueryProtection.describe && !leak
+                  ? const []
+                  : const [
+                      {'id': 1},
+                    ],
+              timestamp: DateTime.utc(2026),
+              columnMetadata: columns,
+            ),
+          );
+        });
+      });
+      Future<RpcResponse> dispatch(
+        Map<String, dynamic> params, {
+        String method = 'sql.execute',
+        String? id = 'guard',
+        String token = 'test',
+        Map<String, dynamic> extensions = const {'sqlReadOnly': 1, 'sqlDescribeQuery': 1},
+      }) => dispatcher.dispatch(
+        RpcRequest(jsonrpc: '2.0', method: method, id: id, params: params),
+        'agent',
+        clientToken: token,
+        negotiatedExtensions: extensions,
+      );
+      test('description returns metadata only after both authorization checks', () async {
+        final result = await dispatch(describe, method: 'sql.describeQuery', extensions: {'sqlDescribeQuery': 1});
+        expect(result.result, {'contractVersion': 1, 'column_metadata': columns});
+        expect(calls.single.protection, QueryProtection.describe);
+        expect(checks, 2);
+      });
+      test('read-only uses the protected path and a regular materialized response', () async {
+        final result = await dispatch(read, extensions: {'sqlReadOnly': 1});
+        expect((result.result as Map<String, dynamic>)['rows'], [
+          {'id': 1},
+        ]);
+        final payload = result.result as Map<String, dynamic>;
+        expect(payload['truncated'], false);
+        expect(payload['row_count'], 1);
+        expect(payload.containsKey('affected_rows'), isFalse);
+        expect(calls.single.protection, QueryProtection.readOnly);
+        expect(checks, 2);
+      });
+      test('revoked access suppresses results after a single read', () async {
+        revoke = true;
+        final response = await dispatch(read);
+        expect((response.error!.data as Map<String, dynamic>)['retryable'], false);
+        expect(response.result, isNull);
+        expect(calls, hasLength(1));
+        expect(checks, 2);
+      });
+      test('a description containing rows fails closed', () async {
+        leak = true;
+        final response = await dispatch(describe, method: 'sql.describeQuery');
+        expect((response.error!.data as Map<String, dynamic>)['failure_code'], 'SQL_DESCRIBE_UNAVAILABLE');
+        expect(response.result, isNull);
+      });
+      test('no aliases, notifications, downgrade or unsupported statements', () async {
+        for (final result in [
+          await dispatch(read, id: null),
+          await dispatch({
+            ...read,
+            'options': {'read_only': true, 'unknown': true},
+          }),
+          await dispatch({...read, 'sql': 'SELECT id FROM fixture, hidden'}),
+          await dispatch(read, token: 'wrong'),
+          await dispatch(read, extensions: {'sqlReadOnly': 1.0}),
+          await dispatch(read, extensions: {'sqlDescribeQuery': 1}),
+          await dispatch({...read, 'auth': 'test'}),
+          await dispatch({...read, 'idempotency_key': 'key'}),
+          await dispatch({...read, 'sql': 'DELETE FROM fixture'}),
+          await dispatch({...read, 'sql': 'SELECT id FROM fixture; COMMIT'}),
+          await dispatch({
+            ...read,
+            'options': {'read_only': false},
+          }),
+          await dispatch({
+            ...read,
+            'options': {'read_only': true, 'multi_result': true},
+          }),
+          await dispatch({
+            ...read,
+            'options': {'read_only': true, 'prefer_db_streaming': true},
+          }),
+          await dispatch({
+            ...describe,
+            'params': {'k': 1},
+          }, method: 'sql.describeQuery'),
+          await dispatch({...describe, 'options': <String, dynamic>{}}, method: 'sql.describeQuery'),
+          await dispatch(describe, method: 'sql.describeQuery', extensions: {'sqlReadOnly': 1}),
+          await dispatch({
+            'commands': [read],
+          }, method: 'sql.executeBatch'),
+        ]) {
+          expect((result.error!.data as Map<String, dynamic>)['retryable'], false);
+        }
+        when(() => mockFeatureFlags.enableSqlReadOnly).thenReturn(false);
+        expect((await dispatch(read)).isError, isTrue);
+        expect(calls, isEmpty);
+        expect(checks, 0);
+      });
+    });
+
+    test('unnegotiated read_only must never execute via legacy gateway', () async {
+      when(
+        () => mockGateway.executeQuery(
+          any(),
+          timeout: any(named: 'timeout'),
+          database: any(named: 'database'),
+        ),
+      ).thenAnswer(
+        (_) async => Success(
+          QueryResponse(id: '1', requestId: '1', agentId: 'agent', data: const [], timestamp: DateTime.utc(2026)),
+        ),
+      );
+      const request = RpcRequest(
+        jsonrpc: '2.0',
+        method: 'sql.execute',
+        id: '1',
+        params: {
+          'database': 'test_db',
+          'client_token': 'test',
+          'sql': 'SELECT id FROM fixture',
+          'options': {'read_only': true},
+        },
+      );
+      final response = await dispatcher.dispatch(request, 'agent', clientToken: 'test');
+      expect(response.isError, isTrue);
+      expect((response.error!.data as Map<String, dynamic>)['retryable'], false);
+      verifyNever(
+        () => mockGateway.executeQuery(
+          any(),
+          timeout: any(named: 'timeout'),
+          database: any(named: 'database'),
+        ),
+      );
     });
 
     test('should return invalidParams when sql is missing', () async {

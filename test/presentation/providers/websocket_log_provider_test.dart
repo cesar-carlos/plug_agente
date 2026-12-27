@@ -222,34 +222,43 @@ void main() {
       });
     });
 
-    test('should batch hub sql socket events into one flush', () async {
-      final transport = _RecordingTransport();
-      final provider = WebSocketLogProvider(transportClient: transport);
+    test('should batch hub sql socket events into one flush', () {
+      fakeAsync((async) {
+        final transport = _RecordingTransport();
+        var notifications = 0;
+        final provider = WebSocketLogProvider(transportClient: transport, debounceDelay: Duration.zero)
+          ..addListener(() => notifications++);
 
-      transport.messageCallback?.call('RECEIVED', 'rpc:request', {
-        'id': '1',
-        'method': 'sql.execute',
-        'params': {'sql': 'SELECT 1'},
+        transport.messageCallback?.call('RECEIVED', 'rpc:request', {
+          'id': '1',
+          'method': 'sql.execute',
+          'params': {'sql': 'SELECT 1'},
+        });
+        transport.messageCallback?.call('SENT', 'rpc:chunk', {
+          'chunk_index': 0,
+          'rows': [
+            {'CodCliente': 'x'},
+          ],
+        });
+        transport.messageCallback?.call('SENT', 'rpc:response', <String, dynamic>{'result': <String, dynamic>{}});
+
+        expect(provider.messages, isEmpty);
+        async.elapse(const Duration(milliseconds: 49));
+        expect(provider.messages, isEmpty);
+        async.elapse(const Duration(milliseconds: 1));
+
+        expect(provider.messages, hasLength(3));
+        expect(notifications, 1);
+        final chunkMessage = provider.messages.firstWhere((m) => m.event == 'rpc:chunk');
+        expect(chunkMessage.formattedData, contains('rows=1'));
+        expect(
+          chunkMessage.formattedData,
+          isNot(contains('CodCliente')),
+        );
+        expect(chunkMessage.data, containsPair('rows', 'omitted'));
+        expect(chunkMessage.data.toString(), isNot(contains('CodCliente')));
+        provider.dispose();
       });
-      transport.messageCallback?.call('SENT', 'rpc:chunk', {
-        'chunk_index': 0,
-        'rows': [
-          {'CodCliente': 'x'},
-        ],
-      });
-      transport.messageCallback?.call('SENT', 'rpc:response', <String, dynamic>{'result': <String, dynamic>{}});
-
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-
-      expect(provider.messages, hasLength(3));
-      final chunkMessage = provider.messages.firstWhere((m) => m.event == 'rpc:chunk');
-      expect(chunkMessage.formattedData, contains('rows=1'));
-      expect(
-        chunkMessage.formattedData,
-        isNot(contains('CodCliente')),
-      );
-      expect(chunkMessage.data, containsPair('rows', 'omitted'));
-      expect(chunkMessage.data.toString(), isNot(contains('CodCliente')));
     });
 
     test('should not retain raw chunk rows while hub sql capture is paused', () async {

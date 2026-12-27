@@ -37,6 +37,8 @@ final class TransportLocalCapabilitiesBuilder {
       signatureRequired: localRequiresIncomingSignature,
       signatureAlgorithms: localSignatureAlgorithms,
       streamingResults: _featureFlags.enableSocketStreamingChunks || _featureFlags.enableSocketStreamingFromDb,
+      sqlReadOnly: _featureFlags.enableSqlReadOnly,
+      sqlDescribeQuery: _featureFlags.enableSqlDescribeQuery,
       sqlOperations: _featureFlags.enableSqlOperations ? SqlOperationCapability.advertisement : null,
       agentActions: _featureFlags.enableAgentActions && _featureFlags.enableRemoteAgentActions
           ? _agentActionsCapability()

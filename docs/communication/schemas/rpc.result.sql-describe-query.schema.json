@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://plugagente.dev/schemas/rpc.result.sql-describe-query.v1.json",
+  "title": "sql.describeQuery result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "column_metadata"
+  ],
+  "properties": {
+    "contractVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "column_metadata": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "ordinal"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "maxLength": 256
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024
+          },
+          "odbc_type": {
+            "type": "integer"
+          },
+          "type_system": {
+            "enum": [
+              "odbc_fast",
+              "odbc"
+            ]
+          },
+          "native_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "nullable": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "precision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scale": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "dependentRequired": {
+          "type_system": [
+            "odbc_type"
+          ],
+          "odbc_type": [
+            "type_system"
+          ]
+        }
+      }
+    }
+  }
+}

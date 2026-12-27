@@ -15,7 +15,7 @@
   "methods": [
     {
       "name": "sql.execute",
-      "summary": "Execute a SQL statement (SELECT, DML, or DDL v1), optionally returning multiple result sets",
+      "summary": "Execute a SQL statement (SELECT, DML, or DDL v1), with optional negotiated read_only v1 or legacy multiple results",
       "paramStructure": "by-name",
       "params": [
         {
@@ -30,6 +30,26 @@
         "name": "result",
         "schema": {
           "$ref": "./schemas/rpc.result.sql-execute.schema.json"
+        }
+      }
+    },
+    {
+      "name": "sql.describeQuery",
+      "summary": "Describe a supported SELECT without executing it. Requires sqlDescribeQuery v1 and a live authorized token.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "./schemas/rpc.params.sql-describe-query.schema.json"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "./schemas/rpc.result.sql-describe-query.schema.json"
         }
       }
     },

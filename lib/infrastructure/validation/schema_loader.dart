@@ -25,6 +25,8 @@ class TransportSchemaIds {
   static const String agentProfile = 'agent.profile.schema.json';
   static const String paramsSourceSchema = 'rpc.params.source-schema.schema.json';
   static const String resultSourceSchema = 'rpc.result.source-schema.schema.json';
+  static const String paramsSqlDescribeQuery = 'rpc.params.sql-describe-query.schema.json';
+  static const String resultSqlDescribeQuery = 'rpc.result.sql-describe-query.schema.json';
   static const String paramsSourceDiscovery = 'rpc.params.source-discovery.schema.json';
   static const String resultSourceDiscovery = 'rpc.result.source-discovery.schema.json';
   static const String paramsSqlOperationExecute = 'rpc.params.sql-operation-execute.schema.json';
@@ -98,6 +100,8 @@ class TransportSchemaIds {
     agentProfile,
     paramsSourceSchema,
     resultSourceSchema,
+    paramsSqlDescribeQuery,
+    resultSqlDescribeQuery,
     paramsSourceDiscovery,
     resultSourceDiscovery,
     paramsSqlOperationExecute,

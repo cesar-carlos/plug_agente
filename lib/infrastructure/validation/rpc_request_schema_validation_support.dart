@@ -174,6 +174,7 @@ final class RpcRequestSchemaValidationSupport {
             'execution_mode',
             'multi_result',
             'prefer_db_streaming',
+            if (allowPreserveSql) 'read_only',
             if (allowPreserveSql) 'preserve_sql',
           };
     final extraKeys = options.keys.where((key) => !allowedKeys.contains(key));

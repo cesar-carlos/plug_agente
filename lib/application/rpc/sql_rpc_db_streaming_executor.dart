@@ -124,7 +124,7 @@ class SqlRpcDbStreamingExecutor {
     String? database,
     PreparedSql? preparedSql,
   }) async {
-    if (queryRequest.expectedSource != null) {
+    if (queryRequest.expectedSource != null || queryRequest.protection != null) {
       return const SqlDbStreamingTryResult(skipReason: 'verified_source_dedicated_connection');
     }
     final sqlForPolicy = preparedSql?.stripped ?? sql;

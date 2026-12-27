@@ -1747,7 +1747,7 @@ WHERE id = :id OR parent_id = :id OR label = @label OR alias = @label
       expect(response.items, hasLength(3));
       expect(response.items[1].rowCount, 3);
       expect(response.columnMetadata, [
-        {'name': 'first_value'},
+        {'name': 'first_value', 'ordinal': 1},
       ]);
       verify(
         () => mockService.streamQueryMultiBatches(

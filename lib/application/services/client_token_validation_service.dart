@@ -10,6 +10,15 @@ class ClientTokenValidationService {
   final IAuthorizationPolicyResolver _resolver;
   final DateTime Function() _now;
 
+  Future<Result<ClientTokenPolicy>> validateLive(String token) async {
+    final resolver = _resolver;
+    if (resolver is! ILiveAuthorizationPolicyResolver || token.trim().isEmpty) {
+      return Failure(domain.ConfigurationFailure('Current client policy unavailable.'));
+    }
+    final result = await resolver.resolveLivePolicy(token);
+    return result.fold((policy) => ClientTokenLifetimeValidator.validate(policy, now: _now()), Failure.new);
+  }
+
   Future<Result<ClientTokenPolicy>> validate(String token) async {
     if (token.trim().isEmpty) {
       return Failure(

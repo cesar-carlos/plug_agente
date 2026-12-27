@@ -33,6 +33,7 @@ void main() {
       expect(columns.first['values'], [9007199254740991, '-9007199254740993', null]);
       expect(columns.last['name'], 'id_2');
       expect(buildStreamingColumnMetadataFromWireColumnar(encoded)?.map((column) => column['name']), ['id', 'id_2']);
+      expect(buildStreamingColumnMetadataFromWireColumnar(encoded)?.map((column) => column['ordinal']), [1, 2]);
       expect(result.columns.last.name, 'id');
       expect(columns.last['values'], ['2026-01-01T00:00:00.000Z', 'AAH/', null]);
       expect(RpcStreamColumnarChunkCodec.encodeRowMapsFromColumnar(result), [

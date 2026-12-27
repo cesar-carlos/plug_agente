@@ -42,6 +42,7 @@ class RpcMethodConcurrencyLimiter {
     'sql.bulkInsert': 10,
     'sql.executeBatch': 20,
     'sql.execute': ConnectionConstants.rpcSqlExecuteConcurrencySoftLimit,
+    'sql.describeQuery': ConnectionConstants.rpcSqlExecuteConcurrencySoftLimit,
     AgentActionRpcConstants.agentActionRunRpcMethodName: 20,
     AgentActionRpcConstants.agentActionValidateRunRpcMethodName: 40,
     'sql.cancel': 80,

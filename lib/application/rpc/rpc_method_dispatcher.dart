@@ -5,6 +5,7 @@ import 'package:plug_agente/application/actions/agent_action_runtime_state_guard
 import 'package:plug_agente/application/rpc/agent_action_remote_authorization_service.dart';
 import 'package:plug_agente/application/rpc/client_token_get_policy_rate_limiter.dart';
 import 'package:plug_agente/application/rpc/factories/default_rpc_method_handler_operations_factory.dart';
+import 'package:plug_agente/application/rpc/guarded_query_handler.dart';
 import 'package:plug_agente/application/rpc/handlers/rpc_method_handlers.dart';
 import 'package:plug_agente/application/rpc/rpc_method_concurrency_limiter.dart';
 import 'package:plug_agente/application/rpc/rpc_method_handler.dart';
@@ -31,6 +32,7 @@ import 'package:plug_agente/core/settings/agent_action_retention_settings.dart';
 import 'package:plug_agente/domain/protocol/action_io_rpc_call_context.dart';
 import 'package:plug_agente/domain/protocol/protocol.dart';
 import 'package:plug_agente/domain/protocol/sql_operation_capability.dart';
+import 'package:plug_agente/domain/protocol/sql_query_guard.dart';
 import 'package:plug_agente/domain/repositories/i_active_config_query_cache.dart';
 import 'package:plug_agente/domain/repositories/i_agent_action_remote_audit_store.dart';
 import 'package:plug_agente/domain/repositories/i_agent_config_repository.dart';
@@ -206,6 +208,11 @@ class RpcMethodDispatcher implements IRpcRequestDispatcher {
     TransportLimits? limits,
     Map<String, dynamic> negotiatedExtensions = const {},
   }) async {
+    if (SqlQueryGuard.requested(request.method, request.params) &&
+        (!SqlQueryGuard.valid(request.method, request.id, request.params) ||
+            (Zone.current[ActionIoRpcCallContext.zoneKey] as ActionIoRpcCallContext?)?.isBatch == true)) {
+      return guardedQueryDenied(request);
+    }
     final protectedBatch = SqlOperationCapability.isProtectedBatch(request.method, request.params);
     final hasIo = request.params is Map<String, dynamic> && (request.params as Map<String, dynamic>).containsKey('io');
     final handler = protectedBatch

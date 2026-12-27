@@ -45,6 +45,7 @@ class RpcMethodHandlerIdempotencyOrchestrator {
 
   SqlRpcMethodHandlerSupport buildSqlSupport() {
     return SqlRpcMethodHandlerSupport(
+      guardedAuthorization: _authorizeSqlOperation,
       invalidParams: invalidParams,
       methodNotFound: methodNotFound,
       executionNotFound: executionNotFound,

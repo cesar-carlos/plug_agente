@@ -187,6 +187,7 @@ lib/application/use_cases/test_agent_action_definition.dart	action-local
 lib/application/use_cases/update_client_token.dart	tokens
 lib/application/use_cases/use_cases.dart	di
 lib/application/use_cases/validate_sql_batch.dart	transaction
+lib/core/config/feature_flags_env_seeder.dart	flags
 lib/core/constants/agent_action_rpc_constants.dart	definition
 lib/core/services/error_tracker.dart	logs
 lib/core/services/i_app_infrastructure_shutdown_port.dart	boot
@@ -211,7 +212,10 @@ lib/domain/actions/captured_output_utf8_window.dart	execution
 lib/domain/entities/query_request.dart	execute
 lib/domain/protocol/protocol_capabilities.dart	negotiation
 lib/domain/protocol/sql_operation_capability.dart	protected
+lib/domain/protocol/sql_query_guard.dart	guarded-query
 lib/domain/repositories/i_auth_service.dart	login
+lib/domain/repositories/i_authorization_policy_resolver.dart	trust
+lib/domain/repositories/i_database_gateway.dart	gateway
 lib/domain/repositories/i_local_app_data_backup_service.dart	backup
 lib/domain/repositories/i_notification_service.dart	notifications
 lib/domain/repositories/i_rpc_stream_emitter.dart	stream
@@ -227,8 +231,10 @@ lib/domain/services/i_update_maintenance_gate.dart	maintenance
 lib/domain/services/i_update_manifest_downloader.dart	manifest
 lib/domain/services/i_update_secrets_snapshot.dart	probation
 lib/domain/services/silent_update_installer.dart	download
+lib/domain/streaming/streaming_column_metadata.dart	stream
 lib/domain/streaming/streaming_wire_chunk.dart	odbc-stream
 lib/domain/use_cases/use_cases.dart	di
+lib/domain/validation/guarded_select.dart	guarded-query
 lib/infrastructure/actions/agent_action_path_validation_helpers.dart	action-local
 lib/infrastructure/actions/agent_action_prepare_execution_resolver.dart	action-local
 lib/infrastructure/cache/client_token_policy_memory_cache.dart	trust
@@ -370,8 +376,10 @@ lib/infrastructure/services/windows_startup_run_value_writer.dart	autostart
 lib/infrastructure/stores/action_io_journal_runtime.dart	io-journal
 lib/infrastructure/stores/action_io_physical_budget.dart	io-journal
 lib/infrastructure/stores/sql_operation_journal_runtime.dart	journal
+lib/infrastructure/validation/rpc_method_schema_catalog.dart	rpc
 lib/infrastructure/validation/rpc_request_schema_agent_params_validator.dart	definition
 lib/infrastructure/validation/rpc_request_schema_validator.dart	protected
+lib/infrastructure/validation/schema_loader.dart	rpc
 lib/presentation/pages/agent_actions/agent_actions_page_editor.dart	action-ui
 lib/presentation/pages/agent_actions/widgets/agent_actions_definition_filters.dart	action-ui
 lib/presentation/pages/agent_actions/widgets/agent_actions_history_filters.dart	action-ui

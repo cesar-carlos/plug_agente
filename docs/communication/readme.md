@@ -50,6 +50,10 @@ explains owner authentication, installation credentials and provisional cleanup.
 
 ## Contract validation
 
+[Guarded query tests](../../test/infrastructure/validation/guarded_query_contract_test.dart)
+check schema registration, exact version negotiation and closed metadata.
+See [supported dialects](socket_communication_standard.md#guarded-select-v1).
+
 After [native preparation](../testing/e2e_setup.md#executar), run the
 [OpenRPC and wire fixture tests](../../test/docs/) from the repository root.
 The [RPC samples](../../test/fixtures/rpc/) cover envelopes, parameters,

@@ -140,6 +140,27 @@ void main() {
     });
   }
 
+  for (final method in ['sql.describeQuery', 'sql.execute']) {
+    test('refuses entire batch with guarded $method before optional schema checks', () async {
+      allowUnexpectedDispatch();
+      await batchHandler.handleBatchRequest([
+        _batchItem(id: 'health', method: 'agent.getHealth'),
+        _batchItem(
+          id: 'guard',
+          method: method,
+          params: {
+            'sql': 'SELECT id FROM fixture',
+            'client_token': 'test',
+            'database': 'fixture',
+            if (method == 'sql.execute') 'options': {'read_only': true} else 'contractVersion': 1,
+          },
+        ),
+      ]);
+      expect(validationErrors, [RpcErrorCode.invalidRequest]);
+      verifyZeroInteractions(dispatcher);
+    });
+  }
+
   test('an array containing a protected operation is refused before dispatch with schema checks off', () async {
     allowUnexpectedDispatch();
     await batchHandler.handleBatchRequest([

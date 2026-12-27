@@ -11,6 +11,7 @@ Iterable<RpcMethodHandler> createDefaultRpcMethodHandlers(
   return <RpcMethodHandler>[
     if (loadOpenRpcDocument != null) RpcDiscoverRpcHandler(loadDocument: loadOpenRpcDocument),
     SqlExecuteRpcHandler(operations),
+    SqlExecuteRpcHandler(operations, method: 'sql.describeQuery'),
     SqlExecuteBatchRpcHandler(operations),
     SqlBulkInsertRpcHandler(operations),
     SqlCancelRpcHandler(operations),
@@ -66,10 +67,10 @@ class RpcDiscoverRpcHandler implements RpcMethodHandler {
 }
 
 class SqlExecuteRpcHandler extends _OperationsRpcMethodHandler {
-  const SqlExecuteRpcHandler(super.operations);
+  const SqlExecuteRpcHandler(super.operations, {this.method = 'sql.execute'});
 
   @override
-  String get method => 'sql.execute';
+  final String method;
 
   @override
   Future<RpcResponse> handle(RpcRequest request, RpcDispatchContext context) {

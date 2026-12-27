@@ -1,4 +1,5 @@
 import 'package:plug_agente/application/mappers/failure_to_rpc_error_mapper.dart';
+import 'package:plug_agente/application/rpc/guarded_query_handler.dart';
 import 'package:plug_agente/application/rpc/idempotency_fingerprint.dart';
 import 'package:plug_agente/application/rpc/sql_db_streaming_auto_policy.dart';
 import 'package:plug_agente/application/rpc/sql_execute_materialized_result_policy.dart';
@@ -26,9 +27,11 @@ import 'package:plug_agente/domain/entities/expected_structure.dart';
 import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/protocol.dart';
+import 'package:plug_agente/domain/protocol/sql_query_guard.dart';
 import 'package:plug_agente/domain/repositories/i_deprecation_metrics_collector.dart';
 import 'package:plug_agente/domain/repositories/i_rpc_dispatch_metrics_collector.dart';
 import 'package:plug_agente/domain/repositories/i_rpc_stream_emitter.dart';
+import 'package:plug_agente/domain/validation/guarded_select.dart';
 import 'package:plug_agente/domain/validation/sql_validator.dart';
 import 'package:uuid/uuid.dart';
 
@@ -94,6 +97,19 @@ class SqlExecuteHandler {
     }
 
     final params = request.params as Map<String, dynamic>;
+    final guarded = SqlQueryGuard.requested(request.method, params);
+    final describe = request.method == SqlQueryGuard.describeMethod;
+    if (guarded) {
+      final capability = describe ? SqlQueryGuard.describe : SqlQueryGuard.readOnly;
+      if (!SqlQueryGuard.valid(request.method, request.id, params) ||
+          !SqlQueryGuard.v1(negotiatedExtensions[capability]) ||
+          !(describe ? _featureFlags.enableSqlDescribeQuery : _featureFlags.enableSqlReadOnly) ||
+          clientToken != params['client_token'] ||
+          !GuardedSelect.accepts(params['sql'] as String) ||
+          describe && ((params['params'] as Map?)?.isNotEmpty == true || (params['sql'] as String).contains(':'))) {
+        return guardedQueryDenied(request);
+      }
+    }
     final paramReader = SqlExecuteParamsReader(params);
     final sql = paramReader.sql;
     final maxRows = resolveMaxRows(params, limits.maxRows);
@@ -190,6 +206,33 @@ class SqlExecuteHandler {
       );
     }
 
+    if (guarded) {
+      final query = QueryRequest(
+        id: _uuid.v4(),
+        agentId: agentId,
+        query: sql,
+        parameters: requestParameters,
+        timestamp: DateTime.now(),
+        pagination: pagination,
+        materializedRowLimit: maxRows,
+        sqlHandlingMode: sqlHandlingMode,
+        sourceRpcRequestId: request.id.toString(),
+        expectedSource: expectedSource,
+        expectedStructure: expectedStructure,
+        protection: describe ? QueryProtection.describe : QueryProtection.readOnly,
+      );
+      return GuardedQueryHandler(_support, _odbcBudgetRunner, _normalizerService).run(
+        request,
+        query,
+        token: clientToken!,
+        database: database!,
+        deadline: deadline,
+        timeoutMs: requestedTimeoutMs,
+        maxRows: maxRows,
+        limits: limits,
+        extensions: negotiatedExtensions,
+      );
+    }
     final idempotencyKey = paramReader.idempotencyKey;
     final idempotencyFingerprint = await resolveIdempotencyFingerprintIfEnabled(
       enabled: _featureFlags.enableSocketIdempotency,

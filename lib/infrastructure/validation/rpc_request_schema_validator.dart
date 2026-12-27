@@ -2,6 +2,7 @@ import 'package:plug_agente/core/constants/agent_action_rpc_constants.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/protocol/protocol_capabilities.dart';
 import 'package:plug_agente/domain/protocol/sql_operation_capability.dart';
+import 'package:plug_agente/domain/protocol/sql_query_guard.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_request_schema_agent_params_validator.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_request_schema_sql_params_validator.dart';
 import 'package:plug_agente/infrastructure/validation/rpc_request_schema_validation_support.dart';
@@ -59,6 +60,9 @@ class RpcRequestSchemaValidator {
       }
     }
 
+    if (SqlQueryGuard.requested(method, data['params']) && !SqlQueryGuard.valid(method, id, data['params'])) {
+      return RpcRequestSchemaValidationSupport.invalidParams('Invalid guarded query request.');
+    }
     if (SqlOperationCapability.isProtectedBatch(method, data['params'])) {
       final params = data['params'] as Map;
       if (data['id'] == null ||
@@ -129,6 +133,9 @@ class RpcRequestSchemaValidator {
           'Batch item at index $i must be an object, '
           'got ${item.runtimeType}',
         );
+      }
+      if (SqlQueryGuard.requested(item['method'], item['params'])) {
+        return RpcRequestSchemaValidationSupport.invalidRequest('Guarded queries require a single request.');
       }
       final result = validateSingle(item, limits: limits);
       if (result.isError()) {

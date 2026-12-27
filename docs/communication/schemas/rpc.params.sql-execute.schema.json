@@ -84,6 +84,10 @@
           "type": "boolean",
           "default": false,
           "description": "When DB streaming is enabled and negotiated, prefer direct DB streaming for an unpaginated SELECT response instead of materializing the full result first."
+        },
+        "read_only": {
+          "const": true,
+          "description": "Requires sqlReadOnly v1, an explicit ID, database and client_token. No fallback."
         }
       },
       "additionalProperties": false,
@@ -572,6 +576,67 @@
         "not": {
           "required": [
             "params"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "options"
+        ],
+        "properties": {
+          "options": {
+            "required": [
+              "read_only"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "client_token",
+          "database"
+        ],
+        "properties": {
+          "client_token": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "options": {
+            "properties": {
+              "multi_result": {
+                "const": false
+              },
+              "prefer_db_streaming": {
+                "const": false
+              }
+            }
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "clientToken"
+              ]
+            },
+            {
+              "required": [
+                "auth"
+              ]
+            },
+            {
+              "required": [
+                "idempotency_key"
+              ]
+            }
           ]
         }
       }

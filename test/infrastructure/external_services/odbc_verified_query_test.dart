@@ -9,9 +9,11 @@ import 'package:plug_agente/domain/entities/expected_source.dart';
 import 'package:plug_agente/domain/entities/expected_structure.dart';
 import 'package:plug_agente/domain/entities/query_pagination.dart';
 import 'package:plug_agente/domain/entities/query_request.dart';
+import 'package:plug_agente/domain/entities/query_response.dart';
 import 'package:plug_agente/domain/entities/source_schema.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/validation/sql_validator.dart';
+import 'package:plug_agente/infrastructure/external_services/odbc_guarded_query.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_source_discovery.dart';
 import 'package:plug_agente/infrastructure/external_services/odbc_verified_query.dart';
 import 'package:plug_agente/infrastructure/external_services/source_schema_sql.dart';
@@ -69,6 +71,153 @@ void main() {
       ),
     );
   });
+  group('guarded requests', () {
+    const select = 'SELECT id FROM fixture';
+    const db = 'test_db';
+    const id = 'dedicated';
+    final config = fixtureConfig.copyWith(agentId: 'agent');
+    Future<Result<QueryResponse>> run(
+      QueryProtection protection, {
+      String sql = select,
+      Map<String, dynamic>? params,
+    }) => query.execute(
+      QueryRequest(
+        id: 'req',
+        agentId: 'agent',
+        query: sql,
+        parameters: params,
+        timestamp: DateTime.utc(2026),
+        protection: protection,
+      ),
+      config,
+      db,
+      const Duration(seconds: 3),
+    );
+    void postgres({String mode = 'on', bool rollbackFails = false}) {
+      when(
+        () => native.beginTransaction(id, accessMode: odbc.TransactionAccessMode.readOnly),
+      ).thenAnswer((_) async => const Success(41));
+      when(
+        () => native.rollbackTransaction(id, 41),
+      ).thenAnswer((_) async => rollbackFails ? Failure(Exception('rollback failed')) : const Success(unit));
+      when(() => native.executeQueryNamed(id, OdbcGuardedQuery.readOnlyProbe, const {})).thenAnswer(
+        (_) async => Success(
+          odbc.QueryResult(
+            columns: const ['mode'],
+            rowCount: 1,
+            rows: [
+              [mode],
+            ],
+          ),
+        ),
+      );
+    }
+
+    void sqlServer(List<List<dynamic>> rows) {
+      when(() => native.getConnectionDbmsInfo(id)).thenAnswer((_) async => Success(info('sqlserver')));
+      when(() => native.executeQueryNamed(id, OdbcSourceDiscovery.metadataSql('mssql'), const {})).thenAnswer(
+        (_) async => const Success(
+          odbc.QueryResult(
+            columns: ['db', 'machine', 'instance', 'db_guid', 'fork_guid'],
+            rowCount: 1,
+            rows: [
+              [db, 'machine', 'instance', 'guid', 'fork'],
+            ],
+          ),
+        ),
+      );
+      when(() => native.executeQueryNamed(id, OdbcGuardedQuery.describeSql, {'statement': select})).thenAnswer(
+        (_) async => Success(odbc.QueryResult(columns: List.filled(10, 'column'), rows: rows, rowCount: rows.length)),
+      );
+    }
+
+    test('read only verifies transaction around one query and rolls back', () async {
+      postgres();
+      final result = await run(QueryProtection.readOnly);
+      expect(result.getOrThrow().data, [
+        {'id': 7},
+      ]);
+      verifyInOrder([
+        () => native.beginTransaction(id, accessMode: odbc.TransactionAccessMode.readOnly),
+        () => native.executeQueryNamed(id, OdbcGuardedQuery.readOnlyProbe, const {}),
+        () => native.executeQueryNamed(id, select, const {}),
+        () => native.executeQueryNamed(id, OdbcGuardedQuery.readOnlyProbe, const {}),
+        () => native.rollbackTransaction(id, 41),
+      ]);
+      verifyNever(() => native.commitTransaction(any(), any()));
+    });
+    test('driver ignoring read-only mode is refused before business SQL', () async {
+      postgres(mode: 'off');
+      final result = await run(QueryProtection.readOnly);
+      expect(result.exceptionOrNull(), isA<domain.ValidationFailure>());
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+      verify(() => native.rollbackTransaction(id, 41)).called(1);
+    });
+    test('rollback failure suppresses rows and never retries', () async {
+      postgres(rollbackFails: true);
+      expect((await run(QueryProtection.readOnly)).exceptionOrNull(), isA<domain.DatabaseFailure>());
+      verify(() => native.executeQueryNamed(id, select, any())).called(1);
+    });
+    test('driver mismatch refuses both operations without fallback', () async {
+      expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
+      sqlServer([]);
+      expect((await run(QueryProtection.readOnly)).exceptionOrNull(), isA<domain.ValidationFailure>());
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+      verifyNever(() => native.executeQueryNamed(id, OdbcGuardedQuery.describeSql, any()));
+    });
+    test('SQL Server binds the statement as data and never executes it', () async {
+      sqlServer([
+        [1, 'id', 'int', 0, 4, 10, 0, null, 0, 2],
+        [2, 'notes', 'nvarchar(max)', 1, -1, 0, 0, null, 0, 2],
+      ]);
+      final response = (await run(QueryProtection.describe)).getOrThrow();
+      expect(response.data, isEmpty);
+      expect(response.columnMetadata, [
+        {'name': 'id', 'ordinal': 1, 'native_type': 'int', 'nullable': false, 'size': 4, 'precision': 10, 'scale': 0},
+        {'name': 'notes', 'ordinal': 2, 'native_type': 'nvarchar(max)', 'precision': 0, 'scale': 0},
+      ]);
+      verify(() => native.executeQueryNamed(id, OdbcGuardedQuery.describeSql, {'statement': select})).called(1);
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+    });
+    test('ambiguous, error and partial descriptions never return metadata', () async {
+      for (final row in [
+        [1, null, 'int', 0, 4, 10, 0, null, 0, 1],
+        [1, 'id', 'int', 0, 4, 10, 0, 500, 0, 1],
+        [1, 'id', 'int', 0, 4, 10, 0, null, 0, 2],
+        [2, 'id', 'int', 0, 4, 10, 0, null, 0, 1],
+      ]) {
+        sqlServer([row]);
+        expect((await run(QueryProtection.describe)).exceptionOrNull(), isA<domain.ValidationFailure>());
+        await Future<void>.delayed(Duration.zero);
+      }
+      verifyNever(() => native.executeQueryNamed(id, select, any()));
+    });
+    test('unsafe statements and unbound descriptions are refused before connect', () async {
+      for (final sql in [
+        'UPDATE fixture SET id=7',
+        'SELECT * INTO tmp FROM fixture',
+        'SELECT nextval(1) FROM fixture',
+        'SELECT id FROM fixture FOR SHARE',
+        'SELECT id FROM fixture; COMMIT',
+        'SELECT id FROM fixture, hidden',
+        'SELECT id FROM fixture SELECT id FROM hidden',
+        'SELECT id FROM other.dbo.fixture',
+        'SELECT id FROM ONLY hidden',
+        'SELECT id FROM fixture /* comment */',
+        'WITH x AS (DELETE FROM fixture) SELECT * FROM x',
+      ]) {
+        for (final mode in QueryProtection.values) {
+          expect((await run(mode, sql: sql)).exceptionOrNull(), isA<domain.ValidationFailure>(), reason: sql);
+        }
+      }
+      expect(
+        (await run(QueryProtection.describe, params: {'id': 4})).exceptionOrNull(),
+        isA<domain.ValidationFailure>(),
+      );
+      verifyNever(() => native.connect(any(), options: any(named: 'options')));
+    });
+  });
+
   Future<ExpectedSource> expected() async {
     final proof = await OdbcSourceDiscovery.inspectConnection(native, 'dedicated', fixtureConfig, 'test_db');
     clearInteractions(native);
