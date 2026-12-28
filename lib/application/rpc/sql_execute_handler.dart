@@ -32,6 +32,7 @@ import 'package:plug_agente/domain/repositories/i_deprecation_metrics_collector.
 import 'package:plug_agente/domain/repositories/i_rpc_dispatch_metrics_collector.dart';
 import 'package:plug_agente/domain/repositories/i_rpc_stream_emitter.dart';
 import 'package:plug_agente/domain/validation/guarded_select.dart';
+import 'package:plug_agente/domain/validation/restricted_read.dart';
 import 'package:plug_agente/domain/validation/sql_validator.dart';
 import 'package:uuid/uuid.dart';
 
@@ -83,6 +84,7 @@ class SqlExecuteHandler {
   final IDeprecationMetricsCollector? _deprecationMetrics;
   final IRpcDispatchMetricsCollector? _dispatchMetrics;
   final SqlExecuteResultMapper _resultMapper = const SqlExecuteResultMapper();
+  final _guardedCursors = GuardedCursors();
 
   Future<RpcResponse> handleSqlExecute(
     RpcRequest request,
@@ -105,9 +107,16 @@ class SqlExecuteHandler {
           !SqlQueryGuard.v1(negotiatedExtensions[capability]) ||
           !(describe ? _featureFlags.enableSqlDescribeQuery : _featureFlags.enableSqlReadOnly) ||
           clientToken != params['client_token'] ||
-          !GuardedSelect.accepts(params['sql'] as String) ||
-          describe && ((params['params'] as Map?)?.isNotEmpty == true || (params['sql'] as String).contains(':'))) {
+          !GuardedSelect.accepts(params['sql'] as String)) {
         return guardedQueryDenied(request);
+      }
+      if (describe && ((params['params'] as Map?)?.isNotEmpty == true || (params['sql'] as String).contains(':'))) {
+        if (!SqlQueryGuard.v1(negotiatedExtensions['sqlDescribeQueryParams'])) return guardedQueryDenied(request);
+        try {
+          RestrictedRead.descriptionSql(params['sql'] as String, params['params'] as Map<String, dynamic>?);
+        } on domain.ValidationFailure {
+          return guardedQueryDenied(request);
+        }
       }
     }
     final paramReader = SqlExecuteParamsReader(params);
@@ -136,10 +145,21 @@ class SqlExecuteHandler {
       );
     }
     final sqlHandlingMode = sqlHandlingModeResolution.sqlHandlingMode!;
+    final bindPage = guarded && !describe && SqlQueryGuard.v1(negotiatedExtensions['sqlGuardedPagination']);
+    final cursors = bindPage ? _guardedCursors : null;
+    var pageParams = params;
+    if (cursors != null && options?.containsKey('cursor') == true) {
+      final raw = cursors.open(options!['cursor'], agentId, params);
+      if (raw == null) return guardedQueryDenied(request);
+      pageParams = {
+        ...params,
+        'options': {...options, 'cursor': raw},
+      };
+    }
     final paginationResolution = sqlHandlingMode == SqlHandlingMode.preserve
         ? const ResolvedPagination()
         : resolvePagination(
-            params,
+            pageParams,
             sql,
             maxRows,
             negotiatedExtensions,
@@ -220,8 +240,9 @@ class SqlExecuteHandler {
         expectedSource: expectedSource,
         expectedStructure: expectedStructure,
         protection: describe ? QueryProtection.describe : QueryProtection.readOnly,
+        guardedPagination: bindPage,
       );
-      return GuardedQueryHandler(_support, _odbcBudgetRunner, _normalizerService).run(
+      return GuardedQueryHandler(_support, _odbcBudgetRunner, _normalizerService, cursors: cursors).run(
         request,
         query,
         token: clientToken!,

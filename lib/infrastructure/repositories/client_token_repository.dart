@@ -605,12 +605,10 @@ class ClientTokenRepository implements IClientTokenRepository {
           allViews: Value(request.allViews),
           allPermissions: Value(request.allPermissions),
           globalPermissionsJson: Value(
-            jsonEncode(request.effectiveGlobalPermissions.toJson()),
+            ClientTokenLocalDataSource.encodePermissions(request.effectiveGlobalPermissions),
           ),
           rulesJson: Value(
-            jsonEncode(
-              request.effectiveRules.map((rule) => rule.toJson()).toList(),
-            ),
+            ClientTokenLocalDataSource.encodeRules(request.effectiveRules),
           ),
           version: Value(nextVersion),
           updatedAt: Value(now),

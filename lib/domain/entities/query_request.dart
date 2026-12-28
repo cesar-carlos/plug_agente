@@ -29,7 +29,12 @@ class QueryRequest {
     this.expectedSource,
     this.expectedStructure,
     this.protection,
+    this.guardedPagination = false,
   });
+
+  /// Negotiated cursor binding for restricted readers. PostgreSQL also
+  /// supports the original read-only paging contract.
+  final bool guardedPagination;
   final QueryProtection? protection;
   final ExpectedSource? expectedSource;
   final ExpectedStructure? expectedStructure;

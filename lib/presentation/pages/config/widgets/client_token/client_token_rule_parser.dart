@@ -7,7 +7,7 @@ const int maxRuleImportFileSizeBytes = 512 * 1024;
 
 const Set<String> _validTypes = {'table', 'view'};
 const Set<String> _validEffects = {'allow', 'deny'};
-const Set<String> _validPermissions = {'read', 'update', 'delete', 'ddl'};
+const Set<String> _validPermissions = {'read', 'insert', 'update', 'update_only', 'delete', 'ddl'};
 
 class TokenRuleImportLineError {
   const TokenRuleImportLineError(this.line, this.content);
@@ -46,12 +46,14 @@ TokenRuleImportResult parseTokenRulesFlexible(
   required bool defaultCanUpdate,
   required bool defaultCanDelete,
   required bool defaultCanDdl,
+  bool defaultCanInsert = false,
 }) {
   return _parseRules(
     content,
     defaultType: defaultType,
     defaultEffect: defaultEffect,
     defaultCanRead: defaultCanRead,
+    defaultCanInsert: defaultCanInsert,
     defaultCanUpdate: defaultCanUpdate,
     defaultCanDelete: defaultCanDelete,
     defaultCanDdl: defaultCanDdl,
@@ -66,6 +68,7 @@ TokenRuleImportResult _parseRules(
   required bool defaultCanUpdate,
   required bool defaultCanDelete,
   required bool defaultCanDdl,
+  bool defaultCanInsert = false,
   bool strictFormat = false,
 }) {
   final drafts = <ClientTokenRuleDraft>[];
@@ -98,6 +101,7 @@ TokenRuleImportResult _parseRules(
           resourceType: type,
           effect: effect,
           canRead: perms.canRead,
+          canInsert: perms.canInsert,
           canUpdate: perms.canUpdate,
           canDelete: perms.canDelete,
           canDdl: perms.canDdl,
@@ -126,6 +130,7 @@ TokenRuleImportResult _parseRules(
           resourceType: defaultType,
           effect: defaultEffect,
           canRead: defaultCanRead,
+          canInsert: defaultCanInsert,
           canUpdate: defaultCanUpdate,
           canDelete: defaultCanDelete,
           canDdl: defaultCanDdl,
@@ -146,11 +151,12 @@ bool _isValidPermissionField(String field) {
   return tokens.isNotEmpty && tokens.every(_validPermissions.contains);
 }
 
-({bool canRead, bool canUpdate, bool canDelete, bool canDdl}) _parsePermissions(String field) {
+({bool canRead, bool canInsert, bool canUpdate, bool canDelete, bool canDdl}) _parsePermissions(String field) {
   final tokens = field.toLowerCase().split(',').map((t) => t.trim()).toSet();
   return (
     canRead: tokens.contains('read'),
-    canUpdate: tokens.contains('update'),
+    canInsert: tokens.contains('insert') || tokens.contains('update'),
+    canUpdate: tokens.contains('update_only') || tokens.contains('update'),
     canDelete: tokens.contains('delete'),
     canDdl: tokens.contains('ddl'),
   );

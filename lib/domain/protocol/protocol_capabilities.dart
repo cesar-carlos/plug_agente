@@ -51,7 +51,9 @@ class ProtocolCapabilities {
   }) {
     final extensions = <String, dynamic>{
       if (sqlReadOnly) 'sqlReadOnly': 1,
+      if (sqlReadOnly) 'sqlGuardedPagination': 1,
       if (sqlDescribeQuery) 'sqlDescribeQuery': 1,
+      if (sqlDescribeQuery) 'sqlDescribeQueryParams': 1,
       'sourceDiscovery': 1,
       'sourceIdentity': 1,
       'sourceSchema': 1,

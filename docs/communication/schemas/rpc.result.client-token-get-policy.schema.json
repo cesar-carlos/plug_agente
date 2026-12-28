@@ -42,6 +42,7 @@
       "required": ["read", "update", "delete", "ddl"],
       "properties": {
         "read": { "type": "boolean" },
+        "insert": { "type": "boolean", "description": "When omitted, inherits the legacy update grant." },
         "update": { "type": "boolean" },
         "delete": { "type": "boolean" },
         "ddl": { "type": "boolean" }
@@ -74,6 +75,7 @@
             "enum": ["allow", "deny"]
           },
           "read": { "type": "boolean" },
+          "insert": { "type": "boolean", "description": "When omitted, inherits the legacy update grant." },
           "update": { "type": "boolean" },
           "delete": { "type": "boolean" },
           "ddl": { "type": "boolean" }

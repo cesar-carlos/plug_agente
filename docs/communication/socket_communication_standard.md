@@ -862,16 +862,41 @@ dbo/SYS inheritance only. Grant direct SELECT without grant option on the test
 table and the source marker. SQL Server rejects elevated identities and
 additional table privileges. Use one qualified local base table without
 computed columns. The agent reconstructs a quoted projection from simple
-columns, optional AS aliases or *, optional TOP n, one optional comparison
-with a named parameter and optional single-column ORDER BY. No views,
-managed pagination or preserve mode on this path. Recheck permissions,
+columns, optional AS aliases or *, optional TOP n, up to 32 comparisons
+joined by AND and optional single-column ORDER BY. Each comparison takes
+a named scalar binding on the right. Views, joins, OR, calls, expressions
+and preserve mode remain unavailable on this path. Recheck permissions,
 table identity and database mode before delivery, always attempt rollback.
 An unverifiable condition suppresses the result.
 
 Profile 2.11.2 is unchanged. The [description](schemas/rpc.params.sql-describe-query.schema.json)
-accepts no options or nonempty bindings. Never execute caller SQL to
-discover metadata. The [read](schemas/rpc.params.sql-execute.schema.json)
+accepts no options. Nonempty named filters also require negotiated
+`sqlDescribeQueryParams: 1` and the restricted grammar above on all three
+engines. Reject missing or unused bindings. Only validated filter placeholders
+become NULL for metadata discovery. This describes the projection without
+executing caller SQL or proving that a particular bound value will convert.
+The [read](schemas/rpc.params.sql-execute.schema.json)
 rejects `multi_result: true` and `prefer_db_streaming: true`.
+
+Negotiate `sqlGuardedPagination: 1` with `sqlReadOnly: 1` for bound
+continuations. SQL Anywhere and SQL Server require both for managed
+protected pages. Select one unique, non-null ordering key explicitly,
+omit TOP and use `page` and `page_size` for the first request. SQL Anywhere
+uses TOP and START AT, SQL Server uses OFFSET and FETCH. Both request one
+extra row and can seek from the last key using a driver binding. The caller
+must ensure key uniqueness. Pages across separate transactions do not
+constitute a snapshot. PostgreSQL keeps its previous paging behavior for
+peers without the new extension.
+
+Return `next_cursor` unchanged in `options.cursor`. The agent authenticates
+the continuation against the agent ID and the request parameters outside
+`options`, including the token, SQL, database, bound values and any source
+or structure proof. A cursor expires after ten minutes or dispatcher restart.
+The signature protects integrity only. Keep cursors out of logs. Recheck
+the current authorization on every page. The hub owns publication, channel
+access and business filters. It must reject an unavailable capability and
+must never retry through unguarded SQL.
+
 Availability is conditional on the actual connection. Test the selected driver before rollout.
 The agent owns the wire limits of 1–1024 columns and 1–256 characters
 per name. Signed ODBC SQL types use `type_system: odbc`. Unknown types
@@ -922,6 +947,9 @@ acceptance are pending. Coverage uses simulated ODBC and RPC contract tests.
 
 For opt-in protected reads see [Guarded SELECT v1](#guarded-select-v1).
 When protection is not requested, omit `options.read_only`.
+With `sqlGuardedPagination: 1`, keep the SQL text, database, bound values,
+client token and source expectations identical on subsequent pages.
+Replace the initial page controls with the authenticated cursor.
 
 ```json
 {
@@ -1900,7 +1928,7 @@ e `reset_at` (ISO 8601 do fim da janela).
 opcional, `payload` com chaves sensiveis redigidas como `[REDACTED]`,
 `all_tables`, `all_views`, `global_permissions`, `all_permissions`,
 `is_revoked`, `rules` com `resource_type`, `resource`, `effect`, `read`,
-`update`, `delete`, `ddl`). Campos opcionais quando disponiveis: `token_id`
+`insert` (opcional), `update`, `delete`, `ddl`). Campos opcionais quando disponiveis: `token_id`
 (id do registro local ou `jti` do JWT), `issued_at`, `updated_at` (ISO 8601).
 `payload.database`, quando presente, oficializa uma restricao extra para
 `sql.execute` e `sql.executeBatch`: a request deve informar o mesmo `database`.
@@ -2199,6 +2227,9 @@ erros exclusivamente pelo envelope JSON-RPC v2.
 
 Negotiate [sqlReadOnly and sqlDescribeQuery](#guarded-select-v1) separately.
 Missing, boolean, fractional or unsupported versions grant neither mode.
+The optional extensions `sqlGuardedPagination` and `sqlDescribeQueryParams`
+also require integer 1 from both peers. Each supplements its respective
+base capability. Neither enables protected SQL independently.
 
 Exemplo de capacidades **anunciadas pelo agente** (alinhado a
 `ProtocolCapabilities.defaultCapabilities` quando `binaryPayload` esta ativo).
@@ -2420,6 +2451,26 @@ documento.
 [Guarded SELECT](#guarded-select-v1) requires a live policy lookup on both
 sides of the database operation, even when ordinary token checks are optional.
 Neither cached decisions nor in-flight policy lookups can replace these checks.
+
+### Insert and update permissions
+
+Global permissions and resource rules support separate `insert` and `update`
+booleans. When `insert` is absent, it inherits `update` to preserve existing
+grants and denials. Equal flags retain the legacy wire shape. For new
+credentials select each permission explicitly. A read-only credential must
+have both off. Do not issue split JWT policies to older agents that cannot
+interpret them. Local split policies use a versioned value in the existing
+storage field so older readers reject the policy. Upgrade before using
+split grants and reissue compatible policies before a downgrade.
+
+Rule file permissions use `insert` for insertion only, `update_only` for
+updates only and legacy `update` for both. INSERT with ON EXISTING UPDATE
+or ON CONFLICT DO UPDATE needs both permissions. MERGE requires update
+and the insert or delete permissions used by its actions. Write CTEs,
+SELECT INTO and OUTPUT INTO are refused because their write targets
+cannot be authorized as ordinary reads or single-target mutations.
+Atomic steps use the same permission checks. These grants do not
+enable SQL operations or authorize a dataset to write.
 
 ### Fluxo
 

@@ -175,6 +175,16 @@ immediately before commit; no authorization decision cache is used on this path.
 The maintenance gate drains admitted executions and refuses new work while closed.
 Legacy disconnect cancellation does not control these transaction handles.
 
+Each insert step checks the [insert permission](socket_communication_standard.md#insert-and-update-permissions).
+An explicit update-only grant cannot run it. Legacy policies with no
+insert field retain the previous behavior. In disposable PostgreSQL 17.12
+and SQL Server 2022 CU27 checks with odbc_fast 5.3.1, a two-insert plan
+committed both rows. A constraint failure on the second step of a new plan
+rolled back both writes. Duplicate submissions returned the existing
+execution IDs without opening another transaction. The checks used a
+synthetic policy and an in-memory journal. Restart recovery and SQL Anywhere
+require separate evidence.
+
 Up to 32 real SQL statements execute in order. Bindings are typed scalars or
 declared outputs from earlier steps. Integer/decimal strings preserve precision;
 binary floating-point outputs cannot silently satisfy a decimal contract. Scalar

@@ -123,6 +123,7 @@ ORDER BY column_ordinal''';
   Future<QueryResponse> postgresColumns(
     QueryRequest request,
     DescribePrepared prepare,
+    String statement,
   ) async {
     final budget = remaining().inMilliseconds;
     if (budget <= 0) throw ValidationFailure('Description budget exhausted.');
@@ -135,20 +136,20 @@ ORDER BY column_ordinal''';
       throw ValidationFailure('Could not confirm PostgreSQL description timeout.');
     }
     remaining();
-    final columns = await prepare(id, request.query);
+    final columns = await prepare(id, statement);
     remaining();
     if (columns.length > SqlQueryGuard.maxColumns) throw ValidationFailure('Too many result columns.');
     return _response(request, [for (final column in columns) column.toWire()]);
   }
 
-  Future<QueryResponse> describe(QueryRequest request, String dialect) async {
+  Future<QueryResponse> describe(QueryRequest request, String dialect, String description) async {
     final statement = switch (dialect) {
       'mssql' => describeSql,
       'sybase' => anywhereSql,
       _ => throw ValidationFailure('Unsupported description engine.'),
     };
     remaining();
-    final raw = (await service.executeQueryNamed(id, statement, {'statement': request.query})).getOrThrow();
+    final raw = (await service.executeQueryNamed(id, statement, {'statement': description})).getOrThrow();
     remaining();
     if (!_complete(raw) ||
         raw.columns.length != (dialect == 'sybase' ? 9 : 10) ||

@@ -288,7 +288,9 @@ class ProtocolNegotiator implements IProtocolNegotiator {
 
     for (final extension in [
       'sqlReadOnly',
+      'sqlGuardedPagination',
       'sqlDescribeQuery',
+      'sqlDescribeQueryParams',
       'sourceDiscovery',
       'sourceIdentity',
       'sourceSchema',

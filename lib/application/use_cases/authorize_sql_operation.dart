@@ -493,6 +493,7 @@ class AuthorizeSqlOperation {
   String _operationLabel(SqlOperation operation) {
     return switch (operation) {
       SqlOperation.read => 'consultar',
+      SqlOperation.insert => 'inserir',
       SqlOperation.update => 'alterar',
       SqlOperation.delete => 'excluir',
       SqlOperation.ddl => 'executar DDL',

@@ -89,7 +89,9 @@ class ClientTokenRuleFileService {
         .map((rule) {
           final perms = [
             if (rule.canRead) 'read',
-            if (rule.canUpdate) 'update',
+            if (rule.canInsert && !rule.canUpdate) 'insert',
+            if (rule.canUpdate && rule.canInsert) 'update',
+            if (rule.canUpdate && !rule.canInsert) 'update_only',
             if (rule.canDelete) 'delete',
             if (rule.canDdl) 'ddl',
           ].join(',');

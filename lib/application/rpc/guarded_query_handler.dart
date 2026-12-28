@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:plug_agente/application/rpc/idempotency_fingerprint.dart';
 import 'package:plug_agente/application/rpc/sql_execute_result_mapper.dart';
 import 'package:plug_agente/application/rpc/sql_rpc_handler_support.dart';
 import 'package:plug_agente/application/rpc/sql_rpc_odbc_budget_runner.dart';
@@ -28,9 +33,52 @@ RpcResponse guardedQueryDenied(RpcRequest request) => RpcResponse.error(
   ),
 );
 
+/// Opaque to callers. The authenticated inner cursor can use either keyset
+/// or offset pagination. Restarting the dispatcher invalidates old pages.
+final class GuardedCursors {
+  GuardedCursors({DateTime Function()? now}) : _now = now ?? DateTime.now;
+  final DateTime Function() _now;
+  static final _random = Random.secure();
+  final _mac = Hmac(sha256, List.generate(32, (_) => _random.nextInt(256)));
+  static const _lifetime = Duration(minutes: 10);
+
+  String _signature(String body, String agent, Map<String, dynamic> params) {
+    final data = buildIdempotencyFingerprintForEnvelope({
+      'cursor': body,
+      'agent': agent,
+      'request': Map<String, dynamic>.of(params)..remove('options'),
+    });
+    return _mac.convert(utf8.encode(data)).toString();
+  }
+
+  String seal(String cursor, String agent, Map<String, dynamic> params) {
+    if (cursor.isEmpty || cursor.length > 16384) throw const FormatException('Invalid continuation size');
+    final body = 'g1.${_now().add(_lifetime).millisecondsSinceEpoch}.$cursor';
+    return '$body.${_signature(body, agent, params)}';
+  }
+
+  String? open(Object? value, String agent, Map<String, dynamic> params) {
+    if (value is! String || value.length > 16512) return null;
+    final parts = value.split('.');
+    if (parts.length != 4 ||
+        parts[0] != 'g1' ||
+        parts[3].length != 64 ||
+        (int.tryParse(parts[1]) ?? 0) <= _now().millisecondsSinceEpoch) {
+      return null;
+    }
+    final expected = _signature(value.substring(0, value.length - 65), agent, params);
+    var diff = 0;
+    for (var i = 0; i < expected.length; i++) {
+      diff |= expected.codeUnitAt(i) ^ parts[3].codeUnitAt(i);
+    }
+    return diff == 0 ? parts[2] : null;
+  }
+}
+
 /// No result cache, automatic streaming promotion, retry or legacy fallback.
 class GuardedQueryHandler {
-  const GuardedQueryHandler(this.support, this.budget, this.normalizer);
+  const GuardedQueryHandler(this.support, this.budget, this.normalizer, {this.cursors});
+  final GuardedCursors? cursors;
   final SqlRpcMethodHandlerSupport support;
   final SqlRpcOdbcBudgetRunner budget;
   final QueryNormalizerService normalizer;
@@ -101,19 +149,24 @@ class GuardedQueryHandler {
       }
       final normalized = await normalizer.normalizeAsync(response, sqlHandlingMode: query.sqlHandlingMode);
       final rows = truncateSqlResultRows(normalized.data, maxRows);
-      return RpcResponse.success(
-        id: request.id,
-        result: const SqlExecuteResultMapper().buildExecuteResultData(
-          normalized,
-          startedAt: query.timestamp,
-          finishedAt: normalized.timestamp,
-          limitedRows: rows,
-          wasTruncated: rows.length != normalized.data.length,
-          sqlHandlingMode: query.sqlHandlingMode,
-          effectiveMaxRows: maxRows,
-          verifiedSource: true,
-        ),
+      final data = const SqlExecuteResultMapper().buildExecuteResultData(
+        normalized,
+        startedAt: query.timestamp,
+        finishedAt: normalized.timestamp,
+        limitedRows: rows,
+        wasTruncated: rows.length != normalized.data.length,
+        sqlHandlingMode: query.sqlHandlingMode,
+        effectiveMaxRows: maxRows,
+        verifiedSource: true,
       );
+      if (data['pagination'] case final Map<String, dynamic> page when cursors != null) {
+        final params = request.params as Map<String, dynamic>;
+        if (page['next_cursor'] case final String next) {
+          page['next_cursor'] = cursors!.seal(next, query.agentId, params);
+        }
+        if (page.containsKey('current_cursor')) page['current_cursor'] = (params['options'] as Map)['cursor'];
+      }
+      return RpcResponse.success(id: request.id, result: data);
     } on Object catch (error) {
       AppLogger.warning('Guarded query refused (${error.runtimeType}).');
       return guardedQueryDenied(request);

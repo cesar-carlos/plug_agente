@@ -70,6 +70,7 @@ class ClientTokenSectionController {
   bool allTables = false;
   bool allViews = false;
   bool globalCanRead = false;
+  bool globalCanInsert = false;
   bool globalCanUpdate = false;
   bool globalCanDelete = false;
   bool globalCanDdl = false;
@@ -267,6 +268,7 @@ class ClientTokenSectionController {
                     resourceType: rule.resource.resourceType,
                     effect: rule.effect,
                     canRead: rule.permissions.canRead,
+                    canInsert: rule.permissions.canInsert,
                     canUpdate: rule.permissions.canUpdate,
                     canDelete: rule.permissions.canDelete,
                     canDdl: rule.permissions.canDdl,
@@ -278,6 +280,7 @@ class ClientTokenSectionController {
     allTables = baseToken?.allTables ?? false;
     allViews = baseToken?.allViews ?? false;
     globalCanRead = baseToken?.globalPermissions.canRead ?? false;
+    globalCanInsert = baseToken?.globalPermissions.canInsert ?? false;
     globalCanUpdate = baseToken?.globalPermissions.canUpdate ?? false;
     globalCanDelete = baseToken?.globalPermissions.canDelete ?? false;
     globalCanDdl = baseToken?.globalPermissions.canDdl ?? false;
@@ -474,6 +477,7 @@ class ClientTokenSectionController {
     allTables = false;
     allViews = false;
     globalCanRead = false;
+    globalCanInsert = false;
     globalCanUpdate = false;
     globalCanDelete = false;
     globalCanDdl = false;
@@ -510,6 +514,7 @@ class ClientTokenSectionController {
 
     return ClientPermissionSet(
       canRead: globalCanRead,
+      canInsert: globalCanInsert,
       canUpdate: globalCanUpdate,
       canDelete: globalCanDelete,
       canDdl: globalCanDdl,
@@ -535,6 +540,7 @@ class ClientTokenSectionController {
           ),
           permissions: ClientPermissionSet(
             canRead: draft.canRead,
+            canInsert: draft.canInsert,
             canUpdate: draft.canUpdate,
             canDelete: draft.canDelete,
             canDdl: draft.canDdl,

@@ -8931,6 +8931,12 @@ abstract class AppLocalizations {
   /// **'Read'**
   String get ctPermissionRead;
 
+  /// No description provided for @ctPermissionInsert.
+  ///
+  /// In en, this message translates to:
+  /// **'Insert'**
+  String get ctPermissionInsert;
+
   /// No description provided for @ctPermissionUpdate.
   ///
   /// In en, this message translates to:

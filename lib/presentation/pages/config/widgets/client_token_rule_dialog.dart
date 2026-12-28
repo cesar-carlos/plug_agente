@@ -77,6 +77,7 @@ class _ClientTokenRuleOverlayState extends State<_ClientTokenRuleOverlay> {
   late DatabaseResourceType _resourceType;
   late ClientTokenRuleEffect _effect;
   late bool _canRead;
+  late bool _canInsert;
   late bool _canUpdate;
   late bool _canDelete;
   late bool _canDdl;
@@ -112,6 +113,7 @@ class _ClientTokenRuleOverlayState extends State<_ClientTokenRuleOverlay> {
     _resourceType = initial?.resourceType ?? DatabaseResourceType.table;
     _effect = initial?.effect ?? ClientTokenRuleEffect.allow;
     _canRead = initial?.canRead ?? true;
+    _canInsert = initial?.canInsert ?? false;
     _canUpdate = initial?.canUpdate ?? false;
     _canDelete = initial?.canDelete ?? false;
     _canDdl = initial?.canDdl ?? false;
@@ -163,7 +165,7 @@ class _ClientTokenRuleOverlayState extends State<_ClientTokenRuleOverlay> {
       setState(() => _formError = l10n.ctErrorRuleResourceRequired);
       return;
     }
-    if (!(_canRead || _canUpdate || _canDelete || _canDdl)) {
+    if (!(_canRead || _canInsert || _canUpdate || _canDelete || _canDdl)) {
       setState(() => _formError = l10n.ctErrorRulePermissionRequired);
       return;
     }
@@ -173,6 +175,7 @@ class _ClientTokenRuleOverlayState extends State<_ClientTokenRuleOverlay> {
       defaultType: _resourceType,
       defaultEffect: _effect,
       defaultCanRead: _canRead,
+      defaultCanInsert: _canInsert,
       defaultCanUpdate: _canUpdate,
       defaultCanDelete: _canDelete,
       defaultCanDdl: _canDdl,
@@ -256,6 +259,7 @@ class _ClientTokenRuleOverlayState extends State<_ClientTokenRuleOverlay> {
         defaultType: _resourceType,
         defaultEffect: _effect,
         defaultCanRead: _canRead,
+        defaultCanInsert: _canInsert,
         defaultCanUpdate: _canUpdate,
         defaultCanDelete: _canDelete,
         defaultCanDdl: _canDdl,
@@ -382,6 +386,11 @@ class _ClientTokenRuleOverlayState extends State<_ClientTokenRuleOverlay> {
                     label: l10n.ctPermissionRead,
                     value: _canRead,
                     onChanged: (v) => _onPermissionChanged(() => _canRead = v),
+                  ),
+                  ClientTokenPermissionToggle(
+                    label: l10n.ctPermissionInsert,
+                    value: _canInsert,
+                    onChanged: (v) => _onPermissionChanged(() => _canInsert = v),
                   ),
                   ClientTokenPermissionToggle(
                     label: l10n.ctPermissionUpdate,

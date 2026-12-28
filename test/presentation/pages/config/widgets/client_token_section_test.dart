@@ -970,6 +970,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(ptL10n.ctButtonImportRules), findsNothing);
+        await tester.ensureVisible(find.text(ptL10n.ctPermissionInsert));
+        await tester.tap(find.text(ptL10n.ctPermissionInsert));
+        await tester.pumpAndSettle();
         expect(find.text(ptL10n.ctButtonAddRule), findsNothing);
         expect(find.text(ptL10n.ctButtonExportRules), findsNothing);
         expect(find.text('dbo.clientes'), findsNothing);
@@ -986,6 +989,7 @@ void main() {
                 as ClientTokenCreateRequest;
         expect(captured.rules, isEmpty);
         expect(captured.globalPermissions.canRead, isTrue);
+        expect(captured.globalPermissions.canInsert, isTrue);
         expect(captured.globalPermissions.canUpdate, isFalse);
         expect(captured.globalPermissions.canDelete, isFalse);
         expect(captured.globalPermissions.canDdl, isFalse);

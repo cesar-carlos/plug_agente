@@ -30,9 +30,16 @@ class OdbcVerifiedQuery {
     if ((expected == null && (protection == null || request.expectedStructure != null)) ||
         protection != null &&
             (config.agentId.isEmpty || config.agentId != request.agentId || !GuardedSelect.accepts(request.query)) ||
-        describe &&
-            (request.parameters?.isNotEmpty == true || request.query.contains(':') || request.pagination != null)) {
+        describe && request.pagination != null) {
       return Failure(ValidationFailure('Unsupported guarded query.'));
+    }
+    String? description;
+    if (describe) {
+      try {
+        description = RestrictedRead.descriptionSql(request.query, request.parameters);
+      } on ValidationFailure catch (error) {
+        return Failure(error);
+      }
     }
     if (request.expectMultipleResults || !SqlValidator.isReadOnlyQuery(request.query)) {
       return Failure(ValidationFailure('Verified query requires a single read-only result.'));
@@ -57,11 +64,11 @@ class OdbcVerifiedQuery {
               restrictedUser != config.username ||
               restrictedUser!.isEmpty ||
               requiredDialect != proof.dialect ||
-              request.pagination != null ||
+              (request.pagination != null && !request.guardedPagination) ||
               request.preserveSql) {
             throw ValidationFailure('Restricted reader required.');
           }
-          plan = RestrictedRead.parse(request.query, proof.dialect, request.parameters);
+          plan = RestrictedRead.parse(request.query, proof.dialect, request.parameters, pagination: request.pagination);
         }
         final guard = OdbcGuardedQuery(sessions.service, id, remaining);
         Future<QueryResponse> run() async {
@@ -86,8 +93,8 @@ class OdbcVerifiedQuery {
 
           if (describe) {
             final response = proof.dialect == 'postgres'
-                ? await guard.postgresColumns(request, metadata!.describe)
-                : await guard.describe(request, proof.dialect);
+                ? await guard.postgresColumns(request, metadata!.describe, description!)
+                : await guard.describe(request, proof.dialect, description!);
             await confirmSource();
             return response;
           }
@@ -110,12 +117,12 @@ class OdbcVerifiedQuery {
           );
           final invalid = OdbcGatewayQueryPreparation.validatePaginationForDatabase(request, db.databaseType);
           if (invalid != null) throw invalid;
-          final prepared = OdbcGatewayQueryPreparation.prepareQueryExecution(request, db);
+          final prepared = plan == null ? OdbcGatewayQueryPreparation.prepareQueryExecution(request, db) : null;
           remaining();
           final executed = await sessions.service.executeQueryNamed(
             id,
-            plan?.sql ?? prepared.sql,
-            prepared.parameters ?? const {},
+            plan?.sql ?? prepared!.sql,
+            plan?.bindings ?? prepared?.parameters ?? const {},
           );
           if (executed.isError()) {
             throw OdbcFailureMapper.mapQueryError(executed.exceptionOrNull()!, operation: 'query');

@@ -340,7 +340,7 @@ class AuthorizationPolicyResolver implements ILiveAuthorizationPolicyResolver {
     _validateOptionalFields<bool>(policyJson, const ['all_tables', 'all_views', 'all_permissions', 'is_revoked']);
     _validateOptionalFields<Map<String, dynamic>>(policyJson, const ['payload']);
     _validateOptionalFields<String>(payload, const ['jti']);
-    const permissionFields = ['read', 'update', 'delete', 'ddl'];
+    const permissionFields = ['read', 'insert', 'update', 'delete', 'ddl'];
     if (rawPermissions is Map<String, dynamic>) {
       _validateOptionalFields<bool>(rawPermissions, permissionFields);
     }

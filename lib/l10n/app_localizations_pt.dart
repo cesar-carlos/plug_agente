@@ -4813,6 +4813,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get ctPermissionRead => 'Read';
 
   @override
+  String get ctPermissionInsert => 'Insert';
+
+  @override
   String get ctPermissionUpdate => 'Update';
 
   @override

@@ -29,7 +29,7 @@ class ClientTokenRule {
     if (json['resource'] != null && json['resource'] is! String) {
       throw const FormatException('Invalid token rule resource');
     }
-    for (final field in ['read', 'update', 'delete', 'ddl']) {
+    for (final field in ['read', 'insert', 'update', 'delete', 'ddl']) {
       if (json[field] != null && json[field] is! bool) throw const FormatException('Invalid token rule permission');
     }
     return ClientTokenRule(

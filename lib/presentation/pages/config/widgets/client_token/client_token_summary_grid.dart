@@ -57,6 +57,7 @@ class ClientTokenSummaryGrid extends StatelessWidget {
   ) {
     final labels = <String>[
       if (permissions.canRead) l10n.ctPermissionRead,
+      if (permissions.canInsert) l10n.ctPermissionInsert,
       if (permissions.canUpdate) l10n.ctPermissionUpdate,
       if (permissions.canDelete) l10n.ctPermissionDelete,
       if (permissions.canDdl) l10n.ctPermissionDdl,

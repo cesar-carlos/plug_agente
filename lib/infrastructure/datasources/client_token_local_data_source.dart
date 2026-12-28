@@ -311,10 +311,8 @@ class ClientTokenLocalDataSource {
       allTables: Value(token.allTables),
       allViews: Value(token.allViews),
       allPermissions: Value(token.allPermissions),
-      globalPermissionsJson: Value(jsonEncode(token.globalPermissions.toJson())),
-      rulesJson: Value(
-        jsonEncode(token.rules.map((rule) => rule.toJson()).toList()),
-      ),
+      globalPermissionsJson: Value(encodePermissions(token.globalPermissions)),
+      rulesJson: Value(encodeRules(token.rules)),
       syncedAt: syncedAt,
       tokenHash: Value(tokenHash),
     );
@@ -337,17 +335,46 @@ class ClientTokenLocalDataSource {
     return decoded;
   }
 
+  // Older agents require a boolean update field. Make split grants unreadable
+  // on downgrade instead of silently authorizing both effects (including denies).
+  static Map<String, dynamic> _forStorage(Map<String, dynamic> json) {
+    if (json.containsKey('insert')) {
+      json['update'] = {'version': 2, 'insert': json.remove('insert'), 'update': json['update']};
+    }
+    return json;
+  }
+
+  static String encodePermissions(ClientPermissionSet permissions) => jsonEncode(_forStorage(permissions.toJson()));
+  static String encodeRules(List<ClientTokenRule> rules) =>
+      jsonEncode(rules.map((rule) => _forStorage(rule.toJson())).toList());
+
+  static Map<String, dynamic> _fromStorage(Map<String, dynamic> json) {
+    if (json['update'] case final Map<String, dynamic> split) {
+      if (split.length != 3 ||
+          split['version'] is! int ||
+          split['version'] != 2 ||
+          split['insert'] is! bool ||
+          split['update'] is! bool ||
+          json.containsKey('insert')) {
+        throw const FormatException('Invalid stored write permissions');
+      }
+      json['insert'] = split['insert'];
+      json['update'] = split['update'];
+    }
+    return json;
+  }
+
   List<ClientTokenRule> _decodeRules(String rulesJson) {
     final decoded = _decodeJson(rulesJson);
     if (decoded is! List || decoded.any((rule) => rule is! Map<String, dynamic>)) {
       throw const FormatException('Invalid token rules');
     }
-    return decoded.cast<Map<String, dynamic>>().map(ClientTokenRule.fromJson).toList();
+    return decoded.cast<Map<String, dynamic>>().map(_fromStorage).map(ClientTokenRule.fromJson).toList();
   }
 
   ClientPermissionSet _decodeGlobalPermissions(String globalPermissionsJson) {
     final decoded = _decodeJson(globalPermissionsJson);
     if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid token permissions');
-    return ClientPermissionSet.fromJson(decoded);
+    return ClientPermissionSet.fromJson(_fromStorage(decoded));
   }
 }

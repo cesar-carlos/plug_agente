@@ -645,6 +645,41 @@ INNER JOIN Cliente c ON c.CodCliente = cr.CodCliente
       );
     });
 
+    for (final global in [false, true]) {
+      for (final insert in [true, false]) {
+        test('separate insert=$insert and update on global=$global survives cached decisions', () async {
+          final grants = {'read': true, 'insert': insert, 'update': !insert};
+          final policy = ClientTokenPolicy.fromJson({
+            'client_id': 'test',
+            'all_tables': global,
+            if (global)
+              'global_permissions': grants
+            else
+              'rules': [
+                {'resource': 'dbo.sales', 'resource_type': 'table', ...grants},
+              ],
+          });
+          when(() => resolver.resolvePolicy(any())).thenAnswer((_) async => Success(policy));
+          Future<bool> allowed(String sql) async => (await useCase.call(token: 'restricted', sql: sql)).isSuccess();
+          for (var repeat = 0; repeat < 2; repeat++) {
+            expect(await allowed('INSERT INTO dbo.sales (id) VALUES (7)'), insert);
+            expect(await allowed('UPDATE dbo.sales SET n = 4 WHERE id = 7'), !insert);
+            expect(await allowed('DELETE FROM dbo.sales WHERE id = 7'), isFalse);
+            expect(await allowed('INSERT INTO dbo.sales (id) ON EXISTING UPDATE VALUES (7)'), isFalse);
+            expect(
+              await allowed('INSERT INTO dbo.sales (id) VALUES (7) ON CONFLICT (id) DO UPDATE SET n = 1'),
+              isFalse,
+            );
+            expect(
+              await allowed(
+                'MERGE INTO dbo.sales t USING dbo.sales s ON t.id=s.id WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)',
+              ),
+              isFalse,
+            );
+          }
+        });
+      }
+    }
     test('should authorize INSERT SELECT when global scope grants update and read', () async {
       when(
         () => resolver.resolvePolicy(any()),

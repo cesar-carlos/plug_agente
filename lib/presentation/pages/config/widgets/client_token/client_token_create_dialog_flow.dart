@@ -105,6 +105,7 @@ Future<ClientTokenSubmitFeedback?> showClientTokenCreateDialog({
                           allTables: controller.allTables,
                           allViews: controller.allViews,
                           globalCanRead: controller.globalCanRead,
+                          globalCanInsert: controller.globalCanInsert,
                           globalCanUpdate: controller.globalCanUpdate,
                           globalCanDelete: controller.globalCanDelete,
                           globalCanDdl: controller.globalCanDdl,
@@ -121,6 +122,10 @@ Future<ClientTokenSubmitFeedback?> showClientTokenCreateDialog({
                           },
                           onToggleGlobalRead: (value) {
                             controller.globalCanRead = value;
+                            controller.notifyCreateTokenDialogChanged();
+                          },
+                          onToggleGlobalInsert: (value) {
+                            controller.globalCanInsert = value;
                             controller.notifyCreateTokenDialogChanged();
                           },
                           onToggleGlobalUpdate: (value) {

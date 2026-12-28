@@ -39,6 +39,16 @@ void main() {
       canDdl: false,
     );
 
+    test('imports separate grants and keeps legacy update as insert plus update', () async {
+      final serialized = service.serializeRules([
+        rule,
+        rule.copyWith(canInsert: false),
+        rule.copyWith(canInsert: true, canUpdate: false),
+      ]);
+      final result =
+          await service.importFromFile(fileWith('split.txt', serialized).path) as ClientTokenRuleImportLoaded;
+      expect(result.drafts.map((r) => (r.canInsert, r.canUpdate)), [(true, true), (false, true), (true, false)]);
+    });
     test('should serialize rules into the strict line format', () {
       final serialized = service.serializeRules([rule]);
 

@@ -109,35 +109,35 @@ INNER JOIN Cliente c ON c.CodCliente = cr.CodCliente
       }, (_) => fail('Expected success'));
     });
 
-    test('should classify INSERT SELECT target as update and source as read', () {
+    test('should classify INSERT SELECT target as insert and source as read', () {
       final result = classifier.classify(
         'INSERT INTO dbo.target (id) SELECT id FROM dbo.source',
       );
 
       expect(result.isSuccess(), isTrue);
       result.fold((value) {
-        expect(value.operation, equals(SqlOperation.update));
+        expect(value.operation, equals(SqlOperation.insert));
         expect(
           _operationByName(value.resources),
           equals({
-            'dbo.target': SqlOperation.update,
+            'dbo.target': SqlOperation.insert,
             'dbo.source': SqlOperation.read,
           }),
         );
       }, (_) => fail('Expected success'));
     });
 
-    test('should classify INSERT VALUES with only the target as update', () {
+    test('should classify INSERT VALUES with only the target as insert', () {
       final result = classifier.classify(
         "INSERT INTO dbo.target (name) VALUES ('x')",
       );
 
       expect(result.isSuccess(), isTrue);
       result.fold((value) {
-        expect(value.operation, equals(SqlOperation.update));
+        expect(value.operation, equals(SqlOperation.insert));
         expect(
           _operationByName(value.resources),
-          equals({'dbo.target': SqlOperation.update}),
+          equals({'dbo.target': SqlOperation.insert}),
         );
       }, (_) => fail('Expected success'));
     });
@@ -158,6 +158,19 @@ INNER JOIN Cliente c ON c.CodCliente = cr.CodCliente
           }),
         );
       }, (_) => fail('Expected success'));
+    });
+
+    test('refuses unclassified writes to a secondary destination', () {
+      for (final sql in [
+        'SELECT id INTO dbo.archive FROM dbo.sales',
+        'UPDATE dbo.sales SET x=1 OUTPUT inserted.id INTO dbo.archive WHERE id=1',
+        'DELETE FROM dbo.sales OUTPUT deleted.id INTO dbo.archive WHERE id=1',
+        'WITH a AS (SELECT id FROM dbo.sales) INSERT INTO dbo.archive SELECT id FROM a',
+      ]) {
+        expect(classifier.classify(sql).isError(), isTrue, reason: sql);
+      }
+      expect(classifier.classify("SELECT 'into' AS label FROM dbo.sales").isSuccess(), isTrue);
+      expect(classifier.classify('UPDATE dbo.sales SET x=1 OUTPUT inserted.id WHERE id=1').isSuccess(), isTrue);
     });
 
     test('should classify MERGE USING source as read', () {

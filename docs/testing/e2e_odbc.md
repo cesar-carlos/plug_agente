@@ -53,6 +53,42 @@ Exija um único Parse, sem Bind, Execute ou consulta simples. Use o SELECT
 de `plug_probe` como controle positivo de execução. Os comandos de verificação
 de sessão são esperados. Descarte banco, DSN e credenciais ao terminar.
 
+### Guarded pages and named filters
+
+For the optional second scenario in the same test, set
+`RUN_GUARDED_SALES_FIXTURE=true` alongside the description flag. Grant
+the disposable reader SELECT on the following synthetic table as well.
+
+```sql
+CREATE TABLE public.plug_sales_fixture (
+  id integer PRIMARY KEY, company integer, branch integer, sale_date date,
+  amount numeric(10,2) DEFAULT 10,
+  large_id bigint DEFAULT 9007199254740993,
+  exact_amount numeric(25,6) DEFAULT 1234567890123456789.123456
+);
+INSERT INTO public.plug_sales_fixture (id, company, branch, sale_date)
+SELECT n, 1, 3, CASE WHEN n <= 1000 THEN DATE '2026-12-01' ELSE DATE '2026-12-31' END
+FROM generate_series(1, 2501) n;
+INSERT INTO public.plug_sales_fixture (id, company, branch, sale_date) VALUES
+  (2502, 1, 9, '2026-12-20'), (2503, 1, 3, '2026-11-30'),
+  (2504, 1, 3, '2027-01-01'), (2505, 2, 3, '2026-12-20');
+```
+
+Expect 1,000 + 1,000 + 501 distinct keys, exact decimal and large integer
+strings, metadata for zero rows, no continuation at the exact size and
+rejection of a changed branch before opening another connection. Check the
+metadata statement separately from the intentional page reads.
+
+Local checks with odbc_fast 5.3.1 used disposable PostgreSQL 17.12 and
+SQL Server 2022 CU27 instances. Separate checks used the hub's sales
+projection and filters, an explicit `expectedSource` from each instance
+and no `max_rows` override. Both returned 2,501 distinct keys and a total
+of 25,010.00 in three pages. SQL Server used a separate restricted reader.
+SQL Anywhere SQL generation and permission probes were
+tested with simulated connections only. Repeat on a provisioned 16/17
+instance before claiming driver compatibility. These checks do not cover
+a Power BI refresh or grant deployment acceptance.
+
 Na validação local com PostgreSQL 17, psqlODBC Unicode 18.00.0010 x64 e
 `odbc_fast` 5.2.0, o log registrou um Parse para a descrição, sem execução,
 e uma execução para o controle. O teste verificou os metadados, a recusa

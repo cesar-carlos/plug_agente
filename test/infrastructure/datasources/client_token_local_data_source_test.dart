@@ -71,6 +71,45 @@ void main() {
       );
     }
 
+    test('split writes round trip in Drift, old boolean readers cannot broaden permissions', () async {
+      final db = AppDatabase(executor: NativeDatabase.memory());
+      addTearDown(db.close);
+      final ds = ClientTokenLocalDataSource(db);
+      const insert = ClientPermissionSet(canRead: false, canInsert: true, canUpdate: false, canDelete: false);
+      const update = ClientPermissionSet(canRead: false, canInsert: false, canUpdate: true, canDelete: false);
+      for (final permission in [insert, update]) {
+        final id = permission.canInsert ? 'insert' : 'update';
+        final summary = ClientTokenSummary(
+          id: id,
+          clientId: 'client',
+          createdAt: DateTime.utc(2026),
+          isRevoked: false,
+          allTables: true,
+          allViews: false,
+          globalPermissions: permission,
+          rules: [
+            ClientTokenRule(
+              resource: const DatabaseResource(name: 'dbo.target', resourceType: DatabaseResourceType.table),
+              permissions: permission,
+              effect: ClientTokenRuleEffect.deny,
+            ),
+          ],
+        );
+        await insertSummary(ds, summary: summary, tokenHash: 'hash-$id');
+        final stored = (await ds.findRowById(id))!;
+        final encoded = jsonDecode(stored.globalPermissionsJson) as Map<String, dynamic>;
+        final rule = (jsonDecode(stored.rulesJson) as List<dynamic>).single as Map<String, dynamic>;
+        expect(encoded['update'], isA<Map<String, dynamic>>());
+        expect(rule['update'], isA<Map<String, dynamic>>());
+        final loaded = ds.mapRowToSummaryWithoutTokenValue(stored);
+        expect(loaded.globalPermissions, permission);
+        expect(loaded.rules.single.permissions, permission);
+        expect(loaded.rules.single.effect, ClientTokenRuleEffect.deny);
+        expect(ClientPermissionSet.fromJson(permission.toJson()), permission);
+      }
+      expect(ClientPermissionSet.fromJson({'update': true}).canInsert, isTrue);
+      expect(() => ClientPermissionSet.fromJson({'insert': null, 'update': true}), throwsFormatException);
+    });
     test('insertToken and findRowById round-trip persisted columns', () async {
       final db = AppDatabase(executor: NativeDatabase.memory());
       addTearDown(db.close);

@@ -165,6 +165,31 @@ void main() {
       ).called(1);
       verifyNever(() => native.executeQueryNamed(id, select, any()));
     });
+    test('SQL Anywhere describes bound filters without passing values to the metadata engine', () async {
+      anywhere();
+      const raw = 'SELECT amount FROM app.sales WHERE company = :company AND branch = :branch ORDER BY amount';
+      const shaped = 'SELECT amount FROM app.sales WHERE company = NULL AND branch = NULL ORDER BY amount';
+      when(() => native.executeQueryNamed(id, OdbcGuardedQuery.anywhereSql, {'statement': shaped})).thenAnswer(
+        (_) async => Success(
+          odbc.QueryResult(
+            columns: List.filled(9, 'c'),
+            rowCount: 1,
+            rows: const [
+              [1, 'amount', 'numeric(25,6)', 'numeric', 0, 25, 6, 0, 1],
+            ],
+          ),
+        ),
+      );
+      final result = (await run(
+        QueryProtection.describe,
+        sql: raw,
+        params: {'company': 1, 'branch': "x'; DROP"},
+      )).getOrThrow();
+      expect(result.columnMetadata!.single['precision'], 25);
+      expect(result.columnMetadata!.single['scale'], 6);
+      verifyNever(() => native.executeQueryNamed(id, raw, any()));
+      verifyNever(() => native.executeQueryNamed(id, shaped, any()));
+    });
     test('SQL Anywhere rejects added keys, partial rows and unprovisioned sources', () async {
       for (final row in [
         [1, 'a', 'int', 'int', 0, 4, 0, 1, 1],
@@ -219,7 +244,62 @@ void main() {
       }
     });
     for (final dialect in ['sybase', 'mssql']) {
-      for (final outcome in ['ok', 'permissions', 'role', 'drift', 'rollback']) {
+      test('$dialect binds company, branch and half-open dates without arbitrary predicates', () {
+        const sql =
+            'SELECT id, amount FROM app.sales WHERE company = :company AND branch = :branch '
+            'AND sale_date >= :start AND sale_date < :end ORDER BY id';
+        const values = {'company': 1, 'branch': 3, 'start': '2026-12-01', 'end': '2027-01-01'};
+        final plan = RestrictedRead.parse(sql, dialect, values);
+        expect(plan.sql, contains(dialect == 'sybase' ? '"sale_date" >= :start' : '[sale_date] >= :start'));
+        expect(plan.sql, isNot(contains('2026-12-01')));
+        for (final invalid in [
+          sql.replaceFirst(' AND ', ' OR '),
+          sql.replaceFirst(':company', ':branch'),
+          sql.replaceFirst('branch = :branch', '1 = 1'),
+          sql.replaceFirst('id, amount', 'id, nextval()'),
+          '$sql; COMMIT',
+        ]) {
+          expect(() => RestrictedRead.parse(invalid, dialect, values), throwsA(isA<domain.ValidationFailure>()));
+        }
+        expect(
+          () => RestrictedRead.parse(sql, dialect, {...values, 'extra': 1}),
+          throwsA(isA<domain.ValidationFailure>()),
+        );
+      });
+      test('$dialect pages only projected keys, binds the continuation without SQL interpolation', () {
+        const sql = 'SELECT id AS sale, amount FROM app.sales WHERE company = :company ORDER BY sale DESC';
+        const values = {'company': 1};
+        const order = [QueryPaginationOrderTerm(expression: 'sale', lookupKey: 'sale', descending: true)];
+        const first = QueryPaginationRequest(page: 1, pageSize: 1000, orderBy: order);
+        final page = RestrictedRead.parse(sql, dialect, values, pagination: first);
+        final asa = dialect == 'sybase';
+        expect(page.sql, contains(asa ? 'TOP 1001 START AT 1' : 'OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY'));
+        const key = "a'c";
+        const next = QueryPaginationRequest(
+          page: 2,
+          pageSize: 1000,
+          orderBy: order,
+          cursor: 'a',
+          queryHash: 'b',
+          lastRowValues: [key],
+        );
+        final continuation = RestrictedRead.parse(sql, dialect, values, pagination: next);
+        expect(continuation.sql, contains(asa ? '"id" < :plug_guarded_key' : '[id] < :plug_guarded_key'));
+        expect(continuation.sql, isNot(contains(key)));
+        expect(continuation.bindings, {'company': 1, 'plug_guarded_key': key});
+        for (final invalid in [
+          sql.replaceFirst(' AS sale', ''),
+          sql.replaceFirst('SELECT', 'SELECT TOP 1'),
+          sql.replaceFirst(' DESC', ''),
+          sql.replaceFirst('amount', 'amount AS sale'),
+        ]) {
+          expect(
+            () => RestrictedRead.parse(invalid, dialect, values, pagination: first),
+            throwsA(isA<domain.ValidationFailure>()),
+          );
+        }
+      });
+      for (final outcome in ['ok', 'permissions', 'role', 'drift', 'rollback', 'page', 'unnegotiated']) {
         if (dialect == 'mssql' && outcome == 'role') continue;
         test('restricted reader $dialect $outcome', () async {
           final asa = dialect == 'sybase';
@@ -263,20 +343,38 @@ void main() {
               ),
             );
           });
-          const raw = 'SELECT TOP 1 1 AS plug_probe FROM app.orders';
-          final compiled = asa
+          final paged = outcome == 'page' || outcome == 'unnegotiated';
+          final raw = paged
+              ? 'SELECT id FROM app.orders WHERE company = :x AND branch = :y ORDER BY id'
+              : 'SELECT TOP 1 1 AS plug_probe FROM app.orders';
+          final compiled = paged
+              ? (asa
+                    ? 'SELECT TOP 2 START AT 1 "id" FROM "app"."orders" WHERE "company" = :x AND "branch" = :y ORDER BY "id" ASC'
+                    : 'SELECT [id] FROM [app].[orders] WHERE [company] = :x AND [branch] = :y ORDER BY [id] ASC OFFSET 0 ROWS FETCH NEXT 2 ROWS ONLY')
+              : asa
               ? 'SELECT TOP 1 1 AS plug_probe FROM "app"."orders"'
               : 'SELECT TOP 1 1 AS plug_probe FROM [app].[orders]';
           when(() => native.executeQueryNamed(id, compiled, any())).thenAnswer(
-            (_) async => const Success(
-              odbc.QueryResult(
-                columns: ['plug_probe'],
-                rows: [
-                  [1],
-                ],
-                rowCount: 1,
-              ),
-            ),
+            (_) async => paged
+                ? const Success(
+                    odbc.QueryResult(
+                      columns: ['id'],
+                      rows: [
+                        [7],
+                        [8],
+                      ],
+                      rowCount: 2,
+                    ),
+                  )
+                : const Success(
+                    odbc.QueryResult(
+                      columns: ['plug_probe'],
+                      rows: [
+                        [1],
+                      ],
+                      rowCount: 1,
+                    ),
+                  ),
           );
           final result = await query.execute(
             QueryRequest(
@@ -284,13 +382,33 @@ void main() {
               agentId: 'agent',
               timestamp: DateTime.utc(2026),
               query: raw,
+              parameters: paged ? const {'x': 1, 'y': 3} : null,
+              guardedPagination: outcome == 'page',
+              pagination: paged
+                  ? const QueryPaginationRequest(
+                      page: 1,
+                      pageSize: 1,
+                      queryHash: 'hash',
+                      orderBy: [QueryPaginationOrderTerm(expression: 'id', lookupKey: 'id')],
+                    )
+                  : null,
               protection: QueryProtection.readOnly,
             ),
             reader,
             db,
             const Duration(seconds: 3),
           );
-          if (outcome == 'ok') {
+          if (outcome == 'unnegotiated') {
+            expect(result.isError(), isTrue);
+            verifyNever(() => native.executeQueryNamed(id, compiled, any()));
+            return;
+          }
+          if (paged) {
+            expect(result.getOrThrow().data, [
+              {'id': 7},
+            ]);
+            expect(QueryPaginationCursor.fromToken(result.getOrThrow().pagination!.nextCursor!).lastRowValues, [7]);
+          } else if (outcome == 'ok') {
             expect(result.getOrThrow().data, [
               {'plug_probe': 1},
             ]);

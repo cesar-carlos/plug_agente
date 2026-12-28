@@ -63,6 +63,11 @@ sem apagar treinamento, reescrever snapshots ou importar cadastros legados.
 [Guarded SELECT](socket_communication_standard.md#guarded-select-v1) compares
 physical identity before and after each operation even without a caller hash.
 It also verifies any supplied identity or structure on that same session.
+Include `expectedSource` on every guarded page to pin the target across
+connections. A negotiated `sqlGuardedPagination` cursor binds that proof
+and any supplied structure to the original request. Without an explicit
+proof, checking each individual connection cannot establish continuity
+across different physical databases.
 For SQL Anywhere and SQL Server reads, the dedicated login must also see
 the source marker or identity metadata. On that session, the agent checks
 the reader's permissions, local table ID and database mode before and

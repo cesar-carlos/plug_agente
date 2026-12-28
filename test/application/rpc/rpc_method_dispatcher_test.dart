@@ -733,6 +733,36 @@ void main() {
       expect(payload['api_token'], equals('[REDACTED]'));
     });
 
+    test('client_token.getPolicy keeps update-only grants explicit', () async {
+      when(() => mockFeatureFlags.enableClientTokenAuthorization).thenReturn(true);
+      when(() => mockGetClientTokenPolicy.call(any())).thenAnswer(
+        (_) async => const Success(
+          ClientTokenPolicy(
+            clientId: 'hub-client',
+            allTables: true,
+            allViews: false,
+            globalPermissions: ClientPermissionSet(canRead: false, canInsert: false, canUpdate: true, canDelete: false),
+            rules: [],
+          ),
+        ),
+      );
+      const request = RpcRequest(
+        jsonrpc: '2.0',
+        method: 'client_token.getPolicy',
+        id: 'split-policy',
+        params: {'client_token': 'opaque'},
+      );
+      final response = await dispatcher.dispatch(request, 'agent-1', clientToken: 'opaque');
+      final result = response.result! as Map<String, dynamic>;
+      expect(result['global_permissions'], {
+        'read': false,
+        'insert': false,
+        'update': true,
+        'delete': false,
+        'ddl': false,
+      });
+    });
+
     test('should rate limit client_token.getPolicy per agent and credential', () async {
       when(
         () => mockFeatureFlags.enableClientTokenAuthorization,
@@ -1011,18 +1041,20 @@ void main() {
       var checks = 0;
       var revoke = false;
       var leak = false;
+      var page = false;
       late List<QueryRequest> calls;
       setUp(() {
         checks = 0;
         revoke = false;
         leak = false;
+        page = false;
         calls = [];
         when(() => mockFeatureFlags.enableSqlReadOnly).thenReturn(true);
         when(() => mockFeatureFlags.enableSqlDescribeQuery).thenReturn(true);
         when(
           () => mockAuthorize(
             token: 'test',
-            sql: 'SELECT id FROM fixture',
+            sql: any(named: 'sql'),
             requestDatabase: 'test_db',
             requestId: 'guard',
             method: 'sql.execute.verified',
@@ -1047,6 +1079,16 @@ void main() {
               id: 'response',
               requestId: query.id,
               agentId: 'agent',
+              pagination: page
+                  ? QueryPaginationInfo(
+                      page: 1,
+                      pageSize: 1,
+                      returnedRows: 1,
+                      hasNextPage: true,
+                      hasPreviousPage: false,
+                      nextCursor: const QueryPaginationCursor(page: 2, pageSize: 1, offset: 1).toToken(),
+                    )
+                  : null,
               data: query.protection == QueryProtection.describe && !leak
                   ? const []
                   : const [
@@ -1070,6 +1112,90 @@ void main() {
         clientToken: token,
         negotiatedExtensions: extensions,
       );
+      test('protected continuation authenticates position, parameters, source and token', () async {
+        page = true;
+        const ext = {'sqlReadOnly': 1, 'sqlGuardedPagination': 1};
+        const params = <String, dynamic>{
+          'database': 'test_db',
+          'client_token': 'test',
+          'sql': 'SELECT id FROM app.sales WHERE branch = :branch ORDER BY id',
+          'params': {'branch': 3},
+        };
+        final first = await dispatch({
+          ...params,
+          'options': {'read_only': true, 'page': 1, 'page_size': 1},
+        }, extensions: ext);
+        final next = ((first.result! as Map)['pagination'] as Map)['next_cursor'] as String;
+        final follow = <String, dynamic>{
+          ...params,
+          'options': {'read_only': true, 'cursor': next},
+        };
+        expect((await dispatch(follow, extensions: ext)).error, isNull);
+        for (final altered in [
+          {
+            ...follow,
+            'params': {'branch': 4},
+          },
+          {...follow, 'database': 'another'},
+          {...follow, 'sql': 'SELECT id FROM app.other WHERE branch = :branch ORDER BY id'},
+          {
+            ...follow,
+            'options': {'read_only': true, 'cursor': '${next}x'},
+          },
+          {
+            ...follow,
+            'options': {
+              'read_only': true,
+              'cursor': const QueryPaginationCursor(page: 2, pageSize: 1, offset: 1).toToken(),
+            },
+          },
+        ]) {
+          expect((await dispatch(altered, extensions: ext)).error, isNotNull);
+        }
+        expect(
+          (await dispatch({...follow, 'client_token': 'other'}, token: 'other', extensions: ext)).error,
+          isNotNull,
+        );
+        expect(calls, hasLength(2));
+        expect(checks, 4);
+      });
+      test('describe accepts negotiated simple filter bindings only', () async {
+        const params = <String, dynamic>{
+          'database': 'test_db',
+          'client_token': 'test',
+          'contractVersion': 1,
+          'sql': 'SELECT id FROM app.sales WHERE branch = :branch',
+          'params': {'branch': 3},
+        };
+        const extensions = {'sqlDescribeQuery': 1, 'sqlDescribeQueryParams': 1};
+        for (final partial in [
+          const {'sqlDescribeQuery': 1},
+          const {'sqlDescribeQueryParams': 1},
+        ]) {
+          expect((await dispatch(params, method: 'sql.describeQuery', extensions: partial)).error, isNotNull);
+        }
+        for (final invalid in [
+          {
+            ...params,
+            'params': {'different': 3},
+          },
+          {
+            ...params,
+            'params': {'branch': 3, 'unused': 7},
+          },
+          {...params, 'sql': 'SELECT :branch AS id FROM app.sales'},
+        ]) {
+          expect((await dispatch(invalid, method: 'sql.describeQuery', extensions: extensions)).error, isNotNull);
+        }
+        expect(calls, isEmpty);
+        final result = await dispatch(
+          params,
+          method: 'sql.describeQuery',
+          extensions: extensions,
+        );
+        expect(result.result, {'contractVersion': 1, 'column_metadata': columns});
+        expect(calls.single.parameters, {'branch': 3});
+      });
       test('description returns metadata only after both authorization checks', () async {
         final result = await dispatch(describe, method: 'sql.describeQuery', extensions: {'sqlDescribeQuery': 1});
         expect(result.result, {'contractVersion': 1, 'column_metadata': columns});

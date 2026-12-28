@@ -146,7 +146,8 @@ class SqlOperationClassifier {
     if (sql.startsWith('select ') || sql.startsWith('with ')) {
       return SqlOperation.read;
     }
-    if (sql.startsWith('update ') || sql.startsWith('insert ') || sql.startsWith('merge ')) {
+    if (sql.startsWith('insert ')) return SqlOperation.insert;
+    if (sql.startsWith('update ') || sql.startsWith('merge ')) {
       return SqlOperation.update;
     }
     if (sql.startsWith('delete ')) {
@@ -166,6 +167,18 @@ class SqlOperationClassifier {
     SqlOperation operation,
   ) {
     final accesses = <ClassifiedSqlResource>{};
+    // These forms can write outside the primary target. Scan within the
+    // classification error boundary so malformed quotes fail closed too.
+    if (operation == SqlOperation.read &&
+        (sql.contains('into') && _findKeyword(sql, 'into', 0) >= 0 ||
+            RegExp(r'^with\s').hasMatch(sql) &&
+                const ['insert', 'update', 'delete', 'merge'].any((verb) => _findKeyword(sql, verb, 0) >= 0))) {
+      return const [];
+    }
+    if (operation != SqlOperation.read && sql.contains('output')) {
+      final output = _findKeyword(sql, 'output', 0);
+      if (output >= 0 && _findKeyword(sql, 'into', output + 6) >= 0) return const [];
+    }
     final cteAliases = _extractCteAliases(sql);
 
     void addAll(Iterable<DatabaseResource> resources, SqlOperation requiredOperation) {
@@ -184,8 +197,15 @@ class SqlOperationClassifier {
 
     if (operation == SqlOperation.read) {
       addAll(_extractByKeywords(sql, const ['from', 'join', 'apply']), SqlOperation.read);
+    } else if (operation == SqlOperation.insert) {
+      final targets = _extractByKeywords(sql, const ['into']).toList();
+      if (targets.isEmpty) return const [];
+      addAll(targets, SqlOperation.insert);
+      // Includes SQL Anywhere ON EXISTING UPDATE and PostgreSQL DO UPDATE.
+      if (_findKeyword(sql, 'update', 0) >= 0) addAll(targets, SqlOperation.update);
+      addAll(_extractByKeywords(sql, const ['from', 'join', 'apply']), SqlOperation.read);
     } else if (operation == SqlOperation.update) {
-      if (sql.startsWith('update ')) {
+      if (RegExp(r'^update\s').hasMatch(sql)) {
         final updateTarget = _extractUpdateTarget(sql);
         if (updateTarget != null) {
           addAll(
@@ -199,22 +219,13 @@ class SqlOperationClassifier {
           );
         }
         addAll(_extractByKeywords(sql, const ['from', 'join', 'apply']), SqlOperation.update);
-      } else if (sql.startsWith('insert ')) {
-        addAll(_extractByKeywords(sql, const ['into']), SqlOperation.update);
-        addAll(_extractByKeywords(sql, const ['from', 'join', 'apply']), SqlOperation.read);
-      } else if (sql.startsWith('merge ')) {
+      } else if (RegExp(r'^merge\s').hasMatch(sql)) {
         final mergeTarget = _extractMergeTarget(sql);
-        if (mergeTarget != null) {
-          addAll(
-            [
-              DatabaseResource(
-                resourceType: DatabaseResourceType.unknown,
-                name: mergeTarget,
-              ),
-            ],
-            SqlOperation.update,
-          );
-        }
+        if (mergeTarget == null) return const [];
+        final target = [DatabaseResource(resourceType: DatabaseResourceType.unknown, name: mergeTarget)];
+        addAll(target, SqlOperation.update);
+        if (_findKeyword(sql, 'insert', 0) >= 0) addAll(target, SqlOperation.insert);
+        if (_findKeyword(sql, 'delete', 0) >= 0) addAll(target, SqlOperation.delete);
         addAll(_extractByKeywords(sql, const ['using', 'from', 'join', 'apply']), SqlOperation.read);
       }
     } else if (operation == SqlOperation.delete) {

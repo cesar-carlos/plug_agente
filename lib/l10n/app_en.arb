@@ -1983,6 +1983,7 @@
   "ctErrorPayloadDatabaseCannotBeEmpty": "payload.database must not be empty.",
   "ctErrorPayloadRuntimeRestrictionsInvalid": "Runtime restrictions must use strings or arrays of strings.",
   "ctPermissionRead": "Read",
+  "ctPermissionInsert": "Insert",
   "ctPermissionUpdate": "Update",
   "ctPermissionDelete": "Delete",
   "ctRuleTypeTable": "Table",

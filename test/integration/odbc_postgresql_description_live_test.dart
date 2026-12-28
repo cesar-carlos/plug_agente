@@ -93,8 +93,99 @@ void main() async {
       expect((read.result! as Map<Object?, Object?>)['rows'], [
         {'plug_probe': 1},
       ]);
+      if (Platform.environment['RUN_GUARDED_SALES_FIXTURE'] == 'true') await _checkSales(h, limiter);
     },
     skip: enabled ? false : 'Requires a disposable loopback PostgreSQL description fixture.',
     tags: const ['live'],
   );
+}
+
+Future<void> _checkSales(OdbcE2eRpcHarness harness, DirectOdbcConnectionLimiter limiter) async {
+  const token = 'fixture-description';
+  const sql =
+      'SELECT id, branch, amount, large_id, exact_amount FROM public.plug_sales_fixture '
+      'WHERE company = :company AND branch = :branch AND sale_date >= :startdate AND sale_date < :enddate ORDER BY id';
+  var sequence = 0;
+  Future<RpcResponse> dispatch({
+    String? cursor,
+    int branch = 3,
+    bool describe = false,
+    String end = '2027-01-01',
+    bool paged = true,
+  }) => harness.dispatcher.dispatch(
+    RpcRequest(
+      jsonrpc: '2.0',
+      id: 'sales-${++sequence}',
+      method: describe ? 'sql.describeQuery' : 'sql.execute',
+      params: {
+        'client_token': token,
+        'database': 'e2e',
+        'sql': sql,
+        'params': {'company': 1, 'branch': branch, 'startdate': '2026-12-01', 'enddate': end},
+        if (describe)
+          'contractVersion': 1
+        else
+          'options': {
+            'read_only': true,
+            'max_rows': 1000,
+            if (paged) ...{
+              if (cursor == null) ...{'page': 1, 'page_size': 1000} else 'cursor': cursor,
+            },
+          },
+      },
+    ),
+    'e2e-agent',
+    clientToken: token,
+    negotiatedExtensions: const {
+      'sqlDescribeQuery': 1,
+      'sqlReadOnly': 1,
+      'sqlGuardedPagination': 1,
+      'sqlDescribeQueryParams': 1,
+      'paginationModes': ['page-offset', 'cursor-keyset'],
+    },
+  );
+  Map<String, dynamic> data(RpcResponse rpc) {
+    expect(rpc.error, isNull);
+    return rpc.result! as Map<String, dynamic>;
+  }
+
+  final description = data(await dispatch(describe: true));
+  expect(description.containsKey('rows'), isFalse);
+  final columns = (description['column_metadata'] as List<dynamic>).cast<Map<String, dynamic>>();
+  expect(columns.last['precision'], 25);
+  expect(columns.last['scale'], 6);
+  String? cursor;
+  final seen = <String>{};
+  final ids = <int>[];
+  for (final count in [1000, 1000, 501]) {
+    final result = data(await dispatch(cursor: cursor));
+    expect(result['truncated'], false);
+    expect(result['row_count'], count);
+    final rows = (result['rows'] as List<dynamic>).cast<Map<String, dynamic>>();
+    expect(rows, hasLength(count));
+    for (final row in rows) {
+      expect(row['branch'], 3);
+      expect(row['amount'], '10.00');
+      expect(row['large_id'], '9007199254740993');
+      expect(row['exact_amount'], '1234567890123456789.123456');
+      ids.add(row['id'] as int);
+    }
+    final page = result['pagination'] as Map<String, dynamic>;
+    expect(page['current_cursor'], cursor);
+    cursor = page['next_cursor'] as String?;
+    expect(page['has_next_page'], count == 1000);
+    if (count == 1000) expect(seen.add(cursor!), isTrue);
+  }
+  expect(cursor, isNull);
+  expect(ids, List.generate(2501, (i) => i + 1));
+  final before = limiter.openedTotal;
+  expect((await dispatch(cursor: seen.first, branch: 9)).error, isNotNull);
+  expect(limiter.openedTotal, before);
+  final empty = data(await dispatch(branch: 999));
+  expect(empty['rows'], isEmpty);
+  expect(empty['column_metadata'], hasLength(5));
+  final exact = data(await dispatch(end: '2026-12-02'));
+  expect(exact['row_count'], 1000);
+  expect((exact['pagination'] as Map<String, dynamic>)['has_next_page'], false);
+  expect(data(await dispatch(paged: false))['truncated'], true);
 }

@@ -15,21 +15,24 @@ class ClientTokenRuleDraft {
     required this.canUpdate,
     required this.canDelete,
     required this.canDdl,
-  });
+    bool? canInsert,
+  }) : canInsert = canInsert ?? canUpdate;
 
   final String resource;
   final DatabaseResourceType resourceType;
   final ClientTokenRuleEffect effect;
   final bool canRead;
+  final bool canInsert;
   final bool canUpdate;
   final bool canDelete;
   final bool canDdl;
 
-  bool get hasAnyPermission => canRead || canUpdate || canDelete || canDdl;
+  bool get hasAnyPermission => canRead || canInsert || canUpdate || canDelete || canDdl;
 
   String permissionsLabel(AppLocalizations l10n) {
     final labels = <String>[];
     if (canRead) labels.add(l10n.ctPermissionRead);
+    if (canInsert) labels.add(l10n.ctPermissionInsert);
     if (canUpdate) labels.add(l10n.ctPermissionUpdate);
     if (canDelete) labels.add(l10n.ctPermissionDelete);
     if (canDdl) labels.add(l10n.ctPermissionDdl);
@@ -41,6 +44,7 @@ class ClientTokenRuleDraft {
     DatabaseResourceType? resourceType,
     ClientTokenRuleEffect? effect,
     bool? canRead,
+    bool? canInsert,
     bool? canUpdate,
     bool? canDelete,
     bool? canDdl,
@@ -50,6 +54,7 @@ class ClientTokenRuleDraft {
       resourceType: resourceType ?? this.resourceType,
       effect: effect ?? this.effect,
       canRead: canRead ?? this.canRead,
+      canInsert: canInsert ?? this.canInsert,
       canUpdate: canUpdate ?? this.canUpdate,
       canDelete: canDelete ?? this.canDelete,
       canDdl: canDdl ?? this.canDdl,

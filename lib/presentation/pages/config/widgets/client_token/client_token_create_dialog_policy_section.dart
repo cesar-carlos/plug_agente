@@ -8,12 +8,14 @@ class ClientTokenCreateDialogPolicySection extends StatelessWidget {
     required this.allTables,
     required this.allViews,
     required this.globalCanRead,
+    required this.globalCanInsert,
     required this.globalCanUpdate,
     required this.globalCanDelete,
     required this.globalCanDdl,
     required this.onToggleAllTables,
     required this.onToggleAllViews,
     required this.onToggleGlobalRead,
+    required this.onToggleGlobalInsert,
     required this.onToggleGlobalUpdate,
     required this.onToggleGlobalDelete,
     required this.onToggleGlobalDdl,
@@ -23,12 +25,14 @@ class ClientTokenCreateDialogPolicySection extends StatelessWidget {
   final bool allTables;
   final bool allViews;
   final bool globalCanRead;
+  final bool globalCanInsert;
   final bool globalCanUpdate;
   final bool globalCanDelete;
   final bool globalCanDdl;
   final ValueChanged<bool> onToggleAllTables;
   final ValueChanged<bool> onToggleAllViews;
   final ValueChanged<bool> onToggleGlobalRead;
+  final ValueChanged<bool> onToggleGlobalInsert;
   final ValueChanged<bool> onToggleGlobalUpdate;
   final ValueChanged<bool> onToggleGlobalDelete;
   final ValueChanged<bool> onToggleGlobalDdl;
@@ -57,6 +61,12 @@ class ClientTokenCreateDialogPolicySection extends StatelessWidget {
           label: l10n.ctPermissionRead,
           value: globalCanRead,
           onChanged: onToggleGlobalRead,
+        ),
+        ClientTokenFlagCheckbox(
+          focusOrder: 7.5,
+          label: l10n.ctPermissionInsert,
+          value: globalCanInsert,
+          onChanged: onToggleGlobalInsert,
         ),
         ClientTokenFlagCheckbox(
           focusOrder: 8,

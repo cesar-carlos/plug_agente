@@ -32,6 +32,7 @@ class _ClientTokenDetailsDialog extends StatelessWidget {
   ) {
     final labels = <String>[
       if (permissions.canRead) l10n.ctPermissionRead,
+      if (permissions.canInsert) l10n.ctPermissionInsert,
       if (permissions.canUpdate) l10n.ctPermissionUpdate,
       if (permissions.canDelete) l10n.ctPermissionDelete,
       if (permissions.canDdl) l10n.ctPermissionDdl,
@@ -261,6 +262,9 @@ class _RulesSurface extends StatelessWidget {
     final labels = <String>[];
     if (permissions.canRead) {
       labels.add(l10n.ctPermissionRead);
+    }
+    if (permissions.canInsert) {
+      labels.add(l10n.ctPermissionInsert);
     }
     if (permissions.canUpdate) {
       labels.add(l10n.ctPermissionUpdate);

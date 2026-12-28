@@ -6,17 +6,19 @@ class ClientPermissionSet {
     required this.canRead,
     required this.canUpdate,
     required this.canDelete,
+    bool? canInsert,
     this.canDdl = false,
-  });
+  }) : canInsert = canInsert ?? canUpdate;
 
   factory ClientPermissionSet.fromJson(Map<String, dynamic> json) {
-    for (final field in ['read', 'update', 'delete', 'ddl']) {
+    for (final field in ['read', 'insert', 'update', 'delete', 'ddl']) {
       if (json.containsKey(field) && json[field] is! bool) {
         throw const FormatException('Invalid token permission');
       }
     }
     return ClientPermissionSet(
       canRead: json['read'] as bool? ?? false,
+      canInsert: json['insert'] as bool?,
       canUpdate: json['update'] as bool? ?? false,
       canDelete: json['delete'] as bool? ?? false,
       canDdl: json['ddl'] as bool? ?? false,
@@ -43,17 +45,21 @@ class ClientPermissionSet {
   );
 
   final bool canRead;
+
+  /// Profiles predating separate grants authorized inserts through update.
+  final bool canInsert;
   final bool canUpdate;
   final bool canDelete;
   final bool canDdl;
 
-  bool get hasAnyPermission => canRead || canUpdate || canDelete || canDdl;
+  bool get hasAnyPermission => canRead || canInsert || canUpdate || canDelete || canDdl;
 
-  bool get isFullAccess => canRead && canUpdate && canDelete && canDdl;
+  bool get isFullAccess => canRead && canInsert && canUpdate && canDelete && canDdl;
 
   bool allows(SqlOperation operation) {
     return switch (operation) {
       SqlOperation.read => canRead,
+      SqlOperation.insert => canInsert,
       SqlOperation.update => canUpdate,
       SqlOperation.delete => canDelete,
       SqlOperation.ddl => canDdl,
@@ -62,12 +68,14 @@ class ClientPermissionSet {
 
   ClientPermissionSet copyWith({
     bool? canRead,
+    bool? canInsert,
     bool? canUpdate,
     bool? canDelete,
     bool? canDdl,
   }) {
     return ClientPermissionSet(
       canRead: canRead ?? this.canRead,
+      canInsert: canInsert ?? this.canInsert,
       canUpdate: canUpdate ?? this.canUpdate,
       canDelete: canDelete ?? this.canDelete,
       canDdl: canDdl ?? this.canDdl,
@@ -77,6 +85,7 @@ class ClientPermissionSet {
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'read': canRead,
+      if (canInsert != canUpdate) 'insert': canInsert,
       'update': canUpdate,
       'delete': canDelete,
       'ddl': canDdl,
@@ -90,17 +99,19 @@ class ClientPermissionSet {
     }
     return other is ClientPermissionSet &&
         other.canRead == canRead &&
+        other.canInsert == canInsert &&
         other.canUpdate == canUpdate &&
         other.canDelete == canDelete &&
         other.canDdl == canDdl;
   }
 
   @override
-  int get hashCode => Object.hash(canRead, canUpdate, canDelete, canDdl);
+  int get hashCode => Object.hash(canRead, canInsert, canUpdate, canDelete, canDdl);
 }
 
 enum SqlOperation {
   read,
+  insert,
   update,
   delete,
   ddl,

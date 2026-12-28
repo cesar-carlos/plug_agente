@@ -47,6 +47,18 @@ void main() {
     ).thenAnswer((_) async => Success(fixtureConfig.copyWith(agentId: 'agent')));
     authorizer = SqlOperationAuthorizer(configs, ClientTokenValidationService(policies));
   });
+  test('atomic inserts honor explicit insert and preserve legacy update grants', () async {
+    for (final (grants, allowed) in [
+      ({'update': true}, true),
+      ({'insert': true, 'update': false}, true),
+      ({'insert': false, 'update': true}, false),
+    ]) {
+      when(
+        () => policies.resolvePolicy(any()),
+      ).thenAnswer((_) async => Success(policy(permissions: ClientPermissionSet.fromJson(grants))));
+      expect((await authorizer.authorize(plan, 'token', 'agent', plan.steps)).isSuccess(), allowed);
+    }
+  });
   test('all write resources are authorized and INSERT maps to existing update permission', () async {
     final result = await authorizer.authorize(plan, 'token', 'agent', plan.steps);
     expect(result.isSuccess(), isTrue);

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plug_agente/application/rpc/guarded_query_handler.dart';
 import 'package:plug_agente/application/services/protocol_negotiator.dart';
 import 'package:plug_agente/core/config/feature_flags.dart';
 import 'package:plug_agente/core/settings/app_settings_store.dart';
@@ -21,16 +22,36 @@ void main() {
   };
   const validator = RpcRequestSchemaValidator();
   const catalog = RpcMethodSchemaCatalog();
+  test('protected continuation expires and is scoped to the dispatcher and the exact request', () {
+    var clock = DateTime.utc(2026);
+    final pages = GuardedCursors(now: () => clock);
+    final cursor = pages.seal('position', 'agent', read);
+    expect(pages.open(cursor, 'agent', read), 'position');
+    expect(pages.open(cursor.replaceFirst('position', 'posiTion'), 'agent', read), isNull);
+    expect(pages.open(cursor, 'other', read), isNull);
+    expect(
+      pages.open(cursor, 'agent', {
+        ...read,
+        'expectedSource': {'version': 1},
+      }),
+      isNull,
+    );
+    expect(GuardedCursors(now: () => clock).open(cursor, 'agent', read), isNull);
+    clock = clock.add(const Duration(minutes: 10));
+    expect(pages.open(cursor, 'agent', read), isNull);
+  });
   test('opt-ins and v1 negotiation are independent and exact', () {
     for (final (key, flag) in [
       ('sqlReadOnly', 'feature_enable_sql_read_only'),
+      ('sqlGuardedPagination', 'feature_enable_sql_read_only'),
       ('sqlDescribeQuery', 'feature_enable_sql_describe_query'),
+      ('sqlDescribeQueryParams', 'feature_enable_sql_describe_query'),
     ]) {
       final caps = TransportLocalCapabilitiesBuilder(
         featureFlags: FeatureFlags(InMemoryAppSettingsStore({flag: true})),
       ).build();
       expect(caps.extensions[key], 1);
-      expect(caps.extensions.containsKey(key == 'sqlReadOnly' ? 'sqlDescribeQuery' : 'sqlReadOnly'), isFalse);
+      expect(caps.extensions.containsKey(flag.endsWith('read_only') ? 'sqlDescribeQuery' : 'sqlReadOnly'), isFalse);
       expect(ProtocolCapabilities.defaultCapabilities().extensions.containsKey(key), isFalse);
       for (final value in [null, true, 1.0, '1', 2, 1]) {
         final other = ProtocolCapabilities.fromJson({
