@@ -340,18 +340,14 @@ final class OdbcBulkInsertExecutor {
       final chunkResult = await _executeSingleBulkInsertParallel(
         poolId: poolId,
         request: chunkRequest,
+        previousRows: totalInserted,
         parallelism: parallelism,
         deadline: deadline,
         timeout: timeout,
         cancellationToken: cancellationToken,
       );
       if (chunkResult.isError()) {
-        return Failure(
-          _parallelBulkFailure(
-            chunkResult.exceptionOrNull()!,
-            rowsInsertedBeforeFailure: totalInserted,
-          ),
-        );
+        return chunkResult;
       }
       totalInserted += chunkResult.getOrThrow();
     }
@@ -364,6 +360,7 @@ final class OdbcBulkInsertExecutor {
     required int parallelism,
     required DateTime? deadline,
     required Duration? timeout,
+    int previousRows = 0,
     CancellationToken? cancellationToken,
   }) async {
     if (cancellationToken?.isCancelled ?? false) {
@@ -383,14 +380,7 @@ final class OdbcBulkInsertExecutor {
       final result = remaining == null ? await operation : await operation.timeout(remaining);
       return await result.fold(
         Success.new,
-        (error) => Failure(
-          _parallelBulkFailure(
-            OdbcFailureMapper.mapQueryError(
-              error,
-              operation: 'bulk_insert_parallel',
-            ),
-          ),
-        ),
+        (error) => Failure(_parallelBulkFailure(error, previousRows: previousRows)),
       );
     } on TimeoutException catch (error) {
       return Failure(
@@ -406,6 +396,7 @@ final class OdbcBulkInsertExecutor {
               if (timeout != null) 'timeout_ms': timeout.inMilliseconds,
             },
           ),
+          previousRows: previousRows,
         ),
       );
     }
@@ -773,8 +764,10 @@ final class OdbcBulkInsertExecutor {
 
   domain.Failure _parallelBulkFailure(
     Object error, {
-    int rowsInsertedBeforeFailure = 0,
+    required int previousRows,
   }) {
+    final diagnostic = OdbcErrorInspector.structuredError(error);
+    final confirmedRows = diagnostic is BulkPartialFailureError ? diagnostic.rowsInsertedBeforeFailure : 0;
     final mapped = error is domain.Failure
         ? error
         : OdbcFailureMapper.mapQueryError(
@@ -790,7 +783,8 @@ final class OdbcBulkInsertExecutor {
         ...mapped.context,
         'reason': OdbcContextConstants.bulkInsertPartialWritesReason,
         'partial_writes': true,
-        'rows_inserted_before_failure': rowsInsertedBeforeFailure,
+        'retryable': false,
+        'rows_inserted_before_failure': previousRows + confirmedRows,
         'user_message':
             'A carga paralela falhou. Parte das linhas pode já ter sido gravada '
             'e não foi revertida em conjunto. Verifique a tabela antes de repetir a operação.',

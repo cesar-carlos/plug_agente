@@ -2,7 +2,7 @@
 
 [ODBC connections](../database/readme.md) · [Troubleshooting](../architecture/QUICKSTART.md) · [Validation](../architecture/odbc_operational_validation_runbook.md)
 
-The agent pins `odbc_fast` **5.2.0** in [pubspec.yaml](../../pubspec.yaml).
+The agent pins `odbc_fast` **5.3.1** in [pubspec.yaml](../../pubspec.yaml).
 The [lockfile](../../pubspec.lock) records the resolved version and package
 hash. [Native setup](../testing/e2e_setup.md#executar) prepares the matching
 library. Earlier versions below identify specific changes or benchmark runs.
@@ -14,9 +14,11 @@ library. Earlier versions below identify specific changes or benchmark runs.
 
 ## Dependency history
 
-Version 5.2.0 exposes prepared query metadata for Unicode psqlODBC.
-The agent uses the published Dart package and the matching release
-library verified by `tool/odbc/prepare_package_native.py`.
+Version 5.3.1 requires the matching engine for the streaming cancellation
+and driver diagnostic fixes. `tool/odbc/prepare_package_native.py` checks
+the published library against its SHA-256 and the locked package version.
+
+Version 5.2.0 introduced prepared query metadata for Unicode psqlODBC.
 
 Version 5.1.2 fixes native cache lookup under `dart run` and includes the
 5.1.1 timestamp, string and BIT decoding changes. CI and packaging still
@@ -583,7 +585,10 @@ SQL Server loads with at least
 fan-out above 1 (`poolSize - 1`) **and atomicity is not required**
 (`BulkInsertParallelPolicy`). Parallel/BCP failure is a typed `Failure` with
 `partial_writes: true` — some rows may already have been committed and
-are not rolled back as a single transaction.
+are not rolled back as a single transaction. For parallel inserts,
+`rows_inserted_before_failure` adds completed chunks and the rows confirmed
+by the native diagnostic for the failed call. This lower bound can be zero
+even when the outcome is unknown. Never retry a partial write automatically.
 
 Homogeneous `INSERT` batches above
 `ODBC_BATCH_BULK_INSERT_ROUTE_THRESHOLD` (default 50) may auto-route to

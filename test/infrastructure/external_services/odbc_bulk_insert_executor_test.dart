@@ -340,8 +340,11 @@ void main() {
       dotenv.clean();
     });
 
-    test('parallel bulk failure is Failure and warns about partial writes', () async {
-      dotenv.loadFromString(envString: 'ODBC_BULK_INSERT_PARALLEL_ROW_THRESHOLD=1000');
+    Future<domain.Failure> failParallelInsert(Exception error, {int previousRows = 0}) async {
+      dotenv.loadFromString(
+        envString: 'ODBC_BULK_INSERT_PARALLEL_ROW_THRESHOLD=1000\nODBC_BULK_INSERT_CHUNK_ROWS=1000',
+      );
+      addTearDown(dotenv.clean);
       final parallelPool = _MockNativeBulkInsertPool();
       final parallelExecutor = OdbcBulkInsertExecutor(
         connectionManager: OdbcGatewayConnectionManager(
@@ -361,16 +364,21 @@ void main() {
         parallelPool: parallelPool,
       );
       when(() => parallelPool.ensurePoolId(any())).thenAnswer((_) async => const Success(42));
+      var calls = 0;
       when(
         () => service.bulkInsertParallel(any(), any(), any(), any(), any(), parallelism: any(named: 'parallelism')),
-      ).thenAnswer((_) async => Failure(Exception('worker 2 failed')));
+      ).thenAnswer((_) async {
+        calls++;
+        if (previousRows > 0 && calls == 1) return Success(previousRows);
+        return Failure(error);
+      });
 
       final request = BulkInsertRequest(
         table: 'users',
         columns: const [
           BulkInsertColumn(name: 'id', type: BulkInsertColumnType.i32),
         ],
-        rows: List<List<dynamic>>.generate(1500, (index) => [index]),
+        rows: List<List<dynamic>>.generate(previousRows + 1000, (index) => [index]),
       );
 
       final result = await parallelExecutor.executeDirect(
@@ -381,12 +389,38 @@ void main() {
 
       expect(result.isError(), isTrue);
       expect(result.isSuccess(), isFalse);
-      final failure = result.exceptionOrNull()! as domain.Failure;
+      expect(calls, previousRows > 0 ? 2 : 1);
+      verifyNever(() => service.bulkInsert(any(), any(), any(), any(), any()));
+      return result.exceptionOrNull()! as domain.Failure;
+    }
+
+    test('parallel bulk failure is Failure and warns about partial writes', () async {
+      final failure = await failParallelInsert(Exception('worker 2 failed'));
       expect(failure.context['reason'], OdbcContextConstants.bulkInsertPartialWritesReason);
       expect(failure.context['partial_writes'], isTrue);
       expect(failure.message, contains('not atomic'));
-      dotenv.clean();
     });
+
+    for (final previousRows in [0, 1000]) {
+      test('counts confirmed parallel writes after $previousRows prior rows without retry', () async {
+        final error = BulkPartialFailureError(
+          rowsInsertedBeforeFailure: 37,
+          failedChunks: 1,
+          detail: 'worker 2 failed',
+          sqlState: '40001',
+          details: OdbcErrorDetails(operation: 'bulkInsertParallel', outcomeUnknown: previousRows > 0),
+        );
+        final failure = await failParallelInsert(error, previousRows: previousRows);
+
+        expect(failure, isA<domain.QueryExecutionFailure>());
+        expect(failure.context['rows_inserted_before_failure'], previousRows + 37);
+        expect(failure.context['partial_writes'], isTrue);
+        expect(failure.context['retryable'], isFalse);
+        expect(failure.context['odbc_sql_state'], '40001');
+        if (previousRows > 0) expect(failure.context['outcome_unknown'], isTrue);
+        expect(failure.cause, same(error));
+      });
+    }
 
     test('requireAtomic refuses parallel and uses sequential transactional bulk', () async {
       dotenv.loadFromString(
