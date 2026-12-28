@@ -387,12 +387,23 @@ record is absent. For an uncertain SQL operation, follow
 
 ### Correlate a missing event
 
-1. Identify the hub instance, UTC interval, conversation ID and hub request ID.
-   For a unary relay call, the request and response audit rows use the hub
-   request ID. The optional disk queue keeps only UUID correlation fields
-   and omits the request payload, including the client request ID.
-   One request can produce several distinct audit events. Deduplicating by
-   request ID alone would merge them.
+On hubs with individual command auditing, identify the hub instance,
+channel and UTC interval. Use a fresh UUID for each JSON-RPC item.
+
+| Channel | Expected event in `audit_events` | Correlation |
+| --- | --- | --- |
+| `POST /api/v1/agents/commands` | One `rest:command.<outcome>` per item | Command UUID in `request_id`, HTTP request UUID in `trace_id` |
+| `agents:command` | One `agents:command.<outcome>` per item | Command UUID in `request_id`, for both plain JSON and PayloadFrame |
+| Unary relay | Separate `relay:rpc.request` and `relay:rpc.response` events | Conversation ID and hub request ID from `relay:rpc.accepted` |
+
+An authenticated validation refusal can produce `invalid` without reaching
+the agent. A successful HTTP or socket exchange can carry `rpc_error`.
+Compare each result by ID, including in reordered batch responses. Do not
+rely on free-form IDs, SQL text, parameters or tokens for correlation.
+
+1. Match both the event type and request ID. Deduplicating by request ID
+   alone would merge distinct relay events. The optional disk queue keeps
+   UUID correlation fields and omits the payload, including method and RPC code.
 2. Check `SOCKET_AUDIT_HIGH_VOLUME_SAMPLE_PERCENT` on the hub. It defaults
    to 25 in production and 100 elsewhere. The hub samples relay requests,
    responses and chunks independently. A sampled request can have no matching
@@ -594,15 +605,18 @@ verify notification delivery. Never replay an RPC to fill an audit gap.
 
 ### Test isolation and readiness
 
-In hub unit tests, `NODE_ENV=test` with automatic persistence selects in-memory
-repositories and skips the readiness database probe. The socket audit service
-still uses Prisma directly unless mocked. The relay forwarding and body ID
-echo suites mock the audit boundary. The hub's `socket_audit.service.test.ts`
-uses a simulated clock and Prisma to verify recovery after probe, direct
-write, batch and cleanup failures. The `socket_audit_durable.test.ts` suite
-exercises disk persistence with temporary directories and simulated database
-failures.
-Use an isolated PostgreSQL instance for the hub's audit persistence suite.
+In `NODE_ENV=test`, the hub selects in-memory repositories when
+`CONTAINER_PERSISTENCE_MODE` is `memory` or `auto`. With test isolation
+and no disk queue, the hub skips socket audit writes, probes and retention.
+Older hubs could log `prisma_error` on relay startup in this configuration.
+Check `socket_audit.service.test.ts` for isolation and probe recovery.
+An explicit spool still exercises delivery as in `socket_audit_durable.test.ts`.
+
+For persistence checks, select `prisma` explicitly, migrate a disposable hub
+database and keep it separate from the agent's ODBC database. Set relay
+sampling to 100% for exact counts. Wait for the queue to drain, compare
+the rows with caller and dispatcher IDs, then restart the hub on the same
+database and verify the original rows before sending new commands.
 
 Outside test mode, check `GET /api/v1/health/ready` on the hub. Its database
 probe runs `SELECT 1`, which cannot establish that the audit table exists or
