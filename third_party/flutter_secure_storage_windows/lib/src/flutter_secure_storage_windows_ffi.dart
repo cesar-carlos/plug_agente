@@ -103,6 +103,27 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
 
   final _lock = _AsyncLock();
 
+  static FlutterSecureStorageWindows? get registered {
+    final plugin = FlutterSecureStoragePlatform.instance;
+    return plugin is FlutterSecureStorageWindows ? plugin : null;
+  }
+
+  /// One locked snapshot, scoped to the requested keys. Keep legacy
+  /// per-key migration and cleanup when compatibility is explicitly enabled.
+  Future<Map<String, String?>> readKeys(
+    Set<String> keys, {
+    required Map<String, String> options,
+  }) async {
+    final requested = List<String>.of(keys, growable: false);
+    if (options.useBackwardCompatibility) {
+      return {for (final key in requested) key: await read(key: key, options: options)};
+    }
+    return _lock.run(() async {
+      final map = await _storage.load(options);
+      return {for (final key in requested) key: map[key]};
+    });
+  }
+
   /// Registers this plugin.
   static void registerWith() {
     FlutterSecureStoragePlatform.instance = FlutterSecureStorageWindows();

@@ -9,6 +9,56 @@ import 'package:plug_agente/domain/entities/query_request.dart';
 import 'package:plug_agente/domain/entities/query_response.dart';
 
 void main() {
+  test('bounded date pages retain timezone, precision, metadata and original rows', () async {
+    final service = QueryNormalizerService(QueryNormalizer());
+    final utc = DateTime.utc(2026, 12, 1, 3, 4, 5, 6, 7);
+    for (final size in [250, 500, 1000, 1001]) {
+      final rows = List.generate(
+        size,
+        (i) => <String, dynamic>{
+          'id': i,
+          'stamp': i == size - 1 ? utc.toLocal() : utc,
+          'total': '10.00',
+        },
+      );
+      final input = QueryResponse(
+        id: 'r',
+        requestId: 'q',
+        agentId: 'a',
+        timestamp: utc,
+        data: rows,
+        columnMetadata: const [
+          {'name': 'stamp', 'type': 'datetime'},
+        ],
+      );
+      final result = await service.normalizeAsync(input);
+      expect(result.data, service.normalizeRows(rows));
+      expect(result.data.first['stamp'], '2026-12-01T03:04:05.006007Z');
+      expect(result.data.last['stamp'], utc.toLocal().toIso8601String());
+      expect(result.columnMetadata, input.columnMetadata);
+      expect(rows.first['stamp'], same(utc));
+    }
+  });
+
+  test('date pages still normalize late unsafe cells, aliases and irregular rows', () async {
+    final service = QueryNormalizerService(QueryNormalizer());
+    final date = DateTime(2026, 12);
+    for (final last in <Map<String, dynamic>>[
+      {'id': int.parse('9007199254740993'), 'stamp': date},
+      {'id': 1, 'stamp': ' padded '},
+      {
+        'id': 2,
+        'stamp': Uint8List.fromList([1, 2]),
+      },
+      {'id': 3, 'Other Column': date},
+      {'id': 4},
+    ]) {
+      final rows = List.generate(500, (i) => i == 499 ? last : <String, dynamic>{'id': i, 'stamp': date});
+      final input = QueryResponse(id: 'r', requestId: 'q', agentId: 'a', timestamp: date, data: rows);
+      expect((await service.normalizeAsync(input)).data, service.normalizeRows(rows));
+    }
+  });
+
   test('late reordered, wider and narrower rows fall back without losing cells', () {
     final service = QueryNormalizerService(QueryNormalizer());
     for (final last in [

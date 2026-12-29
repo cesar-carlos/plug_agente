@@ -14,9 +14,14 @@ class QueryNormalizerService {
   static final RegExp _columnNonAlnum = RegExp('[^a-z0-9_]');
   static final RegExp _wireSafeColumnKey = RegExp(r'^[a-z][a-z0-9_]*$');
 
-  /// Row count above which normalization runs in a background isolate so the
-  /// UI isolate stays responsive during hub/playground materialized responses.
+  /// Large rewrites run in an isolate. Already safe rows and bounded date
+  /// conversions avoid copying the entire page to a worker.
   static int normalizeIsolateRowThreshold = TransportLimits.defaultStreamingRowThreshold;
+
+  static const _maxDateRows = 1000;
+  static const _maxDateColumns = 5;
+  static const _maxDateFormats = 32;
+  static const _maxInlineTextLength = 256;
 
   /// Minimum rows before skipping a full key rewrite when keys are already wire-safe.
   static int skipRowRewriteRowThreshold = 64;
@@ -49,8 +54,10 @@ class QueryNormalizerService {
     if (_shouldSkipNormalization(response, sqlHandlingMode: sqlHandlingMode)) {
       return response;
     }
+    final converted = _tryDatePage(response);
+    if (converted != null) return converted;
     if (totalRowCount(response) < normalizeIsolateRowThreshold) {
-      return normalize(response, sqlHandlingMode: sqlHandlingMode);
+      return _rewrite(response);
     }
     return Isolate.run(() => normalizeQueryResponseInIsolate(response, sqlHandlingMode: sqlHandlingMode));
   }
@@ -63,11 +70,52 @@ class QueryNormalizerService {
     if (_shouldSkipNormalization(response, sqlHandlingMode: sqlHandlingMode)) {
       return response;
     }
+    return _rewrite(response);
+  }
+
+  QueryResponse _rewrite(QueryResponse response) {
     final keyCache = <String, String>{};
     return _replaceRows(
       response,
       (rows) => normalizeRows(rows, keyCache: keyCache),
     );
+  }
+
+  QueryResponse? _tryDatePage(QueryResponse response) {
+    final rows = response.data;
+    if (response.resultSets.isNotEmpty ||
+        response.items.isNotEmpty ||
+        rows.isEmpty ||
+        rows.length < skipRowRewriteRowThreshold ||
+        rows.length > _maxDateRows ||
+        rows.first.length > _maxDateColumns ||
+        !rows.first.values.any((value) => value is DateTime)) {
+      return null;
+    }
+
+    final converted = <Map<String, dynamic>>[];
+    DateTime? last;
+    String? formatted;
+    var formats = 0;
+    for (final row in rows) {
+      if (row.length != rows.first.length) return null;
+      Map<String, dynamic>? copy;
+      for (final key in row.keys) {
+        final value = row[key];
+        if (key.length > _maxInlineTextLength || value is String && value.length > _maxInlineTextLength) return null;
+        if (value is! DateTime) continue;
+        if (last != value || last?.isUtc != value.isUtc) {
+          if (++formats > _maxDateFormats) return null;
+          last = value;
+          formatted = value.toIso8601String();
+        }
+        (copy ??= Map<String, dynamic>.of(row))[key] = formatted;
+      }
+      converted.add(copy ?? row);
+    }
+    // Reuse the complete shape and scalar checks, including the final row.
+    if (!_rowMapsLookWireSafe(converted)) return null;
+    return _replaceRows(response, (_) => converted);
   }
 
   /// Normalizes a row-set without requiring a full [QueryResponse] wrapper.

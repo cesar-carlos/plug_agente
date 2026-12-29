@@ -128,6 +128,37 @@ This run covered synthetic Vendas through the API. SQL Anywhere 17,
 customer projections, changing data during extraction and refresh through
 Power BI Desktop or a gateway require separate evidence.
 
+### Release comparison for guarded pages
+
+On 2026-12-29, two Windows Flutter Release builds used the same isolated
+entry point, DPAPI, Drift, HTTP Datasets, hub `971a7949` with PostgreSQL
+16.15, Socket.IO and the native SQL Anywhere 16 fixture above. Build A
+used `d518ea1f`. Build B added date normalization, grouped vault reads
+and the bounded permission probe. Run A1, B1, B2, A2 with reversed profile
+order in the second half. For each profile and build, discard four warmups
+per round and pool 100 full extractions of 2,501 sales. Times are local
+nearest-rank HTTP extraction latencies in milliseconds.
+
+| Rows per page | Parallel extractions | Median A → B | p95 A → B | p99 A → B |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 1 | 224 → 100 | 294 → 136 | 313 → 138 |
+| 1,000 | 2 | 308 → 136 | 445 → 164 | 479 → 197 |
+| 250 | 1 | 691 → 327 | 900 → 386 | 979 → 421 |
+| 250 | 2 | 1,087 → 404 | 1,420 → 531 | 1,470 → 575 |
+
+The first unpaced series stopped at the agent's 1,200 RPC/minute limit
+after 1,199 SQL calls and one profile request. Repeat the complete series
+with a 62-second rest between concurrency groups outside timing. This
+measures bursts. Do not extrapolate sustained throughput. A1 overlapped
+a compiler job. B2 against A2 alone reduced medians by 51–60%.
+
+All 6,136 SQL IDs matched at both ends. The agent verified permissions
+and identity twice per read and closed all connections after rollback.
+The full run processed 2,204,880 rows including controls and warmups,
+with 74 expected HTTP refusals. The offline
+[guarded pages benchmark](../../test/tool/guarded_pages_benchmark_test.dart)
+isolates the vault and normalization costs.
+
 ### SQL Anywhere acceptance
 
 1. Use an authorized isolated database with a [DBA-provisioned identity](../communication/source_discovery.md#sql-anywhere-uuid-provisionado-pelo-dba).

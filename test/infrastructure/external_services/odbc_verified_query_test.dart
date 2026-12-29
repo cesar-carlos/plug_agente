@@ -165,15 +165,21 @@ void main() {
         INSERT INTO SYS.SYSTAB VALUES (17,1,'vendas','BASE',1);
         INSERT INTO SYS.SYSTABLEPERM VALUES (18,2,'Y','N','N','N','N','N','N');
       ''');
-      final sql = OdbcRestrictedReader.anywhere
+      String catalogSql(String mode) => OdbcRestrictedReader.anywhere
           .replaceAll('CURRENT USER', "'reader'")
-          .replaceAll("DB_PROPERTY('ReadOnly')", "'Off'")
+          .replaceAll("DB_PROPERTY('ReadOnly')", mode)
           .replaceAll("CONNECTION_PROPERTY('quoted_identifier')", "'On'");
-      bool permitted() => catalog.select(sql, ['bi', 'vendas']).isNotEmpty;
+      bool permitted() => catalog.select(catalogSql("'Off'"), ['bi', 'vendas']).isNotEmpty;
 
       expect(permitted(), isFalse, reason: 'A grant on another table does not authorize Vendas.');
       catalog.execute("INSERT INTO SYS.SYSTABLEPERM VALUES (17,2,'Y','N','N','N','N','N','N')");
       expect(permitted(), isTrue);
+      for (final mode in ['On', 'Off']) {
+        expect(catalog.select(catalogSql("'$mode'"), ['bi', 'vendas']).single.values.toList(), ['reader', mode, '17']);
+      }
+      for (final invalid in ['NULL', "''", "'Off                unknown'"]) {
+        expect(catalog.select(catalogSql(invalid), ['bi', 'vendas']), isEmpty);
+      }
       catalog.execute("INSERT INTO SYS.SYSTABLEPERM VALUES (17,3,'N','N','Y','N','N','N','N')");
       expect(permitted(), isFalse, reason: 'PUBLIC grants UPDATE.');
       catalog.execute("UPDATE SYS.SYSTABLEPERM SET updateauth='N', truncateauth='Y' WHERE grantee=3");

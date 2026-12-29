@@ -1,4 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage_windows/flutter_secure_storage_windows.dart';
 import 'package:plug_agente/domain/repositories/i_hub_auth_secret_store.dart';
 import 'package:plug_agente/domain/value_objects/hub_auth_secrets.dart';
 import 'package:plug_agente/infrastructure/stores/batch_secret_store_mixin.dart';
@@ -39,16 +40,20 @@ class FlutterSecureHubAuthSecretStore with BatchHubAuthSecretStoreMixin implemen
 
   @override
   Future<HubAuthSecrets> readSecrets(String configId) async {
+    final token = _keyFor(configId, _authTokenSuffix);
+    final refresh = _keyFor(configId, _refreshTokenSuffix);
+    final password = _keyFor(configId, _authPasswordSuffix);
+    if (identical(_secureStorage, const FlutterSecureStorage())) {
+      final windows = FlutterSecureStorageWindows.registered;
+      if (windows != null) {
+        final values = await windows.readKeys({token, refresh, password}, options: _secureStorage.wOptions.toMap());
+        return HubAuthSecrets(authToken: values[token], refreshToken: values[refresh], authPassword: values[password]);
+      }
+    }
     return HubAuthSecrets(
-      authToken: await _secureStorage.read(
-        key: _keyFor(configId, _authTokenSuffix),
-      ),
-      refreshToken: await _secureStorage.read(
-        key: _keyFor(configId, _refreshTokenSuffix),
-      ),
-      authPassword: await _secureStorage.read(
-        key: _keyFor(configId, _authPasswordSuffix),
-      ),
+      authToken: await _secureStorage.read(key: token),
+      refreshToken: await _secureStorage.read(key: refresh),
+      authPassword: await _secureStorage.read(key: password),
     );
   }
 

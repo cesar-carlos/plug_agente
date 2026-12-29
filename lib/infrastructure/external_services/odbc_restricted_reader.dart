@@ -11,13 +11,15 @@ final class OdbcRestrictedReader {
   final Duration Function() remaining;
 
   // SQL Anywhere names the table key stable_id in SYSTABLEPERM and
-  // table_id in SYSCOLPERM.
+  // table_id in SYSCOLPERM. Bound the ODBC result width for DB_PROPERTY
+  // only after checking the original length. prove() still checks the value.
   static const anywhere = '''
-SELECT CURRENT USER, DB_PROPERTY('ReadOnly'), CAST(t.table_id AS VARCHAR(32))
+SELECT CURRENT USER, CAST(DB_PROPERTY('ReadOnly') AS VARCHAR(16)), CAST(t.table_id AS VARCHAR(32))
 FROM SYS.SYSTAB t JOIN SYS.SYSUSER u ON u.user_id=t.creator
 WHERE u.user_name=:owner AND t.table_name=:resource
 AND t.table_type_str='BASE' AND t.server_type=1 AND u.user_name<>CURRENT USER
 AND CONNECTION_PROPERTY('quoted_identifier')='On'
+AND LENGTH(DB_PROPERTY('ReadOnly')) IN (2,3)
 AND NOT EXISTS (SELECT 1 FROM SYS.SYSTABCOL c WHERE c.table_id=t.table_id AND c.column_type<>'R')
 AND EXISTS (SELECT 1 FROM SYS.SYSTABLEPERM p JOIN SYS.SYSUSER g ON g.user_id=p.grantee
             WHERE p.stable_id=t.table_id AND g.user_name=CURRENT USER AND p.selectauth='Y')

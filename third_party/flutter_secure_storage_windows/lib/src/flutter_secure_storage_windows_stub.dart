@@ -7,6 +7,13 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
   FlutterSecureStorageWindows()
       : assert(false, 'Cannot instantiate this class.');
 
+  static FlutterSecureStorageWindows? get registered => null;
+
+  Future<Map<String, String?>> readKeys(
+    Set<String> keys, {
+    required Map<String, String> options,
+  }) => throw UnsupportedError('Windows vault unavailable');
+
   /// Registers this plugin.
   static void registerWith() {
     FlutterSecureStoragePlatform.instance = FlutterSecureStorageWindows();

@@ -36,6 +36,10 @@
 
 > Reviewed `pool` — Immediate discard results preserve quarantine and non-retryable unknown outcomes.
 
+> Reviewed `execute` — Small managed date pages reuse adjacent ISO strings within one response. Wire checks, UTC and local timestamps, metadata and the general conversion path are preserved.
+
+> Reviewed `guarded-query` — SQL Anywhere bounds the mode column after checking its source length. Both permission probes and exact On/Off validation still run on the executing connection.
+
 > Reviewed `reload` — An initialized ODBC runtime still returns success without another initialization.
 
 > Reviewed `protected` — The request gate rejects read-only markers on legacy batches. Protected operation plans and journal semantics are unchanged.

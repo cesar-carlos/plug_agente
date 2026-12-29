@@ -13,6 +13,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plug_agente/infrastructure/services/windows_update_secrets_snapshot.dart';
 import 'package:plug_agente/infrastructure/stores/action_io_payload_cipher.dart';
 import 'package:plug_agente/infrastructure/stores/action_io_secure_key_store.dart';
+import 'package:plug_agente/infrastructure/stores/flutter_secure_hub_auth_secret_store.dart';
 import 'package:win32/win32.dart';
 
 import '../../../tool/src/plug_agente_windows_secure_storage_reader.dart';
@@ -121,6 +122,44 @@ void main() {
     PathProviderPlatform.instance = originalPaths;
     await directory.delete(recursive: true);
   });
+
+  test('scoped reads take one locked snapshot without loading unrelated keys into the caller', () async {
+    await storage.save(entries, {});
+    final paused = _PausedVault();
+    final plugin = createFlutterSecureStorageWindows(FlutterSecureStorageWindows(), paused);
+    final pending = plugin.readKeys({'empty', 'unicode', 'missing'}, options: {'useBackwardCompatibility': 'false'});
+    await paused.entered.future;
+    final write = FlutterSecureStorageWindows().write(
+      key: 'unicode',
+      value: 'changed',
+      options: {'useBackwardCompatibility': 'false'},
+    );
+    paused.release.complete();
+    expect(await pending, {'empty': '', 'unicode': 'á\n東京', 'missing': null});
+    await write;
+    expect(await storage.load({}), {...entries, 'unicode': 'changed'});
+  }, skip: !Platform.isWindows);
+
+  test('Windows hub reads retain legacy keys and propagate vault corruption', () async {
+    FlutterSecureStorageWindows.registerWith();
+    final store = FlutterSecureHubAuthSecretStore(keyPrefix: 'qa_');
+    await vault.writeAsBytes(
+      _legacyCiphertext({
+        'qa_A_auth_token': 'alpha',
+        'qa_A_refresh_token': 'renew',
+        'qa_B_auth_password': 'other',
+      }),
+      flush: true,
+    );
+    final a = await store.readSecrets('A');
+    expect(a.authToken, 'alpha');
+    expect(a.refreshToken, 'renew');
+    expect(a.authPassword, isNull);
+    expect((await store.readSecrets('B')).authPassword, 'other');
+    await vault.writeAsBytes([1, 2, 3], flush: true);
+    await expectLater(store.readSecrets('A'), throwsException);
+    expect(await vault.readAsBytes(), [1, 2, 3]);
+  }, skip: !Platform.isWindows);
 
   test('migrates all existing secrets on read and retains original ciphertext', () async {
     final legacy = _legacyCiphertext(entries);

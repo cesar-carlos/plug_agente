@@ -577,7 +577,7 @@ packages:
     source: hosted
     version: "2.1.1"
   flutter_secure_storage_windows:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       path: "third_party/flutter_secure_storage_windows"
       relative: true
