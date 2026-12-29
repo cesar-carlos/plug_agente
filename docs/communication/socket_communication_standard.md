@@ -859,8 +859,12 @@ On these engines the guard verifies restricted access to the **requested
 table**, not a database-wide read-only transaction. Use a dedicated account
 provisioned for read access only. SQL Anywhere accepts PUBLIC and its standard
 dbo/SYS inheritance only. Grant direct SELECT without grant option on the test
-table and the source marker. SQL Server rejects elevated identities and
-additional table privileges. Use one qualified local base table without
+table and the source marker. The SQL Anywhere check joins table grants
+through `SYS.SYSTABLEPERM.stable_id` and column grants through
+`SYS.SYSCOLPERM.table_id`. A TRUNCATE grant, including one inherited
+through PUBLIC, disqualifies the reader even if it has direct SELECT.
+SQL Server rejects elevated identities and additional table privileges.
+Use one qualified local base table without
 computed columns. The agent reconstructs a quoted projection from simple
 columns, optional AS aliases or *, optional TOP n, up to 32 comparisons
 joined by AND and optional single-column ORDER BY. Each comparison takes
@@ -887,6 +891,14 @@ extra row and can seek from the last key using a driver binding. The caller
 must ensure key uniqueness. Pages across separate transactions do not
 constitute a snapshot. PostgreSQL keeps its previous paging behavior for
 peers without the new extension.
+
+For Datasets, keep `options.max_rows` equal to the validated page size on
+every request. Start with `page`, `page_size`, `max_rows` and `read_only`.
+Continue with `cursor`, the same `max_rows` and `read_only: true`. The
+cursor controls position. The agent checks the materialization budget
+independently. With streaming negotiated, omitting `max_rows` can select
+the transport limit (50,000 by default) and exceed the default 10,000-row
+materialization limit before opening an ODBC connection.
 
 Return `next_cursor` unchanged in `options.cursor`. The agent authenticates
 the continuation against the agent ID and the request parameters outside

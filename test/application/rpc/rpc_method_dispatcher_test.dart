@@ -1159,6 +1159,33 @@ void main() {
         expect(calls, hasLength(2));
         expect(checks, 4);
       });
+      test(
+        'guarded pages use max_rows independently of the page size and cursor when streaming is negotiated',
+        () async {
+          page = true;
+          const extensions = {'sqlReadOnly': 1, 'sqlGuardedPagination': 1, 'streamingResults': true};
+          Future<RpcResponse> request({String? cursor, bool bounded = true}) => dispatch({
+            ...common,
+            'sql': 'SELECT id FROM bi.vendas ORDER BY id',
+            'options': {
+              'read_only': true,
+              if (bounded) 'max_rows': 1,
+              if (cursor == null) ...{'page': 1, 'page_size': 1} else 'cursor': cursor,
+            },
+          }, extensions: extensions);
+
+          expect((await request(bounded: false)).error?.code, -32000);
+          expect(calls, isEmpty);
+          final first = await request();
+          expect(first.error, isNull);
+          final cursor = ((first.result! as Map)['pagination'] as Map)['next_cursor'] as String;
+          expect((await request(cursor: cursor, bounded: false)).error?.code, -32000);
+          expect(calls, hasLength(1));
+          expect((await request(cursor: cursor)).error, isNull);
+          expect(calls.map((query) => query.materializedRowLimit), [1, 1]);
+          expect(calls.map((query) => query.pagination?.page), [1, 2]);
+        },
+      );
       test('describe accepts negotiated simple filter bindings only', () async {
         const params = <String, dynamic>{
           'database': 'test_db',

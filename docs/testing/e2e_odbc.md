@@ -99,7 +99,34 @@ do not grant writes to a dataset.
 | --- | --- |
 | Agent with disposable PostgreSQL 17.12 and SQL Server 2022 CU27 | The hub's Vendas projection and filters, each instance's `expectedSource` and no `max_rows` override returned 2,501 distinct keys and 25,010.00 in three pages on each engine. SQL Server used a separate restricted reader. |
 | Hub `15e8d24` with PostgreSQL for persistence | A simulated agent returned synthetic sales over Socket.IO. This checked HTTP pagination and access control. |
-| SQL Anywhere | Simulated connections covered SQL generation and permission checks. A real 16/17 driver, the complete hub-to-source path and Power BI refresh remain unverified. |
+| SQL Anywhere before the fixes | With streaming negotiated, a missing `max_rows` inherited 50,000 rows and the dispatcher rejected the page before opening a connection. The real 16 driver also rejected the table permission probe with SQLSTATE `42S22`. |
+
+### Vendas with SQL Anywhere 16
+
+On 2026-12-29 the local changes on agent `8b3cb8c5` and hub `0d57480`
+passed a loopback test using HTTP, PostgreSQL hub persistence, Socket.IO,
+the Flutter dispatcher, `odbc_fast` 5.3.1 and SQL Anywhere 16.0.0.2043
+x64. The agent used an isolated test configuration and the native driver.
+The [catalog regression](../../test/infrastructure/external_services/odbc_verified_query_test.dart)
+checks the two permission keys independently. A separate native probe
+accepted direct SELECT and refused missing SELECT and additional TRUNCATE.
+
+| Page size | First requests | Continuations | One complete extraction |
+| --- | ---: | ---: | --- |
+| 1,000 | 52 | 97 | 1,000 + 1,000 + 501 |
+| 250 | 1 | 10 | 10 × 250 + 1 |
+
+Across the functional and load scenarios, all 160 SQL requests used the
+[page budget](../communication/socket_communication_standard.md#guarded-select-v1)
+on every page. All 160 request IDs were distinct. The agent verified source
+and permissions before and after every read, rolled back all 160 read
+transactions and closed all connections. The hub recorded 220 HTTP
+requests including 29 expected rejections. Checks covered empty and exact
+pages, cursor reuse, revocation and channel isolation.
+
+This run covered synthetic Vendas through the API. SQL Anywhere 17,
+customer projections, changing data during extraction and refresh through
+Power BI Desktop or a gateway require separate evidence.
 
 ### SQL Anywhere acceptance
 
@@ -113,9 +140,11 @@ do not grant writes to a dataset.
    It uses the registered schema and does not require `sql.describeQuery`.
 3. On a stable source, import company 1, branch 3, December 2026 through
    the hub. Include the first day and exclude January 1. Add synthetic
-   controls outside the period and in another branch. Expect 1,000, 1,000
-   and 501 rows at 10.00 each. Compare every key with the reference,
-   check the total and reject any unauthorized row or truncation.
+   controls outside the period, in another branch and in another company.
+   Test both page sizes in the table above. Keep `max_rows` unchanged for
+   the last page, even when it returns a single row. Compare all 2,501
+   keys with the reference, check the total of 25,010.00 and reject any
+   unauthorized row or truncation.
 4. Verify five columns for an empty result and no extra page for exactly
    2,000 rows. Test a reused hub cursor, revocation between pages and
    interruption. Discard partial imports on failure. Record the driver

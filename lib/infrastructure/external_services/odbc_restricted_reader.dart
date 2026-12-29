@@ -10,6 +10,8 @@ final class OdbcRestrictedReader {
   final String id;
   final Duration Function() remaining;
 
+  // SQL Anywhere names the table key stable_id in SYSTABLEPERM and
+  // table_id in SYSCOLPERM.
   static const anywhere = '''
 SELECT CURRENT USER, DB_PROPERTY('ReadOnly'), CAST(t.table_id AS VARCHAR(32))
 FROM SYS.SYSTAB t JOIN SYS.SYSUSER u ON u.user_id=t.creator
@@ -18,11 +20,11 @@ AND t.table_type_str='BASE' AND t.server_type=1 AND u.user_name<>CURRENT USER
 AND CONNECTION_PROPERTY('quoted_identifier')='On'
 AND NOT EXISTS (SELECT 1 FROM SYS.SYSTABCOL c WHERE c.table_id=t.table_id AND c.column_type<>'R')
 AND EXISTS (SELECT 1 FROM SYS.SYSTABLEPERM p JOIN SYS.SYSUSER g ON g.user_id=p.grantee
-            WHERE p.table_id=t.table_id AND g.user_name=CURRENT USER AND p.selectauth='Y')
+            WHERE p.stable_id=t.table_id AND g.user_name=CURRENT USER AND p.selectauth='Y')
 AND NOT EXISTS (SELECT 1 FROM SYS.SYSTABLEPERM p JOIN SYS.SYSUSER g ON g.user_id=p.grantee
-  WHERE g.user_name IN (CURRENT USER,'PUBLIC','dbo','SYS') AND p.table_id=t.table_id
+  WHERE g.user_name IN (CURRENT USER,'PUBLIC','dbo','SYS') AND p.stable_id=t.table_id
   AND (p.insertauth<>'N' OR p.updateauth<>'N' OR p.deleteauth<>'N'
-       OR p.alterauth<>'N' OR p.loadauth<>'N' OR p.selectauth='G'))
+       OR p.alterauth<>'N' OR p.loadauth<>'N' OR p.truncateauth<>'N' OR p.selectauth='G'))
 AND NOT EXISTS (SELECT 1 FROM SYS.SYSCOLPERM p JOIN SYS.SYSUSER g ON g.user_id=p.grantee
   WHERE g.user_name IN (CURRENT USER,'PUBLIC','dbo','SYS') AND p.table_id=t.table_id
   AND (p.privilege_type<>1 OR p.is_grantable<>'N'))''';

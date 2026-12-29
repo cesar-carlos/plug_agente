@@ -23,6 +23,7 @@ import 'package:plug_agente/infrastructure/pool/direct_odbc_connection_limiter.d
 import 'package:plug_agente/infrastructure/validation/rpc_request_schema_sql_params_validator.dart';
 import 'package:plug_agente/infrastructure/validation/schema_loader.dart';
 import 'package:result_dart/result_dart.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import '../../application/services/sql_operation_executor_test.dart' show fixtureConfig;
 import 'odbc_sql_operation_transaction_test.dart' show Native, Strings, info;
@@ -146,6 +147,41 @@ void main() {
         (_) async => Success(odbc.QueryResult(columns: List.filled(9, 'column'), rows: rows, rowCount: rows.length)),
       );
     }
+
+    test('SQL Anywhere checks direct and inherited permissions against the correct catalog keys', () {
+      // Mirror the relevant SQL Anywhere 16 catalog columns. Only session
+      // expressions are substituted so a missing column fails at prepare time.
+      final catalog = sqlite.sqlite3.openInMemory();
+      addTearDown(catalog.close);
+      catalog.execute('''
+        ATTACH DATABASE ':memory:' AS SYS;
+        CREATE TABLE SYS.SYSUSER(user_id, user_name);
+        CREATE TABLE SYS.SYSTAB(table_id, creator, table_name, table_type_str, server_type);
+        CREATE TABLE SYS.SYSTABCOL(table_id, column_type);
+        CREATE TABLE SYS.SYSTABLEPERM(stable_id, grantee, selectauth, insertauth,
+          updateauth, deleteauth, alterauth, loadauth, truncateauth);
+        CREATE TABLE SYS.SYSCOLPERM(table_id, grantee, privilege_type, is_grantable);
+        INSERT INTO SYS.SYSUSER VALUES (1,'bi'),(2,'reader'),(3,'PUBLIC');
+        INSERT INTO SYS.SYSTAB VALUES (17,1,'vendas','BASE',1);
+        INSERT INTO SYS.SYSTABLEPERM VALUES (18,2,'Y','N','N','N','N','N','N');
+      ''');
+      final sql = OdbcRestrictedReader.anywhere
+          .replaceAll('CURRENT USER', "'reader'")
+          .replaceAll("DB_PROPERTY('ReadOnly')", "'Off'")
+          .replaceAll("CONNECTION_PROPERTY('quoted_identifier')", "'On'");
+      bool permitted() => catalog.select(sql, ['bi', 'vendas']).isNotEmpty;
+
+      expect(permitted(), isFalse, reason: 'A grant on another table does not authorize Vendas.');
+      catalog.execute("INSERT INTO SYS.SYSTABLEPERM VALUES (17,2,'Y','N','N','N','N','N','N')");
+      expect(permitted(), isTrue);
+      catalog.execute("INSERT INTO SYS.SYSTABLEPERM VALUES (17,3,'N','N','Y','N','N','N','N')");
+      expect(permitted(), isFalse, reason: 'PUBLIC grants UPDATE.');
+      catalog.execute("UPDATE SYS.SYSTABLEPERM SET updateauth='N', truncateauth='Y' WHERE grantee=3");
+      expect(permitted(), isFalse, reason: 'PUBLIC grants TRUNCATE.');
+      catalog.execute('DELETE FROM SYS.SYSTABLEPERM WHERE grantee=3');
+      catalog.execute("INSERT INTO SYS.SYSCOLPERM VALUES (17,2,2,'N')");
+      expect(permitted(), isFalse, reason: 'The reader has a non-SELECT column permission.');
+    });
 
     test('SQL Anywhere binds the description and keeps declared sizes separate from numeric precision', () async {
       anywhere(
