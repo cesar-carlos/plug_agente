@@ -79,21 +79,48 @@ strings, metadata for zero rows, no continuation at the exact size and
 rejection of a changed branch before opening another connection. Check the
 metadata statement separately from the intentional page reads.
 
-Local checks with odbc_fast 5.3.1 used disposable PostgreSQL 17.12 and
-SQL Server 2022 CU27 instances. Separate checks used the hub's sales
-projection and filters, an explicit `expectedSource` from each instance
-and no `max_rows` override. Both returned 2,501 distinct keys and a total
-of 25,010.00 in three pages. SQL Server used a separate restricted reader.
-SQL Anywhere SQL generation and permission probes were
-tested with simulated connections only. Repeat on a provisioned 16/17
-instance before claiming driver compatibility. These checks do not cover
-a Power BI refresh or grant deployment acceptance.
-
 Na validação local com PostgreSQL 17, psqlODBC Unicode 18.00.0010 x64 e
 `odbc_fast` 5.2.0, o log registrou um Parse para a descrição, sem execução,
 e uma execução para o controle. O teste verificou os metadados, a recusa
 de coluna inexistente sem repetição e o fechamento das três conexões.
 A negociação com um hub remoto fica fora deste teste.
+
+## Datasets and SQL Anywhere
+
+Revision 6, 2026-12-29. Agent `58dffeb1` with `odbc_fast` 5.3.1 implements
+[protected pages and named filters](../communication/socket_communication_standard.md#guarded-select-v1).
+The [hub plan](https://github.com/cesar-carlos/plug_server/blob/0d57480c7411f721eed151f3d86451e205109976/docs/integrations/plano_datasets.md)
+tracks publication, access by channel and consumer acceptance. Datasets
+is read-only. The agent's [separate INSERT and UPDATE permissions](../communication/socket_communication_standard.md#insert-and-update-permissions)
+and [atomic plan checks](../communication/sql_operations.md#transaction-execution)
+do not grant writes to a dataset.
+
+| Verified separately | Evidence |
+| --- | --- |
+| Agent with disposable PostgreSQL 17.12 and SQL Server 2022 CU27 | The hub's Vendas projection and filters, each instance's `expectedSource` and no `max_rows` override returned 2,501 distinct keys and 25,010.00 in three pages on each engine. SQL Server used a separate restricted reader. |
+| Hub `15e8d24` with PostgreSQL for persistence | A simulated agent returned synthetic sales over Socket.IO. This checked HTTP pagination and access control. |
+| SQL Anywhere | Simulated connections covered SQL generation and permission checks. A real 16/17 driver, the complete hub-to-source path and Power BI refresh remain unverified. |
+
+### SQL Anywhere acceptance
+
+1. Use an authorized isolated database with a [DBA-provisioned identity](../communication/source_discovery.md#sql-anywhere-uuid-provisionado-pelo-dba).
+   Confirm the approved `bi.vendas` base table, unique positive `id` and a
+   dedicated reader. The PostgreSQL fixture above has a different schema.
+2. Save the connection, configure **Database → Protected SQL** and reconnect.
+   Test description and reading separately. These local probes check the
+   dispatcher and driver. The [hub's Vendas request](https://github.com/cesar-carlos/plug_server/blob/0d57480c7411f721eed151f3d86451e205109976/docs/integrations/datasets.md)
+   requires `sourceIdentity`, `sqlReadOnly` and `sqlGuardedPagination` v1.
+   It uses the registered schema and does not require `sql.describeQuery`.
+3. On a stable source, import company 1, branch 3, December 2026 through
+   the hub. Include the first day and exclude January 1. Add synthetic
+   controls outside the period and in another branch. Expect 1,000, 1,000
+   and 501 rows at 10.00 each. Compare every key with the reference,
+   check the total and reject any unauthorized row or truncation.
+4. Verify five columns for an empty result and no extra page for exactly
+   2,000 rows. Test a reused hub cursor, revocation between pages and
+   interruption. Discard partial imports on failure. Record the driver
+   version and counts without credentials, rows or cursors. Separate
+   requests do not share a snapshot.
 
 ## Runtime tuning (`odbc_fast`)
 
