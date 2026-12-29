@@ -416,6 +416,7 @@ class RpcInboundHandler {
           code: rpcInboundGuardResultToCode(guardResult),
           technicalMessage: rpcInboundGuardResultToTechnicalMessage(guardResult),
           errorReason: rpcInboundGuardResultToReason(guardResult),
+          retryAfterMs: guardResult == RpcRequestGuardResult.rateLimited ? _requestGuard.retryAfterMs : null,
         );
         await _responseEmitter.emit(
           errorResponse,

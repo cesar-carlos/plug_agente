@@ -159,6 +159,30 @@ with 74 expected HTTP refusals. The offline
 [guarded pages benchmark](../../test/tool/guarded_pages_benchmark_test.dart)
 isolates the vault and normalization costs.
 
+### Datasets admission and recovery
+
+On 2026-12-29 the local rate-limit changes on agent `46e30b3e` and hub
+`9abae0a` passed the Release fixture above. Test on one authenticated
+socket with two separate synthetic tokens. Restrict sales to `bi.vendas`
+and health to `agent_profile`. Check that neither token grants the other
+permission. Do not increase the agent's [RPC window](../communication/socket_communication_standard.md#rate-limiting-e-cota-de-concorrencia-agent-side).
+
+1. Share the hub's 960-page budget across consumers. At capacity, two
+   continuations and one new request returned HTTP 429 without another
+   SQL dispatch. After the window both cursors resumed once, within
+   their original expiry. A second use returned 410.
+2. In a fresh window send 1,200 authenticated health calls. The next
+   sales request reached the agent but stopped before SQL. The agent
+   returned `-32013` with `retry_after_ms` of 55,864. The hub sent
+   `Retry-After: 56` and refused another consumer during that wait.
+3. After the advertised delay, new extractions at 250 and 1,000 rows
+   succeeded without reconnecting. Check the wait against the actual
+   response on each run. Never assume a dispatched cursor is reusable.
+
+All 987 SQL request IDs matched. The 986 executed reads returned 241,096
+rows with 986 rollbacks and connection closures. The five HTTP 429s
+and access refusals were expected. This covers one local hub process.
+
 ### SQL Anywhere acceptance
 
 1. Use an authorized isolated database with a [DBA-provisioned identity](../communication/source_discovery.md#sql-anywhere-uuid-provisionado-pelo-dba).

@@ -361,6 +361,7 @@ class RpcBatchInboundHandler {
               code: rpcInboundGuardResultToCode(guardResult),
               technicalMessage: rpcInboundGuardResultToTechnicalMessage(guardResult),
               errorReason: rpcInboundGuardResultToReason(guardResult),
+              retryAfterMs: guardResult == RpcRequestGuardResult.rateLimited ? _requestGuard.retryAfterMs : null,
             );
             if (!request.isNotification) {
               responses.add((index: index, response: errorResponse));

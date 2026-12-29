@@ -29,9 +29,15 @@ class RpcRequestGuard {
 
   RpcRequestGuardResult evaluate(RpcRequest request) {
     final now = _nowProvider();
-    _registerRequest(now);
-
-    if (_isRateLimited(now)) {
+    _evictExpiredFromTimeline(now);
+    final limited = _rpcRequestTimeline.length >= _maxRequestsPerWindow;
+    if (_maxRequestsPerWindow > 0) {
+      // Refusals count too. Only the most recent N attempts can affect
+      // admission of the next request, even under sustained overload.
+      if (limited) _rpcRequestTimeline.removeFirst();
+      _rpcRequestTimeline.addLast(now);
+    }
+    if (limited) {
       return RpcRequestGuardResult.rateLimited;
     }
 
@@ -49,9 +55,12 @@ class RpcRequestGuard {
     return RpcRequestGuardResult.allow;
   }
 
-  void _registerRequest(DateTime now) {
-    _rpcRequestTimeline.add(now);
-    _evictExpiredFromTimeline(now);
+  /// Delay at the last evaluation, assuming no intervening requests.
+  /// The cutoff itself still belongs to the window.
+  int? get retryAfterMs {
+    if (_rpcRequestTimeline.isEmpty || _rpcRequestTimeline.length < _maxRequestsPerWindow) return null;
+    final age = _rpcRequestTimeline.last.difference(_rpcRequestTimeline.first);
+    return (_rateLimitWindow - age).inMilliseconds + 1;
   }
 
   void _evictExpiredFromTimeline(DateTime now) {
@@ -59,11 +68,6 @@ class RpcRequestGuard {
     while (_rpcRequestTimeline.isNotEmpty && _rpcRequestTimeline.first.isBefore(cutoff)) {
       _rpcRequestTimeline.removeFirst();
     }
-  }
-
-  bool _isRateLimited(DateTime now) {
-    _evictExpiredFromTimeline(now);
-    return _rpcRequestTimeline.length > _maxRequestsPerWindow;
   }
 
   void _cleanupReplayCache(DateTime now) {

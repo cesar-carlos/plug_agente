@@ -636,6 +636,10 @@ callers must not rely on an empty response.
 Reject the entire JSON-RPC array before dispatch if any item requests
 `sql.describeQuery` or `read_only`, even when optional schema validation is off.
 
+For eligible batches, [window admission](#rate-limiting-e-cota-de-concorrencia-agent-side)
+is evaluated per item. Later items can extend an earlier wait. Never resend
+the entire batch on a single admission failure.
+
 ### Limites
 
 
@@ -2195,6 +2199,19 @@ Code `-32013` is shared by sliding-window admission (`rate_window_exceeded`),
 concurrent handlers (`concurrent_handlers_exceeded`), and outstanding-response
 capacity (`outbound_response_capacity_exceeded`). Clients should branch on
 `error.data.reason` rather than parse `technical_message`.
+
+For `rate_window_exceeded`, the agent includes an optional positive
+`error.data.retry_after_ms`. The window counts each RPC reaching the guard,
+including batch items, non-SQL methods and rejected attempts. A request at
+the exact cutoff still counts. The delay includes the first millisecond
+past the cutoff for the next available slot, assuming no intervening
+traffic. A new request may extend the wait. Other admission reasons do
+not carry this window estimate.
+
+Older agents omit this field. A Datasets client should respect the hub's
+HTTP 429 and `Retry-After` in seconds, even when the hub throttles a page
+before RPC dispatch. The field does not authorize replay of a command,
+reuse of an expired cursor or a change in access scope.
 
 Depois que uma request e aceita, o transporte tambem reserva capacidade para a
 resposta ate encode/emissao terminar. Sob Hub lento, novas requests que ainda

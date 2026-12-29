@@ -363,6 +363,7 @@ class RpcResponsePreparer {
     required int code,
     required String technicalMessage,
     String? errorReason,
+    int? retryAfterMs,
   }) {
     return RpcResponse.error(
       id: id,
@@ -373,6 +374,7 @@ class RpcResponsePreparer {
           code: code,
           technicalMessage: technicalMessage,
           reason: errorReason,
+          extra: {'retry_after_ms': ?retryAfterMs},
         ),
       ),
     );

@@ -317,7 +317,6 @@ lib/infrastructure/external_services/odbc_verified_query.dart	source
 lib/infrastructure/external_services/open_cnpj_client.dart	lookup
 lib/infrastructure/external_services/pooled_odbc_query_executor.dart	gateway
 lib/infrastructure/external_services/query_execution_outcome.dart	gateway
-lib/infrastructure/external_services/rpc_request_guard.dart	inbound
 lib/infrastructure/external_services/socket_io_transport_client_v2_emit.dart	socket
 lib/infrastructure/external_services/socket_io_transport_heartbeat_bridge.dart	heartbeat
 lib/infrastructure/external_services/source_schema_sql.dart	structure

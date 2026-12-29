@@ -140,6 +140,25 @@ void main() {
     });
   }
 
+  test('batch uses the shared window per item and counts refused attempts', () async {
+    var now = DateTime.utc(2026);
+    final guard = RpcRequestGuard(nowProvider: () => now, maxRequestsPerWindow: 2);
+    final limited = createBatchHandler(requestGuard: guard);
+    for (var i = 0; i < 2; i++) {
+      guard.evaluate(RpcRequest(jsonrpc: '2.0', id: i, method: 'agent.getHealth', params: const <String, dynamic>{}));
+      now = now.add(const Duration(seconds: 5));
+    }
+    await limited.handleBatchRequest([
+      _batchItem(id: 'first', method: 'agent.getHealth'),
+      _batchItem(id: 'second', method: 'agent.getHealth'),
+    ]);
+    verifyZeroInteractions(dispatcher);
+    final responses = emittedResponses.single as List<RpcResponse>;
+    expect(responses.map((r) => r.id), ['first', 'second']);
+    expect(responses.map((r) => r.error?.code), everyElement(RpcErrorCode.rateLimited));
+    expect(responses.map((r) => (r.error!.data as Map)['retry_after_ms']), [55001, 60001]);
+  });
+
   for (final method in ['sql.describeQuery', 'sql.execute']) {
     test('refuses entire batch with guarded $method before optional schema checks', () async {
       allowUnexpectedDispatch();

@@ -99,6 +99,7 @@ void main() {
   late List<({String event, dynamic payload})> emittedEvents;
   late List<bool> hubSqlCaptureTransitions;
   late RpcInboundHandler handler;
+  late RpcRequestGuard requestGuard;
   late PayloadFrameCodec requestCodec;
   late MetricsCollector inboundMetrics;
   late int activeTransportSessionGeneration;
@@ -161,6 +162,7 @@ void main() {
       onTokenRefreshRequested: () {},
     );
 
+    requestGuard = RpcRequestGuard(nowProvider: () => DateTime.utc(2026));
     handler = RpcInboundHandler(
       featureFlags: featureFlags,
       protocolProvider: () => protocol,
@@ -170,7 +172,7 @@ void main() {
       responsePreparer: preparer,
       authorizationDecisionLogger: authzLogger,
       dispatcher: dispatcher,
-      requestGuard: RpcRequestGuard(),
+      requestGuard: requestGuard,
       schemaValidator: const RpcRequestSchemaValidator(),
       streamEmitterFactory: _MockStreamEmitter.new,
       emitRpcResponse: (response) async {
@@ -190,7 +192,7 @@ void main() {
     );
   });
 
-  group('framed read cancellation', () {
+  group('framed admission and read cancellation', () {
     Map<String, dynamic> frame(Object payload) {
       final bytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
       return PayloadFrame(
@@ -203,6 +205,25 @@ void main() {
         payload: bytes,
       ).toJson();
     }
+
+    test('the sliding window refuses before dispatch with a positive wait including the boundary', () async {
+      for (var i = 0; i < 1200; i++) {
+        requestGuard.evaluate(
+          RpcRequest(jsonrpc: '2.0', id: i, method: 'agent.getHealth', params: const <String, dynamic>{}),
+        );
+      }
+      await handler.handleRequest(
+        frame({'jsonrpc': '2.0', 'id': 'blocked', 'method': 'agent.getHealth', 'params': <String, dynamic>{}}),
+      );
+      verifyZeroInteractions(dispatcher);
+      final response = emittedResponses.single as RpcResponse;
+      expect(response.id, 'blocked');
+      expect(response.error?.code, RpcErrorCode.rateLimited);
+      final data = response.error!.data as Map<String, dynamic>;
+      expect(data['reason'], RpcInboundConstants.rateWindowExceededReason);
+      expect(data['retryable'], isTrue);
+      expect(data['retry_after_ms'], 60001);
+    });
 
     for (final mode in ['active', 'early', 'unnegotiated', 'wrong-id', 'stale', 'malformed', 'oversized']) {
       test('$mode control preserves read-only cancellation scope', () async {
@@ -639,6 +660,7 @@ void main() {
       expect(response.id, 'req-x');
       final data = response.error!.data as Map<String, dynamic>;
       expect(data['reason'], RpcInboundConstants.concurrentHandlersExceededReason);
+      expect(data.containsKey('retry_after_ms'), isFalse);
       expect(
         data['technical_message'],
         RpcInboundConstants.concurrentHandlersExceededTechnicalMessage(ConnectionConstants.maxConcurrentRpcHandlers),
@@ -1855,7 +1877,9 @@ void main() {
       expect(emittedEvents.any((e) => e.event == 'rpc:batch_ack'), isFalse);
       expect(emittedResponses, isNotEmpty);
       final replayResponse = emittedResponses.last as RpcResponse;
-      expect(replayResponse.error, isNotNull);
+      expect(replayResponse.error?.code, RpcErrorCode.replayDetected);
+      final data = replayResponse.error!.data as Map<String, dynamic>;
+      expect(data.containsKey('retry_after_ms'), isFalse);
     });
 
     test('resetAckBuffer drops queued acks without emitting after the timer', () async {
