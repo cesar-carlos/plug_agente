@@ -914,10 +914,10 @@ packages:
     dependency: "direct main"
     description:
       name: odbc_fast
-      sha256: "774fd8b1ab6300800706295c7c07b4b92601512b57cf98993b9c85f7c2e6c613"
+      sha256: "35318e16cb2bdae317eca7fde1b70c939f4b03f009de09ee12a81c10618606d4"
       url: "https://pub.dev"
     source: hosted
-    version: "5.3.1"
+    version: "5.3.2"
   opentelemetry:
     dependency: transitive
     description:
