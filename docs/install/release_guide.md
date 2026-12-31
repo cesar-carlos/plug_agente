@@ -68,6 +68,10 @@ python installer/build_local.py --version 1.9.6+2
    `.keys.json`. O nome do executável omite o número de build. Guarde os
    três arquivos juntos. A cópia de compilação é removida ao terminar.
 
+For extra checkouts or manual packaging, follow the
+[local cleanup checklist](../testing/readme.md#clean-up-after-local-tests).
+The builder only cleans up the temporary directories it owns.
+
 Para conferir o arquivo após copiá-lo, execute na pasta do instalador
 
 ```powershell

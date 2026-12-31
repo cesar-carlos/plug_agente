@@ -35,6 +35,7 @@ Para convencoes especificas de Dart/Flutter, use `testing_dart_flutter.mdc`.
   aceitaveis
 - Nao compartilhe estado entre testes
 - Use setup e teardown para preparar e limpar dependencias
+- Follow the [local cleanup checklist](../../docs/testing/readme.md#clean-up-after-local-tests) for tests, temporary checkouts and manual builds.
 
 ## Isolamento
 

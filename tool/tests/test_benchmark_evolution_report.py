@@ -26,7 +26,8 @@ class BenchmarkEvolutionReportTests(unittest.TestCase):
 
     def test_build_run_report_counts_regressions(self) -> None:
         baseline_metrics = {"transport_pipeline.latency_ms": 100.0}
-        summary_path = Path(tempfile.mkdtemp()) / "summary.json"
+        summary_dir = self.enterContext(tempfile.TemporaryDirectory())
+        summary_path = Path(summary_dir) / "summary.json"
         summary_path.write_text(
             json.dumps(
                 {

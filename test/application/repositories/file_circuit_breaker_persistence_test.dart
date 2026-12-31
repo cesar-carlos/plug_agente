@@ -6,6 +6,8 @@ import 'package:plug_agente/application/repositories/file_circuit_breaker_persis
 void main() {
   test('persists circuit breaker state across instances', () async {
     final tempDir = await Directory.systemTemp.createTemp('file_cb_persistence_test');
+    addTearDown(() => tempDir.delete(recursive: true));
+
     final persistence = FileCircuitBreakerPersistence(
       fileName: 'automatic_failure_cb.json',
       basePath: tempDir.path,

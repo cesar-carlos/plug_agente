@@ -82,7 +82,7 @@ class LauncherStatusSchemaTests(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
         from tool.appcast import validate_launcher_status  # type: ignore
 
-        payload_dir = Path(tempfile.mkdtemp(prefix="launcher_status_"))
+        payload_dir = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="launcher_status_")))
         payload = payload_dir / "status.json"
         payload.write_text(json.dumps({"state": "completed"}), encoding="utf-8")
 

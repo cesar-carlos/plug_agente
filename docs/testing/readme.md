@@ -32,6 +32,37 @@ flutter analyze --no-pub
 flutter test --no-pub --exclude-tags "live || slow || perf"
 ```
 
+## Clean up after local tests
+
+1. Give each run a unique temporary directory. Keep a record of any extra
+   checkouts, build trees, test databases and processes created for that run.
+   Register cleanup immediately, before setup or assertions can fail. In Dart
+   use `addTearDown` and await deletion. In Python manage `TemporaryDirectory`
+   through a context manager or `self.enterContext`. Use `finally` for scripts.
+2. Close handles and stop only the services started by this run. Remove its
+   credentials, temporary clones, extracted installers and duplicate builds.
+   Resolve each path first. Never follow plugin links into package caches,
+   sweep shared temp or build directories, or delete another session's files.
+3. Keep requested [installer outputs](../install/release_guide.md#conferir-o-resultado)
+   outside the scratch directory. Verify the saved executable against its
+   SHA-256 before removing a staging copy. Retain required sanitized evidence
+   separately. A Git ignore rule does not clean up files.
+4. After success, failure or cancellation, check that the run's paths and
+   processes are gone and the retained files still match. After a hard stop,
+   use the run record to check leftovers before restarting. Report any
+   blocked cleanup with the exact path and reason, without secrets.
+
+The [Windows UI probe](../../tool/benchmarks/action_ui_resources.py) copies
+samples and logs but leaves its temporary directory. After the process exits,
+verify the output and remove only the directory recorded as `fixture` in
+that run's `run.json`. Check its location and ownership before removal.
+
+To check a test for leaks, point `TEMP`, `TMP` and `TMPDIR` **only in the
+test subprocess** at a new empty directory. After it exits, check for the
+test's files and directories **before** removing the outer directory.
+Repeat with a failing assertion in a disposable copy. Distinguish compiler
+and SDK caches from files created by the test.
+
 <a id="e2e"></a>
 <a id="outros"></a>
 
