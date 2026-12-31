@@ -219,6 +219,84 @@ void main() {
   });
 
   group('ClientTokenAuthorizationIntegration', () {
+    test('calculated SELECT authorizes the six literal payment scenarios and sends the original SQL once', () async {
+      const sql = """
+SELECT det.Cenario,
+  CASE WHEN det.ValorTotalTrocoVenda > 0 THEN
+    CASE WHEN det.ValorTotalParcelasRateioTroco >= det.ValorTotalTrocoVenda THEN
+      CASE WHEN det.TipoForma IN ('DH', 'CH', 'VL', 'PX', 'PIX') THEN
+        (det.ValorParcela / NULLIF(det.ValorTotalParcelasRateioTroco, 0)) * det.ValorTotalTrocoVenda
+      ELSE 0 END
+    ELSE (det.ValorParcela / NULLIF(det.ValorTotalParcelas, 0)) * det.ValorTotalTrocoVenda END
+  ELSE 0 END AS Troco
+FROM (
+  SELECT 1 AS Cenario, 100.0 AS ValorParcela, 150.0 AS ValorTotalParcelas,
+         100.0 AS ValorTotalParcelasRateioTroco, 20.0 AS ValorTotalTrocoVenda, 'DH' AS TipoForma
+  UNION ALL SELECT 2, 50.0, 150.0, 100.0, 20.0, 'CC'
+  UNION ALL SELECT 3, 10.0, 100.0, 10.0, 20.0, 'DH'
+  UNION ALL SELECT 4, 90.0, 100.0, 10.0, 20.0, 'CC'
+  UNION ALL SELECT 5, 50.0, 100.0, 100.0, 0.0, 'PIX'
+  UNION ALL SELECT 6, 50.0, 100.0, 100.0, 20.0, 'PIX'
+) det ORDER BY det.Cenario
+""";
+      const policy = ClientTokenPolicy(
+        clientId: 'full',
+        allTables: true,
+        allViews: true,
+        allPermissions: true,
+        rules: [],
+      );
+      when(() => mockResolver.resolvePolicy('fixture')).thenAnswer((_) async => const Success(policy));
+      when(
+        () => mockGateway.executeQuery(
+          any(),
+          timeout: any(named: 'timeout'),
+          database: any(named: 'database'),
+        ),
+      ).thenAnswer(
+        (_) async => Success(
+          QueryResponse(
+            id: 'response',
+            requestId: 'calc',
+            agentId: 'agent-1',
+            data: const [],
+            timestamp: DateTime.now(),
+          ),
+        ),
+      );
+      const request = RpcRequest(jsonrpc: '2.0', method: 'sql.execute', id: 'calc', params: {'sql': sql});
+      final response = await dispatcher.dispatch(request, 'agent-1', clientToken: 'fixture');
+      expect(response.isError, isFalse);
+      verify(() => mockResolver.resolvePolicy('fixture')).called(1);
+      final sent =
+          verify(
+                () => mockGateway.executeQuery(
+                  captureAny(),
+                  timeout: any(named: 'timeout'),
+                  database: any(named: 'database'),
+                ),
+              ).captured.single
+              as QueryRequest;
+      expect(sent.query, sql);
+      expect(authMetrics.getSummary().totalAuthorized, 1);
+    });
+
+    test('calculated SELECT cannot run with resource-only rules', () async {
+      when(() => mockResolver.resolvePolicy('limited')).thenAnswer((_) async => Success(policyAllowReadOnUsers()));
+      const request = RpcRequest(jsonrpc: '2.0', method: 'sql.execute', id: 'calc-deny', params: {'sql': 'SELECT 1'});
+      final response = await dispatcher.dispatch(request, 'agent-1', clientToken: 'limited');
+      expect(response.isError, isTrue);
+      verify(() => mockResolver.resolvePolicy('limited')).called(1);
+      verifyNever(
+        () => mockGateway.executeQuery(
+          any(),
+          timeout: any(named: 'timeout'),
+          database: any(named: 'database'),
+        ),
+      );
+      expect(authMetrics.getSummary().totalDenied, 1);
+    });
+
     test(
       'should authorize when token policy allows SELECT on resource',
       () async {

@@ -1,4 +1,5 @@
 import 'package:meta/meta.dart';
+import 'package:plug_agente/application/services/calculated_select.dart';
 import 'package:plug_agente/core/utils/prepared_sql.dart';
 import 'package:plug_agente/domain/errors/failures.dart' as domain;
 import 'package:plug_agente/domain/value_objects/client_permission_set.dart';
@@ -35,10 +36,16 @@ class SqlOperationClassification {
   const SqlOperationClassification({
     required this.operation,
     required this.resources,
-  });
+  }) : isCalculatedSelect = false;
+
+  const SqlOperationClassification._calculated()
+    : operation = SqlOperation.read,
+      resources = const [],
+      isCalculatedSelect = true;
 
   final SqlOperation operation;
   final List<ClassifiedSqlResource> resources;
+  final bool isCalculatedSelect;
 }
 
 abstract final class SqlClassificationReasons {
@@ -63,7 +70,7 @@ class SqlOperationClassifier {
     return classifyPrepared(PreparedSql.parse(sql));
   }
 
-  Result<SqlOperationClassification> classifyPrepared(PreparedSql prepared) {
+  Result<SqlOperationClassification> classifyPrepared(PreparedSql prepared, {bool allowCalculatedSelect = false}) {
     if (prepared.trimmed.isEmpty) {
       return Failure(
         _classificationFailure(
@@ -105,6 +112,11 @@ class SqlOperationClassifier {
     try {
       final resources = _extractResources(normalized, operation);
       if (resources.isEmpty) {
+        // Empty resources can also mean ambiguous writes such as SELECT INTO.
+        // Only a positive proof over the complete raw statement qualifies.
+        if (allowCalculatedSelect && operation == SqlOperation.read && CalculatedSelect.accepts(prepared.raw)) {
+          return const Success(SqlOperationClassification._calculated());
+        }
         return Failure(
           _classificationFailure(
             message: 'Unable to determine SQL target resources',

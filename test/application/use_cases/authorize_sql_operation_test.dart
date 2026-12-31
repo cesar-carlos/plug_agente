@@ -589,6 +589,118 @@ INNER JOIN Cliente c ON c.CodCliente = cr.CodCliente
       },
     );
 
+    group('calculated SELECT', () {
+      Future<Result<void>> run(String sql, {String? db = 'fixture', String method = 'sql.execute'}) => useCase.call(
+        token: 'fixture-token',
+        sql: sql,
+        preparedSql: PreparedSql.parse(sql),
+        method: method,
+        requestDatabase: db,
+      );
+
+      String? reason(Result<void> result) =>
+          (result.exceptionOrNull()! as ConfigurationFailure).context['reason'] as String?;
+
+      test('allows literal calculations only with an active global reader, without caching', () async {
+        var policy = _buildFullAccessPolicy();
+        when(() => resolver.resolvePolicy(any())).thenAnswer((_) async => Success(policy));
+        expect((await run('SELECT 1')).isSuccess(), isTrue);
+        policy = const ClientTokenPolicy(
+          clientId: 'reader',
+          allTables: true,
+          allViews: true,
+          rules: [],
+          globalPermissions: ClientPermissionSet(canRead: true, canUpdate: false, canDelete: false),
+          payload: {'database': 'fixture'},
+        );
+        expect((await run('SELECT 1')).isSuccess(), isTrue);
+        expect(reason(await run('SELECT 1', db: null)), AuthorizationContextConstants.databaseRequiredReason);
+        expect(reason(await run('SELECT 1', db: 'other')), AuthorizationContextConstants.databaseMismatchReason);
+        policy = const ClientTokenPolicy(
+          clientId: 'revoked',
+          allPermissions: true,
+          allTables: true,
+          allViews: true,
+          rules: [],
+          isRevoked: true,
+        );
+        expect(reason(await run('SELECT 1')), AuthorizationContextConstants.tokenRevokedReason);
+        policy = ClientTokenPolicy(
+          clientId: 'expired',
+          allPermissions: true,
+          allTables: true,
+          allViews: true,
+          rules: [],
+          credentialExpiresAt: DateTime.utc(2000),
+        );
+        expect(reason(await run('SELECT 1')), AuthorizationContextConstants.tokenExpiredReason);
+        verify(() => resolver.resolvePolicy('fixture-token')).called(6);
+      });
+
+      test('denies limited and write-only policies', () async {
+        for (final policy in const [
+          ClientTokenPolicy(clientId: 'limited', allTables: false, allViews: false, rules: []),
+          ClientTokenPolicy(clientId: 'tables', allTables: true, allViews: false, rules: []),
+          ClientTokenPolicy(clientId: 'views', allTables: false, allViews: true, rules: []),
+          ClientTokenPolicy(
+            clientId: 'write',
+            allTables: true,
+            allViews: true,
+            rules: [],
+            globalPermissions: ClientPermissionSet(canRead: false, canUpdate: true, canDelete: false),
+          ),
+        ]) {
+          when(() => resolver.resolvePolicy(any())).thenAnswer((_) async => Success(policy));
+          expect(reason(await run('SELECT 1')), AuthorizationContextConstants.missingPermissionReason);
+        }
+      });
+
+      test('never treats an unknown resource, a write or a stripped comment as a calculation', () async {
+        for (final sql in [
+          'SELECT 1 INTO new_table',
+          'SELECT 1 /* not part of the grammar */',
+          'SELECT 1; SELECT 2',
+          'SELECT current_user',
+          'SELECT CASE WHEN 1 = 1 THEN 0 ELSE side_effect() END',
+          'SELECT t.n FROM (SELECT 1 AS n UNION ALL SELECT side_effect()) t',
+        ]) {
+          expect(reason(await run(sql)), AuthorizationContextConstants.unsupportedSqlReason, reason: sql);
+        }
+        verifyNever(() => resolver.resolvePolicy(any()));
+      });
+
+      test('propagates an unavailable token resolver and does not cache the failure', () async {
+        when(
+          () => resolver.resolvePolicy(any()),
+        ).thenAnswer((_) async => Failure(NetworkFailure.withContext(message: 'offline')));
+        expect((await run('SELECT 1')).exceptionOrNull(), isA<NetworkFailure>());
+        when(() => resolver.resolvePolicy(any())).thenAnswer((_) async => Success(_buildFullAccessPolicy()));
+        expect((await run('SELECT 1')).isSuccess(), isTrue);
+        verify(() => resolver.resolvePolicy('fixture-token')).called(2);
+      });
+
+      test('does not extend other methods, split statements or mismatched prepared text', () async {
+        for (final method in [
+          'sql.execute.verified',
+          'sql.operation.execute',
+          'sql.executeBatch',
+          'sql.describeQuery',
+        ]) {
+          expect(reason(await run('SELECT 1', method: method)), AuthorizationContextConstants.unsupportedSqlReason);
+        }
+        for (final prepared in [null, PreparedSql.parse('SELECT 1')]) {
+          final result = await useCase.call(
+            token: 'token',
+            method: 'sql.execute',
+            sql: prepared == null ? 'SELECT 1' : 'SELECT current_user',
+            preparedSql: prepared,
+          );
+          expect(reason(result), AuthorizationContextConstants.unsupportedSqlReason);
+        }
+        verifyNever(() => resolver.resolvePolicy(any()));
+      });
+    });
+
     test('should deny unclassifiable SQL with unsupported_sql instead of invalid_policy', () async {
       final result = await useCase.call(
         token: 'bearer-token',

@@ -43,9 +43,14 @@ class AuthorizeSqlOperation {
     PreparedSql? preparedSql,
     String? expectedAgentId,
   }) async {
-    final classificationResult = preparedSql == null
+    // Multi-result requests authorize split fragments without a prepared
+    // statement. Only the complete individual sql.execute may opt in.
+    final classificationResult = preparedSql == null || preparedSql.raw != sql
         ? _classifier.classify(sql)
-        : _classifier.classifyPrepared(preparedSql);
+        : _classifier.classifyPrepared(
+            preparedSql,
+            allowCalculatedSelect: method == 'sql.execute' && expectedAgentId == null,
+          );
     return classificationResult.fold(
       (classification) async {
         final tokenHash = hashClientCredentialToken(token);
@@ -71,7 +76,9 @@ class AuthorizeSqlOperation {
             domain.ValidationFailure('Guarded reads require an identified agent and authorized resources.'),
           );
         }
-        final cache = method == 'sql.execute.verified' || exactResource ? null : _decisionCache;
+        final cache = method == 'sql.execute.verified' || exactResource || classification.isCalculatedSelect
+            ? null
+            : _decisionCache;
         final cacheRevision = cache?.revision;
         final missIndices = <int>[];
         final deniedAccesses = <ClassifiedSqlResource>{};
@@ -105,7 +112,7 @@ class AuthorizeSqlOperation {
           );
         }
 
-        if (missIndices.isEmpty) {
+        if (missIndices.isEmpty && !classification.isCalculatedSelect) {
           if (deniedAccesses.isEmpty) {
             return const Success(unit);
           }
@@ -169,6 +176,9 @@ class AuthorizeSqlOperation {
               return Failure(databaseConstraintFailure);
             }
 
+            if (classification.isCalculatedSelect) {
+              return _authorizeCalculation(policy);
+            }
             if (_canShortCircuitGlobalAllow(policy, classification)) {
               for (final i in missIndices) {
                 _cacheDecision(
@@ -274,6 +284,28 @@ class AuthorizeSqlOperation {
       (failure) async {
         return Failure(_buildUnsupportedSqlFailure(failure));
       },
+    );
+  }
+
+  Result<void> _authorizeCalculation(ClientTokenPolicy policy) {
+    if (!policy.isRevoked && policy.allTables && policy.allViews && policy.globalPermissions.canRead) {
+      return const Success(unit);
+    }
+    return Failure(
+      domain.ConfigurationFailure.withContext(
+        message: 'Authorization denied for calculated SELECT',
+        context: {
+          'authorization': true,
+          'reason': policy.isRevoked
+              ? AuthorizationContextConstants.tokenRevokedReason
+              : AuthorizationContextConstants.missingPermissionReason,
+          'client_id': policy.clientId,
+          'operation': SqlOperation.read.name,
+          'user_message': policy.isRevoked
+              ? 'Token revogado. Gere um novo token para continuar.'
+              : 'Consultas calculadas sem tabelas exigem permissão de leitura global de tabelas e views.',
+        },
+      ),
     );
   }
 
@@ -518,7 +550,7 @@ class AuthorizeSqlOperation {
           'reason': AuthorizationContextConstants.databaseRequiredReason,
           'client_id': policy.clientId,
           'operation': classification.operation.name,
-          'resource': classification.resources.first.normalizedName,
+          if (classification.resources.isNotEmpty) 'resource': classification.resources.first.normalizedName,
           'denied_resources': classification.resources
               .map((resource) => resource.normalizedName)
               .toList(growable: false),
@@ -540,7 +572,7 @@ class AuthorizeSqlOperation {
         'reason': AuthorizationContextConstants.databaseMismatchReason,
         'client_id': policy.clientId,
         'operation': classification.operation.name,
-        'resource': classification.resources.first.normalizedName,
+        if (classification.resources.isNotEmpty) 'resource': classification.resources.first.normalizedName,
         'denied_resources': classification.resources.map((resource) => resource.normalizedName).toList(growable: false),
         'expected_database': expectedDatabase,
         'request_database': requestDatabase,

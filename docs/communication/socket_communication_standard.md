@@ -2510,7 +2510,8 @@ enable SQL operations or authorize a dataset to write.
 5. Politica define se a operacao SQL e permitida; deny tem precedencia sobre allow.
    `all_permissions` e o acesso SQL global derivado, nao um bypass: `payload.database`
    continua exigindo o database correspondente, SQL sem recurso classificavel continua
-   bloqueado e metadados de `agent_actions` exigem seus proprios escopos/allowlist.
+   bloqueado salvo [cálculos sobre constantes](#calculated-select) e metadados de
+   `agent_actions` exigem seus proprios escopos/allowlist.
 
 Authorization evaluates every classified resource with its required operation,
 including source reads hidden inside writes: `INSERT ... SELECT`,
@@ -2519,6 +2520,55 @@ their source tables in addition to the target permission. `denied_resources`
 lists the refused resources; `user_message` groups them by operation when
 multiple permission types are missing. SQL that cannot be safely classified
 is rejected rather than treated as globally allowed.
+
+### Calculated SELECT
+
+With client token authorization enabled, an individual `sql.execute` can
+calculate values without reading a table. An active token must grant
+`read` globally on **both** tables and views. Write and DDL permissions
+are unnecessary. The agent validates the token and its database constraint
+on each request, without using the resource decision cache. There is no
+synthetic table name to grant. Resource-only tokens receive
+`missing_permission` for a recognized calculation.
+
+For example, `SELECT 1` and the following statement qualify:
+
+```sql
+SELECT p.scenario,
+       CASE WHEN p.kind IN ('DH', 'PIX')
+            THEN p.amount / NULLIF(p.total, 0) * 20.0
+            ELSE 0 END AS change_amount
+FROM (SELECT 1 AS scenario, 'DH' AS kind, 100.0 AS amount, 100.0 AS total
+      UNION ALL SELECT 2, 'CC', 50.0, 100.0) AS p
+ORDER BY p.scenario
+```
+
+The [grammar](../../lib/application/services/calculated_select.dart) checks
+the original statement. It accepts decimal numbers, simple single-quoted
+ASCII strings, `NULL`, arithmetic, comparisons, `IN`, searched `CASE` and
+`NULLIF`. Use `AS` for column aliases. One derived table may contain
+equal-width `UNION ALL` rows. Qualify references and ordering columns with
+its alias. Limits are 16,384 UTF-16 code units, 2,048 tokens and 16 nested
+expression levels. Database syntax and numeric semantics still depend on
+the selected driver and engine.
+
+Unknown functions, variables, parameters, comments, scalar subqueries,
+writes and extra statements cannot qualify. Unclassified SQL remains
+`unsupported_sql`. Reads from actual tables still follow resource checks.
+This exception does not apply to split multi-result SQL, batches, verified
+sources, guarded reads, description or transactional operations. No wire
+fields or default settings changed. Older agents may return
+`unsupported_sql` even with full access. Do not disable authorization or
+retry automatically.
+
+The [dispatcher regression](../../test/integration/client_token_authorization_integration_test.dart)
+checks that the six payment scenarios reach the simulated gateway exactly
+once with unchanged SQL and that a resource-only grant cannot run a literal
+query. The [authorization tests](../../test/application/use_cases/authorize_sql_operation_test.dart)
+cover expiry, revocation, database mismatch and policy lookup failures.
+To verify a particular engine, run the example on an isolated test source
+with the matching database and global read scope. Expect rows `(1, 20)`
+and `(2, 0)`. The simulated gateway does not certify driver behavior.
 
 ### Formato do token
 
