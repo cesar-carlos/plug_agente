@@ -50,7 +50,7 @@ class WorkflowRegressionTests(unittest.TestCase):
                 for step in job.get('steps', []):
                     if 'flutter-action@' in step.get('uses', ''):
                         versions.append(step['with'].get('flutter-version'))
-        self.assertEqual(set(versions), {'3.50.3'})
+        self.assertEqual(set(versions), {'3.50.4'})
 
     def test_flutter_analysis_checks_the_index_before_installing_flutter(self):
         steps = workflow("flutter_ci.yml")["jobs"]["analyze"]["steps"]

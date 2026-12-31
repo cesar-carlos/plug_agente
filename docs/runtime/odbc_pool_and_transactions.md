@@ -2,7 +2,7 @@
 
 [ODBC connections](../database/readme.md) · [Troubleshooting](../architecture/QUICKSTART.md) · [Validation](../architecture/odbc_operational_validation_runbook.md)
 
-The agent pins `odbc_fast` **5.3.2** in [pubspec.yaml](../../pubspec.yaml).
+The agent pins `odbc_fast` **5.3.3** in [pubspec.yaml](../../pubspec.yaml).
 The [lockfile](../../pubspec.lock) records the resolved version and package
 hash. [Native setup](../testing/e2e_setup.md#executar) prepares the matching
 library. Earlier versions below identify specific changes or benchmark runs.
@@ -13,6 +13,11 @@ library. Earlier versions below identify specific changes or benchmark runs.
 - [Diagnostics](#diagnostics-snapshot), [counters](#counters-and-metric-keys) and [benchmarks](#benchmarks)
 
 ## Dependency history
+
+Version 5.3.3 preserves SQLSTATE and native error codes across workers and
+avoids duplicate cleanup errors on failed streams. Use the matching engine
+for streaming, bulk validation and SQL Server output parameter fixes.
+The public Dart API and native ABI are unchanged.
 
 Version 5.3.2 optimizes row decoding and bulk text encoding. Its matching
 native engine also assembles stored procedure results with output parameters

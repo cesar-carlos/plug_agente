@@ -10,6 +10,11 @@ Changes after a recorded snapshot stay in Unreleased.
 
 ## Unreleased
 
+- Align CI and Windows builds on Flutter 3.50.4 and Dart 3.14.4. Let the
+  SDK resolve meta 1.19.0 and retain the local Windows secure storage fix.
+- Use odbc_fast 5.3.3 and its matching native engine for driver diagnostics
+  and stream cleanup. Update Dio to 5.12.0, Syncfusion to 36.1.32 and
+  sqlite3 to 3.9.5 in both the agent and the elevated runner.
 - Update Cupertino icons, local Windows notifications and the checks test API.
 - Attach the window manager to the runner window, including hidden startup,
   and share the native library with the tray.
